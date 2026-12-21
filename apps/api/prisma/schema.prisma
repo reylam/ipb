@@ -1,0 +1,281 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MenuCategory {
+  MAIN_DRINK
+  FOOD_SNACK
+  DESSERT
+  ADD_ON
+}
+
+enum ProductionMode {
+  MADE_TO_ORDER
+  SMALL_BATCH_ON_DEMAND
+  PRE_BATCHED
+}
+
+enum BatchStatus {
+  AVAILABLE
+  EXPIRED_BLOCKED
+  DEPLETED
+}
+
+enum SalesChannel {
+  DIRECT_WEB
+  GOFOOD
+  GRABFOOD
+  SHOPEEFOOD
+}
+
+enum PromoRuleType {
+  VOUCHER_FLAT
+  OFFPEAK_DISCOUNT
+  PERCENT_DISCOUNT
+}
+
+enum RuleStatus {
+  DRAFT_STAGED
+  ACTIVE
+  PAUSED
+  EXHAUSTED
+  REJECTED
+}
+
+enum AgentMode {
+  MODE_1_COST_SPIKE
+  MODE_2_OVERSTOCK
+  MODE_3_READONLY_QUERY
+}
+
+enum AgentRunStatus {
+  RUNNING
+  PENDING_APPROVAL
+  COMPLETED_APPROVED
+  COMPLETED_REJECTED
+  COMPLETED_READONLY
+  FAILED
+}
+
+enum ApprovalStatus {
+  PENDING_APPROVAL
+  APPROVED
+  MODIFIED_APPROVED
+  REJECTED
+}
+
+model Ingredient {
+  id                  String                   @id @default(cuid())
+  code                String                   @unique
+  name                String
+  unit                String
+  currentUnitCostRp   Int                      @map("current_unit_cost_rp")
+  defaultShelfLifeDay Int                      @map("default_shelf_life_days")
+  isCritical          Boolean                  @default(true) @map("is_critical")
+  priceHistory        IngredientPriceHistory[]
+  batches             IngredientBatch[]
+  recipes             MenuRecipe[]
+  approvalChecks      ApprovalRequest[]
+
+  @@map("ingredients")
+}
+
+model IngredientPriceHistory {
+  id           String     @id @default(cuid())
+  ingredientId String     @map("ingredient_id")
+  unitCostRp   Int        @map("unit_cost_rp")
+  sourceLabel  String     @map("source_label")
+  effectiveAt  DateTime   @default(now()) @map("effective_at")
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@index([ingredientId, effectiveAt(sort: Desc)])
+  @@map("ingredient_price_history")
+}
+
+model IngredientBatch {
+  id           String      @id @default(cuid())
+  ingredientId String      @map("ingredient_id")
+  batchCode    String      @unique @map("batch_code")
+  remainingQty Float       @map("remaining_qty")
+  expiresAt    DateTime    @map("expires_at")
+  status       BatchStatus @default(AVAILABLE)
+  verifiedAt   DateTime?   @map("verified_at")
+  ingredient   Ingredient  @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@index([ingredientId, status, expiresAt])
+  @@map("ingredient_batches")
+}
+
+model Menu {
+  id                     String         @id @default(cuid())
+  code                   String         @unique
+  name                   String
+  category               MenuCategory
+  basePriceRp            Int            @map("base_price_rp")
+  otherCostRp            Int            @default(0) @map("other_cost_rp")
+  packagingCostRp        Int            @default(0) @map("packaging_cost_rp")
+  packagingIncludedInHpp Boolean        @default(true) @map("packaging_included_in_hpp")
+  productionMode         ProductionMode @default(MADE_TO_ORDER) @map("production_mode")
+  prepTimeMinutes        Int            @default(3) @map("prep_time_minutes")
+  isActive               Boolean        @default(true) @map("is_active")
+  recipes                MenuRecipe[]
+  orderItems             OrderItem[]
+  promoRules             PromoRule[]
+  anchorUpsellRules      UpsellRule[]   @relation("AnchorMenu")
+  targetUpsellRules      UpsellRule[]   @relation("UpsellMenu")
+
+  @@map("menus")
+}
+
+model MenuRecipe {
+  menuId        String     @map("menu_id")
+  ingredientId  String     @map("ingredient_id")
+  qtyPerServing Float      @map("qty_per_serving")
+  menu          Menu       @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  ingredient    Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+
+  @@id([menuId, ingredientId])
+  @@index([ingredientId])
+  @@map("menu_recipes")
+}
+
+model Order {
+  id                    String       @id @default(cuid())
+  receiptId             String       @unique @map("receipt_id")
+  salesChannel          SalesChannel @default(DIRECT_WEB) @map("sales_channel")
+  channelCommissionRate Float        @default(0) @map("channel_commission_rate")
+  isNewCustomer         Boolean      @default(false) @map("is_new_customer")
+  totalNetRp            Int          @map("total_net_rp")
+  totalDiscountRp       Int          @default(0) @map("total_discount_rp")
+  orderedAt             DateTime     @map("ordered_at")
+  items                 OrderItem[]
+
+  @@index([orderedAt, isNewCustomer])
+  @@index([salesChannel, orderedAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                String @id @default(cuid())
+  orderId           String @map("order_id")
+  menuId            String @map("menu_id")
+  qty               Int
+  unitPriceRp       Int    @map("unit_price_rp")
+  unitDiscountRp    Int    @default(0) @map("unit_discount_rp")
+  unitHppSnapshotRp Int    @map("unit_hpp_snapshot_rp")
+  order             Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menu              Menu   @relation(fields: [menuId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, menuId])
+  @@index([menuId])
+  @@map("order_items")
+}
+
+model PromoRule {
+  id               String           @id @default(cuid())
+  approvalId       String?          @map("approval_id")
+  ruleType         PromoRuleType    @map("rule_type")
+  targetMenuId     String?          @map("target_menu_id")
+  title            String
+  discountAmountRp Int              @map("discount_amount_rp")
+  activeStartHour  Int              @default(0) @map("active_start_hour")
+  activeEndHour    Int              @default(24) @map("active_end_hour")
+  status           RuleStatus       @default(DRAFT_STAGED)
+  createdAt        DateTime         @default(now()) @map("created_at")
+  targetMenu       Menu?            @relation(fields: [targetMenuId], references: [id])
+  approval         ApprovalRequest? @relation(fields: [approvalId], references: [id])
+
+  @@index([status, activeStartHour, activeEndHour])
+  @@map("promo_rules")
+}
+
+model UpsellRule {
+  id              String           @id @default(cuid())
+  approvalId      String?          @map("approval_id")
+  anchorMenuId    String           @map("anchor_menu_id")
+  upsellMenuId    String           @map("upsell_menu_id")
+  title           String
+  promoPriceRp    Int              @map("promo_price_rp")
+  maxQuota        Int              @map("max_quota")
+  usedQuota       Int              @default(0) @map("used_quota")
+  activeStartHour Int              @default(0) @map("active_start_hour")
+  activeEndHour   Int              @default(24) @map("active_end_hour")
+  status          RuleStatus       @default(DRAFT_STAGED)
+  createdAt       DateTime         @default(now()) @map("created_at")
+  anchorMenu      Menu             @relation("AnchorMenu", fields: [anchorMenuId], references: [id])
+  upsellMenu      Menu             @relation("UpsellMenu", fields: [upsellMenuId], references: [id])
+  approval        ApprovalRequest? @relation(fields: [approvalId], references: [id])
+
+  @@index([status, anchorMenuId])
+  @@map("upsell_rules")
+}
+
+model AgentRun {
+  id               String           @id @default(cuid())
+  parentRunId      String?          @map("parent_run_id")
+  mode             AgentMode
+  triggerType      String           @map("trigger_type")
+  triggerText      String           @map("trigger_text")
+  status           AgentRunStatus   @default(RUNNING)
+  usedFallback     Boolean          @default(false) @map("used_fallback")
+  toolOutputTokens Int              @default(0) @map("tool_output_tokens")
+  llmInputTokens   Int              @default(0) @map("llm_input_tokens")
+  llmOutputTokens  Int              @default(0) @map("llm_output_tokens")
+  startedAt        DateTime         @default(now()) @map("started_at")
+  finishedAt       DateTime?        @map("finished_at")
+  parentRun        AgentRun?        @relation("ReplanTree", fields: [parentRunId], references: [id])
+  childRuns        AgentRun[]       @relation("ReplanTree")
+  toolLogs         AgentToolLog[]
+  approval         ApprovalRequest?
+
+  @@index([status, startedAt(sort: Desc)])
+  @@map("agent_runs")
+}
+
+model AgentToolLog {
+  id                String   @id @default(cuid())
+  runId             String   @map("run_id")
+  stepOrder         Int      @map("step_order")
+  toolName          String   @map("tool_name")
+  traceTitle        String   @map("trace_title")
+  traceFactsJson    Json     @map("trace_facts_json")
+  traceRationale    String   @map("trace_rationale")
+  rawInputJson      Json     @map("raw_input_json")
+  compactOutputJson Json     @map("compact_output_json")
+  outputTokens      Int      @map("output_tokens")
+  durationMs        Int      @map("duration_ms")
+  createdAt         DateTime @default(now()) @map("created_at")
+  run               AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, stepOrder])
+  @@map("agent_tool_logs")
+}
+
+model ApprovalRequest {
+  id                     String         @id @default(cuid())
+  runId                  String         @unique @map("run_id")
+  status                 ApprovalStatus @default(PENDING_APPROVAL)
+  proposedPayloadJson    Json           @map("proposed_payload_json")
+  rejectedCandidatesJson Json           @map("rejected_candidates_json")
+  projectionJson         Json           @map("projection_json")
+  targetIngredientId     String?        @map("target_ingredient_id")
+  physicalStockConfirmed Float?         @map("physical_stock_confirmed")
+  proposedMaxQuota       Int?           @map("proposed_max_quota")
+  modifiedMaxQuota       Int?           @map("modified_max_quota")
+  rejectionReason        String?        @map("rejection_reason")
+  evaluationSnapshotJson Json?          @map("evaluation_snapshot_json")
+  decidedAt              DateTime?      @map("decided_at")
+  run                    AgentRun       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  targetIngredient       Ingredient?    @relation(fields: [targetIngredientId], references: [id])
+  promoRules             PromoRule[]
+  upsellRules            UpsellRule[]
+
+  @@index([status])
+  @@index([status, decidedAt(sort: Desc)])
+  @@map("approval_requests")
+}

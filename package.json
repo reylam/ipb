@@ -1,0 +1,22 @@
+{
+  "name": "tech-league-2026-agentic-fb",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Autonomous Merchandising, Inventory & Profit Strategist Agent for F&B SMEs (Tech League 2026)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=@app/shared && npm run build --workspace=@app/api",
+    "typecheck": "npm run typecheck --workspace=@app/shared && npm run typecheck --workspace=@app/api",
+    "test": "npm run test --workspace=@app/api",
+    "dev:api": "npm run dev --workspace=@app/api",
+    "prisma:validate": "npx prisma validate --schema=apps/api/prisma/schema.prisma",
+    "prisma:generate": "npx prisma generate --schema=apps/api/prisma/schema.prisma",
+    "prisma:seed": "npm run seed --workspace=@app/api"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

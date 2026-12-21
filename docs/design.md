@@ -19,7 +19,7 @@ Agar sistem **benar-benar selesai, stabil, dan teruji** dalam **~14 hari kerja e
 2. **Database Tepat 12 Tabel Inti:** Menyederhanakan 15 tabel konseptual menjadi **12 tabel Prisma-ready** tanpa kehilangan satu pun fungsi bisnis maupun auditabilitas.
 3. ***Zero-Login-Friction Demo Workspace*:** Selaras dengan Guidebook resmi (hal. 9, 17, 18, 21), aplikasi terbuka langsung tanpa layar login penghalang untuk *smoke test* juri dan QR Code Poster. Perpindahan peran (**Dashboard Pemilik** ↔ **Mock Storefront**) dilakukan melalui *role switcher* di *top bar*.
 4. ***HTTP Polling* (`800 ms`) dibanding SSE:** Memilih *polling* ringan `GET /api/agent/runs/:runId` selama siklus agen berjalan (stop otomatis saat status terminal). Jauh lebih tahan *proxy timeout*, *reverse proxy buffering*, dan mudah di-*debug* saat *live demo* dibanding SSE.
-5. ***Parallel Function Calling* + *Deterministic Safe Fallback*:** Agen Gemini (`@google/genai`, model dikonfigurasi via env `GEMINI_MODEL`, default `gemini-2.5-flash`) mengeksekusi *tool* independen secara paralel sehingga 1 siklus hanya butuh **3–4 *turns*** (**< 8 detik**), menghemat token, dan tetap aman lewat *deterministic fallback* bila API *rate-limit* atau *timeout*.
+5. ***Parallel Function Calling* + *Deterministic Safe Fallback*:** Agen Gemini (`@google/genai`, model dikonfigurasi via env `GEMINI_MODEL`, default `gemini-4-hydrogen`) mengeksekusi *tool* independen secara paralel sehingga 1 siklus hanya butuh **3–4 *turns*** (**< 8 detik**), menghemat token, dan tetap aman lewat *deterministic fallback* bila API *rate-limit* atau *timeout*.
 
 ---
 
