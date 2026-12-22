@@ -1,9 +1,35 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ChevronDown, Eye, EyeOff, Loader2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  Coffee,
+  Croissant,
+  Eye,
+  EyeOff,
+  Loader2,
+  Zap,
+} from 'lucide-react';
 import { BrandMark } from '@/components/ui/BrandLogo';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/context/AuthContext';
+
+const QUICK_ACCOUNTS = [
+  {
+    email: 'kopi@nalaris.id',
+    password: 'nalaris123',
+    storeName: 'Kopi Ruang Rasa',
+    meta: 'Coffee Shop • Bogor',
+    icon: Coffee,
+  },
+  {
+    email: 'bakery@nalaris.id',
+    password: 'nalaris123',
+    storeName: 'Roti Wangi Bakery',
+    meta: 'Bakery & Pastry • Bandung',
+    icon: Croissant,
+  },
+] as const;
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -15,6 +41,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [activeQuickEmail, setActiveQuickEmail] = useState<string | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -34,6 +61,26 @@ export default function LoginPage() {
       );
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleQuickLogin = async (account: (typeof QUICK_ACCOUNTS)[number]) => {
+    setErrorMsg(null);
+    setActiveQuickEmail(account.email);
+    try {
+      await login(account.email, account.password);
+      pushToast({
+        variant: 'success',
+        title: 'Login Berhasil',
+        description: `Selamat datang di ${account.storeName}.`,
+      });
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal masuk ke akun usaha.'
+      );
+    } finally {
+      setActiveQuickEmail(null);
     }
   };
 
@@ -157,13 +204,57 @@ export default function LoginPage() {
 
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || Boolean(activeQuickEmail)}
                 className="mt-2 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-[#043FA5] px-5 text-sm font-bold text-white shadow-[0_10px_22px_-10px_rgba(4,63,165,0.6)] transition hover:bg-[#033285] disabled:opacity-60 md:rounded-xl"
               >
                 {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>Masuk</span>
               </button>
             </form>
+
+            {/* Masuk Cepat 1-Klik (PATRA pattern) */}
+            <div className="mt-4 rounded-xl border border-[#9EC1EB]/55 bg-[#F4F7FC]/80 p-2.5 sm:p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#043FA5]">
+                  <Zap className="h-3.5 w-3.5" />
+                  <span>Masuk Cepat 1-Klik</span>
+                </div>
+                <span className="text-[10px] font-medium text-slate-500">
+                  Akun Siap Pakai
+                </span>
+              </div>
+              <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {QUICK_ACCOUNTS.map((account) => {
+                  const Icon = account.icon;
+                  const loading = activeQuickEmail === account.email;
+                  return (
+                    <button
+                      key={account.email}
+                      type="button"
+                      disabled={isSubmitting || Boolean(activeQuickEmail)}
+                      onClick={() => void handleQuickLogin(account)}
+                      className="flex items-center gap-2 rounded-lg border border-[#9EC1EB]/50 bg-white px-2.5 py-2 text-left transition hover:border-[#043FA5] hover:bg-[#E9F1FD] disabled:opacity-60"
+                    >
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#043FA5]/10 text-[#043FA5]">
+                        {loading ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Icon className="h-3.5 w-3.5" />
+                        )}
+                      </span>
+                      <span className="min-w-0 leading-tight">
+                        <span className="block truncate text-[11px] font-bold text-[#043FA5]">
+                          {account.storeName}
+                        </span>
+                        <span className="block truncate text-[9.5px] text-slate-500">
+                          {account.meta}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           <p className="text-center text-xs text-slate-600">

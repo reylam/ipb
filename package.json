@@ -15,7 +15,8 @@
     "dev:web": "npm run dev --workspace=@app/web",
     "prisma:validate": "npx prisma validate --schema=apps/api/prisma/schema.prisma",
     "prisma:generate": "npx prisma generate --schema=apps/api/prisma/schema.prisma",
-    "prisma:seed": "npm run seed --workspace=@app/api"
+    "prisma:seed": "npm run seed --workspace=@app/api",
+    "vercel-build": "npm run prisma:generate && npm run build"
   },
   "engines": {
     "node": ">=20.0.0"
