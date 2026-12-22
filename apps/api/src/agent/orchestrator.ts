@@ -215,6 +215,25 @@ export function createGenerateContentClient(
   };
 }
 
+export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+
+/**
+ * Normalizes deprecated Gemini model aliases (1.5 / 2.0 / 2.5) to the current
+ * Interactions-compatible default model so stale .env values never trigger
+ * repeated API errors and slow fallback loops.
+ */
+export function resolveGeminiModel(rawModel?: string): string {
+  const candidate = rawModel?.trim();
+  if (!candidate) return DEFAULT_GEMINI_MODEL;
+  if (/^gemini-(1\.5|2\.0|2\.5)-/i.test(candidate)) {
+    console.warn(
+      `[Agent] Model "${candidate}" sudah deprecated untuk SDK saat ini; otomatis dialihkan ke "${DEFAULT_GEMINI_MODEL}".`
+    );
+    return DEFAULT_GEMINI_MODEL;
+  }
+  return candidate;
+}
+
 function defaultGeminiClient(): GeminiClientLike | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
@@ -865,7 +884,7 @@ export async function runAgentInvestigation(
     options.geminiClient !== undefined
       ? options.geminiClient
       : defaultGeminiClient();
-  const model = options.model ?? process.env.GEMINI_MODEL ?? 'gemini-2.5-flash';
+  const model = resolveGeminiModel(options.model ?? process.env.GEMINI_MODEL);
   const maxRetries = options.maxRetries ?? 2;
   const retryBaseDelayMs = options.retryBaseDelayMs ?? 1000;
   const timeoutMs = options.timeoutMs ?? 8000;
@@ -962,22 +981,41 @@ export async function runAgentInvestigation(
           break;
         }
 
-        // Support parallel function calling within a single turn
+        // Support parallel function calling within a single turn with isolated per-tool error recovery
         const results = await Promise.all(
           fnCalls.map(async (fc) => {
-            const res = await executeSingleTool(
-              repo,
-              run.id,
-              fc.name!,
-              (fc.arguments ?? {}) as Record<string, unknown>,
-              cache
-            );
-            return {
-              type: 'function_result' as const,
-              name: fc.name!,
-              call_id: fc.id ?? fc.name!,
-              result: JSON.stringify(res.compactOutput),
-            };
+            try {
+              const res = await executeSingleTool(
+                repo,
+                run.id,
+                fc.name!,
+                (fc.arguments ?? {}) as Record<string, unknown>,
+                cache
+              );
+              return {
+                type: 'function_result' as const,
+                name: fc.name!,
+                call_id: fc.id ?? fc.name!,
+                result: JSON.stringify(res.compactOutput),
+              };
+            } catch (toolErr) {
+              console.error(
+                `[Agent Tool Error] run=${run.id} tool=${fc.name}`,
+                toolErr
+              );
+              return {
+                type: 'function_result' as const,
+                name: fc.name!,
+                call_id: fc.id ?? fc.name!,
+                result: JSON.stringify({
+                  ok: false,
+                  error:
+                    toolErr instanceof Error
+                      ? toolErr.message
+                      : 'Tool execution failed; retry with valid parameters and order.',
+                }),
+              };
+            }
           })
         );
 
@@ -1000,8 +1038,9 @@ export async function runAgentInvestigation(
           cache,
         });
       }
-    } catch {
-      // Deterministic safe fallback after retries exhausted
+    } catch (err) {
+      // Log full diagnostic details server-side only; keep user-facing flow calm and valid
+      console.error(`[Agent Orchestrator Fallback] run=${run.id}`, err);
       usedFallback = true;
       summaryText = await executeDeterministicFallback({
         repo,

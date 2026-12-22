@@ -9,6 +9,12 @@ import {
 import { createApp } from '../src/app.js';
 import { runCriticAuditAndRevise } from '../src/agent/criticAgent.js';
 import { InMemoryStoreRepository } from '../src/repositories/inMemoryRepository.js';
+import {
+  getWhatIfBaselinesForStore,
+  invalidateWhatIfBaselineCache,
+  runWhatIfForMenu,
+} from '../src/services/localMlService.js';
+import { simulateWhatIfMarginLocal } from '../../web/src/lib/whatIfEngine.js';
 
 describe('Local ML Engine, Multi-Agent Critic & Live Operations Control Center', () => {
   it('Local ML #1..#4 compute Holt-Winters forecast, Z-Score/MAD anomaly, Basket Lift & What-If elasticity', () => {
@@ -184,5 +190,90 @@ describe('Local ML Engine, Multi-Agent Critic & Live Operations Control Center',
     const pdfBuf = pdfRes.body as Buffer;
     expect(pdfBuf.subarray(0, 5).toString('utf8')).toBe('%PDF-');
     expect(pdfBuf.length).toBeGreaterThan(2000);
+  });
+
+  it('What-If baseline cache matches cold result, invalidates on price change, handles unknown menu, and matches client engine 100%', async () => {
+    const repo = new InMemoryStoreRepository();
+    invalidateWhatIfBaselineCache(repo.storeId);
+
+    // Track getOrders call count to prove warm cache avoids re-fetching thousands of orders
+    let getOrdersCalls = 0;
+    const origGetOrders = repo.getOrders.bind(repo);
+    repo.getOrders = async () => {
+      getOrdersCalls += 1;
+      return origGetOrders();
+    };
+
+    const coldRes = await runWhatIfForMenu(repo, {
+      menuCode: 'M01',
+      costShockPct: 60,
+      priceChangePct: 0,
+      channel: 'GOFOOD',
+      voucherRp: 4800,
+    });
+    expect(coldRes).not.toBeNull();
+    expect(getOrdersCalls).toBe(1);
+
+    // Second call with brand-new never-seen slider values hits baseline cache (0 extra order reads)
+    const warmRes = await runWhatIfForMenu(repo, {
+      menuCode: 'M01',
+      costShockPct: 60,
+      priceChangePct: 0,
+      channel: 'GOFOOD',
+      voucherRp: 4800,
+    });
+    expect(warmRes).toEqual(coldRes);
+    expect(getOrdersCalls).toBe(1);
+
+    const warmNewValue = await runWhatIfForMenu(repo, {
+      menuCode: 'M01',
+      costShockPct: 35,
+      priceChangePct: 10,
+      channel: 'SHOPEEFOOD',
+      voucherRp: 2500,
+    });
+    expect(warmNewValue).not.toBeNull();
+    expect(getOrdersCalls).toBe(1);
+
+    // Edge case 1: Parity check between backend @app/shared and frontend client-side mirror
+    const baselines = await getWhatIfBaselinesForStore(repo);
+    const m01Base = baselines.find((b) => b.menuCode === 'M01')!;
+    const clientRes = simulateWhatIfMarginLocal({
+      menuName: m01Base.menuName,
+      basePriceRp: m01Base.basePriceRp,
+      baseHppRp: m01Base.baseHppRp,
+      avgDailyQty: m01Base.avgDailyQty,
+      isTrafficDriver: m01Base.isTrafficDriver,
+      costShockPct: 35,
+      priceChangePct: 10,
+      channel: 'SHOPEEFOOD',
+      voucherRp: 2500,
+    });
+    expect(clientRes).toEqual(warmNewValue);
+
+    // Edge case 2: Unknown menu returns null safely
+    const missingRes = await runWhatIfForMenu(repo, {
+      menuCode: 'DOES_NOT_EXIST',
+      costShockPct: 20,
+      priceChangePct: 0,
+      channel: 'DIRECT_WEB',
+    });
+    expect(missingRes).toBeNull();
+
+    // Edge case 3: Cache invalidation refreshes baselines after ingredient cost changes
+    const ingredients = await repo.getIngredients();
+    const milk = ingredients.find((i) => i.code === 'ING-01')!;
+    await repo.updateIngredient(milk.id, { currentUnitCostRp: milk.currentUnitCostRp + 10 });
+    invalidateWhatIfBaselineCache(repo.storeId);
+
+    const afterInvalidation = await runWhatIfForMenu(repo, {
+      menuCode: 'M01',
+      costShockPct: 60,
+      priceChangePct: 0,
+      channel: 'GOFOOD',
+      voucherRp: 4800,
+    });
+    expect(getOrdersCalls).toBe(2);
+    expect(afterInvalidation!.simulated.hppRp).toBeGreaterThan(coldRes!.simulated.hppRp);
   });
 });

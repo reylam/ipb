@@ -509,7 +509,17 @@ export interface RndIdeationResponse {
   concepts: RndProductConceptDto[];
 }
 
+export interface WhatIfMenuBaselineDto {
+  menuCode: string;
+  menuName: string;
+  basePriceRp: number;
+  baseHppRp: number;
+  avgDailyQty: number;
+  isTrafficDriver: boolean;
+}
+
 export interface LiveOperationsResponse {
+  what_if_baselines?: WhatIfMenuBaselineDto[];
   recent_orders: {
     id: string;
     receipt_id: string;

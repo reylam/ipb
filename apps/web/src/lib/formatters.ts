@@ -219,3 +219,91 @@ export const APPROVAL_STATUS_META: Record<
     badgeClass: 'bg-red-50 text-red-700 border-red-200',
   },
 };
+
+export const RULE_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: 'Aktif',
+  PAUSED: 'Dijeda',
+  EXHAUSTED: 'Kuota Habis',
+  DRAFT_STAGED: 'Draf',
+  REJECTED: 'Ditolak',
+};
+
+export const SALES_CHANNEL_LABELS: Record<string, string> = {
+  DIRECT_WEB: 'Direct / Web',
+  GOFOOD: 'GoFood',
+  GRABFOOD: 'GrabFood',
+  SHOPEEFOOD: 'ShopeeFood',
+};
+
+export const EVALUATION_STATUS_LABELS: Record<string, string> = {
+  ON_TRACK: 'Sesuai Target',
+  ABOVE_TARGET: 'Melampaui Target',
+  WATCH: 'Perlu Pantau',
+};
+
+export const INVENTORY_STATUS_LABELS: Record<string, string> = {
+  KRITIS: 'Kritis',
+  EXPIRED_BLOCKED: 'Kedaluwarsa (Diblokir)',
+  AMAN: 'Aman',
+};
+
+export const TREND_DIRECTION_LABELS: Record<string, string> = {
+  NAIK: 'Naik',
+  STABIL: 'Stabil',
+  TURUN: 'Turun',
+};
+
+export const ANOMALY_SEVERITY_LABELS: Record<string, string> = {
+  NORMAL: 'Normal',
+  WATCH: 'Perlu Pantau',
+  ANOMALY: 'Perlu Perhatian',
+};
+
+export const OPPORTUNITY_TAG_LABELS: Record<string, string> = {
+  ORGANIC_STRONG: 'Kuat Organik',
+  UPSELL_OPPORTUNITY: 'Peluang Upsell',
+  NEUTRAL: 'Netral',
+};
+
+function toCleanTitleCase(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+export function formatApprovalStatus(status: string): string {
+  const key = status.trim().toUpperCase() as ApprovalStatus;
+  return APPROVAL_STATUS_META[key]?.label ?? toCleanTitleCase(status);
+}
+
+export function formatRuleStatus(status: string): string {
+  const key = status.trim().toUpperCase();
+  return RULE_STATUS_LABELS[key] ?? toCleanTitleCase(status);
+}
+
+export function formatSalesChannel(channel: string): string {
+  const key = channel.trim().toUpperCase();
+  return SALES_CHANNEL_LABELS[key] ?? toCleanTitleCase(channel);
+}
+
+export function formatEvaluationStatus(status: string): string {
+  const key = status.trim().toUpperCase();
+  return EVALUATION_STATUS_LABELS[key] ?? toCleanTitleCase(status);
+}
+
+export function formatStatusLabel(raw: string): string {
+  const key = raw.trim().toUpperCase();
+  if (key in APPROVAL_STATUS_META) return APPROVAL_STATUS_META[key as ApprovalStatus].label;
+  if (key in RULE_STATUS_LABELS) return RULE_STATUS_LABELS[key]!;
+  if (key in SALES_CHANNEL_LABELS) return SALES_CHANNEL_LABELS[key]!;
+  if (key in EVALUATION_STATUS_LABELS) return EVALUATION_STATUS_LABELS[key]!;
+  if (key in INVENTORY_STATUS_LABELS) return INVENTORY_STATUS_LABELS[key]!;
+  if (key in RUN_STATUS_META) return RUN_STATUS_META[key as AgentRunStatus].label;
+  if (key in TREND_DIRECTION_LABELS) return TREND_DIRECTION_LABELS[key]!;
+  if (key in ANOMALY_SEVERITY_LABELS) return ANOMALY_SEVERITY_LABELS[key]!;
+  if (key in OPPORTUNITY_TAG_LABELS) return OPPORTUNITY_TAG_LABELS[key]!;
+  return toCleanTitleCase(raw);
+}

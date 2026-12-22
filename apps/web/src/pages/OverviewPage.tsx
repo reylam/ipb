@@ -519,7 +519,7 @@ export default function OverviewPage() {
                                   : 'border-green-200 bg-green-50 text-green-700'
                               )}
                             >
-                              {isCritical ? 'KRITIS' : isBlocked ? 'BLOCKED' : 'AMAN'}
+                              {isCritical ? 'Kritis' : isBlocked ? 'Diblokir' : 'Aman'}
                             </span>
                           </div>
 

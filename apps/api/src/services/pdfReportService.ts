@@ -44,6 +44,43 @@ const MONTHS_FULL_ID = [
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
+const PDF_STATUS_LABELS: Record<string, string> = {
+  PENDING_APPROVAL: 'Menunggu Persetujuan',
+  APPROVED: 'Disetujui & Aktif',
+  MODIFIED_APPROVED: 'Dimodifikasi & Aktif',
+  REJECTED: 'Ditolak',
+  ACTIVE: 'Aktif',
+  PAUSED: 'Dijeda',
+  EXHAUSTED: 'Kuota Habis',
+  ON_TRACK: 'Sesuai Target',
+  ABOVE_TARGET: 'Melampaui Target',
+  WATCH: 'Perlu Pantau',
+  NORMAL: 'Normal',
+  ANOMALY: 'Perlu Perhatian',
+  PASS: 'Terverifikasi Aman',
+  REVISED_AND_PASS: 'Terverifikasi dengan Catatan',
+  NEEDS_REVIEW: 'Perlu Peninjauan',
+  ORGANIC_STRONG: 'Kuat Organik',
+  UPSELL_OPPORTUNITY: 'Peluang Upsell',
+  NEUTRAL: 'Netral',
+  NAIK: 'Naik',
+  STABIL: 'Stabil',
+  TURUN: 'Turun',
+  AMAN: 'Aman',
+  PERINGATAN: 'Peringatan',
+};
+
+function formatPdfStatus(raw: string): string {
+  const key = raw.trim().toUpperCase();
+  if (PDF_STATUS_LABELS[key]) return PDF_STATUS_LABELS[key]!;
+  return raw
+    .trim()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 function formatWib(date: Date): string {
   const d = new Date(date.getTime() + WIB_OFFSET_MS);
   return `${pad2(d.getUTCDate())} ${MONTHS_ID[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${pad2(
@@ -353,16 +390,16 @@ export function renderExecutiveReportPdf(
         boldValue: true,
       },
       {
-        label: 'Status HITL & Kuota',
+        label: 'Status Persetujuan & Kuota',
         value: ctx.approval
-          ? `${ctx.approval.status} • Kuota aktif: ${ctx.approval.modifiedMaxQuota ?? ctx.approval.proposedMaxQuota ?? '-'}`
+          ? `${formatPdfStatus(ctx.approval.status)} • Kuota aktif: ${ctx.approval.modifiedMaxQuota ?? ctx.approval.proposedMaxQuota ?? '-'}`
           : '-',
       },
       {
-        label: 'Audit Critic Agent',
+        label: 'Pemeriksaan Kualitas',
         value: critic
-          ? `Skor ${critic.score}/100 (${critic.verdict}) • hemat ~${critic.estimatedLlmTokensSaved} tok LLM`
-          : 'Lulus 5 guardrail deterministik',
+          ? `Skor ${critic.score}/100 (${formatPdfStatus(critic.verdict)})`
+          : 'Lulus seluruh pemeriksaan keamanan margin',
       },
       {
         label: 'Draf PO Restok',
@@ -373,8 +410,8 @@ export function renderExecutiveReportPdf(
       {
         label: 'Anti-Kanibalisasi',
         value: ctx.evaluation
-          ? `${ctx.evaluation.antiCannibalizationStatus} — ${ctx.evaluation.antiCannibalizationNote}`
-          : 'AMAN — Filter 3 lapis aktif',
+          ? `${formatPdfStatus(ctx.evaluation.antiCannibalizationStatus)} — ${ctx.evaluation.antiCannibalizationNote}`
+          : 'Aman — Penyaringan 3 lapis aktif',
       },
     ]);
 
@@ -386,7 +423,7 @@ export function renderExecutiveReportPdf(
       `${f.currentUsableQty.toLocaleString('id-ID')} ${f.unit}`,
       `${f.forecastNext7DaysTotal.toLocaleString('id-ID')} ${f.unit}`,
       f.forecastedDoiDays >= 90 ? '-' : `${f.forecastedDoiDays} hr`,
-      `${f.trendDirection} (${f.trendSlopePct > 0 ? '+' : ''}${f.trendSlopePct}%)`,
+      `${formatPdfStatus(f.trendDirection)} (${f.trendSlopePct > 0 ? '+' : ''}${f.trendSlopePct}%)`,
     ]);
     drawDataTable(
       doc,
@@ -412,18 +449,18 @@ export function renderExecutiveReportPdf(
     sectionTitle(doc, 'IV. Aturan Promo & Smart Upsell Aktif di Halaman Toko', y2);
     const ruleRows: string[][] = [
       ...ctx.promos.slice(0, 4).map((p) => [
-        'PROMO',
+        'Promo',
         p.title,
         `Diskon ${formatRp(p.discountAmountRp)}`,
         `${pad2(p.activeStartHour)}.00-${pad2(p.activeEndHour)}.00`,
-        p.status,
+        formatPdfStatus(p.status),
       ]),
       ...ctx.upsells.slice(0, 5).map((u) => [
-        'UPSELL',
+        'Upsell',
         u.title,
         `${formatRp(u.promoPriceRp)} (${u.usedQuota}/${u.maxQuota})`,
         `${pad2(u.activeStartHour)}.00-${pad2(u.activeEndHour)}.00`,
-        u.status,
+        formatPdfStatus(u.status),
       ]),
     ];
     y2 = drawDataTable(
@@ -452,7 +489,7 @@ export function renderExecutiveReportPdf(
           { header: 'Simulasi Hari+3', width: 115, align: 'right' },
           { header: 'Status', width: CONTENT_W - 405, align: 'center' },
         ],
-        ctx.evaluation.metrics.map((m) => [m.label, m.projected, m.actualSimulated, m.status])
+        ctx.evaluation.metrics.map((m) => [m.label, m.projected, m.actualSimulated, formatPdfStatus(m.status)])
       );
     }
 
@@ -464,7 +501,7 @@ export function renderExecutiveReportPdf(
       `${r.confidencePct}%`,
       `${r.supportPct}%`,
       `${r.lift}x`,
-      r.opportunityTag,
+      formatPdfStatus(r.opportunityTag),
     ]);
     y2 = drawDataTable(
       doc,
@@ -484,7 +521,7 @@ export function renderExecutiveReportPdf(
       a.metric,
       a.latestValue.toLocaleString('id-ID'),
       `Z=${a.zScore} / MAD=${a.madScore}`,
-      `${a.severity} (${a.anomalyScore}/100)`,
+      `${formatPdfStatus(a.severity)} (${a.anomalyScore}/100)`,
     ]);
     y2 = drawDataTable(
       doc,

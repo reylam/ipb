@@ -377,7 +377,7 @@ export async function runScanInventoryRadar(
       isOverstock
         ? `Terdeteksi surplus ${round2(surplusQty / 1000)} L senilai Rp${surplusValueRp.toLocaleString('id-ID')} berisiko basi`
         : 'Tidak ada surplus berisiko kedaluwarsa saat ini',
-      `${blockedExpiredBatches.length} batch kedaluwarsa (DTE <= 0) diblokir otomatis (EXPIRED_BLOCKED)`,
+      `${blockedExpiredBatches.length} batch yang sudah kedaluwarsa otomatis dikunci agar tidak dipakai atau dijual`,
     ],
     traceRationale: isOverstock
       ? 'DOI melebihi DTE sehingga diperlukan strategi clearance cepat berbasis efisiensi CM per liter bahan dan perlindungan kategori.'
@@ -713,18 +713,37 @@ export async function runFindUpsellCandidates(
     })),
   };
 
+  const formatRejectReason = (reason: string): string => {
+    switch (reason) {
+      case 'SAME_CATEGORY_MAIN_DRINK':
+        return 'satu kategori minuman utama (berisiko saling memakan penjualan)';
+      case 'USES_SPIKED_INGREDIENT':
+        return 'menggunakan bahan baku yang sedang naik harga';
+      case 'HIGH_BASELINE_ATTACH_RATE':
+        return 'sudah sering dibeli bersamaan tanpa promo';
+      case 'BELOW_NORMAL_FLOOR':
+        return 'harga promo berada di bawah HPP penuh';
+      case 'BELOW_EMERGENCY_FLOOR':
+        return 'harga promo berada di bawah biaya bahan tambahan';
+      case 'EXCLUDED_BY_OWNER':
+        return 'dikecualikan oleh pemilik';
+      default:
+        return reason.replace(/[_-]+/g, ' ').toLowerCase();
+    }
+  };
+
   return {
     toolName: 'find_upsell_candidates',
-    traceTitle: 'Menyaring Kandidat Upsell & Filter Anti-Kanibalisasi',
+    traceTitle: 'Menyaring Kandidat Upsell & Pencegahan Kanibalisasi',
     traceFacts: [
       `Lolos: ${topApproved.map((a) => `${a.name} (+Rp${a.promoPriceRp.toLocaleString('id-ID')})`).join(', ') || 'Tidak ada'}`,
-      `Ditolak: ${rejected.map((r) => `${r.name} (${r.reason})`).join(', ') || 'Tidak ada'}`,
+      `Ditolak: ${rejected.map((r) => `${r.name} (${formatRejectReason(r.reason)})`).join(', ') || 'Tidak ada'}`,
       topApproved[0]?.windowExpanded
-        ? `Guardrail 4: jam promo diperluas ke ALL-DAY (kapasitas jam sepi < kuota ${topApproved[0].maxQuota})`
-        : 'Jendela jam promo tetap difokuskan pada jam sepi (14.00-17.00 WIB)',
+        ? `Jam promo diperluas sepanjang hari (08.00–21.00 WIB) karena trafik jam sepi belum cukup menghabiskan kuota ${topApproved[0].maxQuota} porsi`
+        : 'Jendela jam promo difokuskan pada jam sepi (14.00–17.00 WIB)',
     ],
     traceRationale:
-      'Semua kandidat wajib lolos 3 filter (komplementer lintas kategori, attach rate <= 25%, pricing floor) dan Guardrail kuota.',
+      'Semua kandidat wajib lolos 3 penyaringan utama (produk pendamping berbeda kategori, belum sering dibeli bareng, dan harga aman di atas biaya modal) serta penyesuaian kuota harian.',
     compactOutput,
     outputTokens: estimateTokens(compactOutput),
     durationMs: Date.now() - start,
@@ -1106,16 +1125,23 @@ export async function runStageStoreActions(
     storefront_mutated: false,
   };
 
+  const verdictLabel =
+    audit.verdict === 'REVISED_AND_PASS'
+      ? 'Terverifikasi Aman dengan Penyesuaian'
+      : audit.verdict === 'PASS'
+        ? 'Terverifikasi Aman'
+        : 'Perlu Peninjauan';
+
   return {
     toolName: 'stage_store_actions',
-    traceTitle: 'Menyiapkan Draf Aturan Toko & Berhenti di Gerbang HITL',
+    traceTitle: 'Menyiapkan Draf Aturan Toko & Menunggu Persetujuan Anda',
     traceFacts: [
-      `Approval ID: ${approval.id} (status: PENDING_APPROVAL)`,
-      `Draf tersimpan: ${revisedPayload.promoAction ? '1 jadwal promo' : '0 promo'}, ${revisedPayload.upsellActions.length} aturan upsell${revisedPayload.purchaseOrderDraft ? `, 1 draf PO restok (${revisedPayload.purchaseOrderDraft.ingredientName})` : ''}`,
-      `Lolos Audit Critic Agent: ${audit.score}/100 (${audit.verdict}) — Storefront BELUM berubah sampai pemilik klik Approve`,
+      'Rencana siap ditinjau — status: Menunggu Persetujuan Pemilik',
+      `Draf tersimpan: ${revisedPayload.promoAction ? '1 jadwal promo' : '0 promo'}, ${revisedPayload.upsellActions.length} saran pendamping${revisedPayload.purchaseOrderDraft ? `, 1 draf pembelian stok (${revisedPayload.purchaseOrderDraft.ingredientName})` : ''}`,
+      `Pemeriksaan kualitas selesai: skor ${audit.score}/100 (${verdictLabel}) — halaman toko belum berubah sebelum Anda menyetujui`,
     ],
     traceRationale:
-      'Sesuai prinsip Human-in-the-Loop, agen dilarang mengaktifkan perubahan harga atau promo tanpa persetujuan manusia.',
+      'Tidak ada perubahan harga atau promo yang diterapkan otomatis tanpa persetujuan Anda terlebih dahulu.',
     compactOutput,
     outputTokens: estimateTokens(compactOutput),
     durationMs: Date.now() - start,

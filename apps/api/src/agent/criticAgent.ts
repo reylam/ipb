@@ -44,8 +44,8 @@ export async function runCriticAuditAndRevise(
     passed: true,
     note:
       blockedCount > 0
-        ? `${blockedCount} batch EXPIRED_BLOCKED terkunci otomatis dan dikecualikan dari rencana.`
-        : 'Seluruh batch aktif memiliki DTE > 0 hari.',
+        ? `${blockedCount} batch yang sudah kedaluwarsa terkunci otomatis dan tidak dimasukkan ke rencana.`
+        : 'Seluruh batch aktif masih layak pakai dan aman digunakan.',
   });
 
   // Check 2: Anti-Cannibalization (no MAIN_DRINK upsell paired to MAIN_DRINK anchor)
@@ -62,12 +62,12 @@ export async function runCriticAuditAndRevise(
   });
   checks.push({
     code: 'ANTI_CANNIBALIZATION',
-    label: 'Guardrail Anti-Kanibalisasi',
+    label: 'Pencegahan Kanibalisasi Menu',
     passed: filteredUpsells.length === revisedUpsells.length,
     note:
       filteredUpsells.length === revisedUpsells.length
         ? 'Tidak ada pasangan upsell sesama minuman utama.'
-        : 'Pelanggaran kanibalisasi terdeteksi dan otomatis dihapus oleh Critic Agent.',
+        : 'Pasangan menu yang berisiko saling memakan penjualan otomatis dihapus.',
   });
 
   // Check 3: Margin Floor (upsell promo price covers incremental variable cost)
@@ -106,8 +106,8 @@ export async function runCriticAuditAndRevise(
     label: 'Batas Aman Margin Kontribusi',
     passed: marginFloorOk,
     note: marginFloorOk
-      ? 'Seluruh harga promo & upsell lolos batas margin positif.'
-      : 'Harga promo otomatis dinaikkan oleh Critic Agent untuk mencegah rugi per porsi.',
+      ? 'Seluruh harga promo & upsell tetap menjaga margin positif.'
+      : 'Harga promo otomatis dinaikkan agar tidak menimbulkan kerugian per porsi.',
   });
 
   // Check 4: Window Capacity vs Quota (Guardrail 4 self-correction applies to overstock clearance, never overrides intentional Mode 1 off-peak restriction)
@@ -193,20 +193,27 @@ export async function runCriticAuditAndRevise(
     llm_tokens_saved: audit.estimatedLlmTokensSaved,
   };
 
+  const verdictLabel =
+    verdict === 'REVISED_AND_PASS'
+      ? 'Terverifikasi Aman dengan Penyesuaian'
+      : verdict === 'PASS'
+        ? 'Terverifikasi Aman'
+        : 'Perlu Peninjauan';
+
   const traceResult: ToolExecutionResult = {
     toolName: 'critic_risk_audit',
     traceTitle:
       verdict === 'REVISED_AND_PASS'
-        ? `Audit Critic Agent: Revisi Otomatis (${audit.score}/100)`
-        : `Audit Critic Agent: Lolos 5 Guardrail (${audit.score}/100)`,
+        ? `Pemeriksaan Kualitas Rencana: Disesuaikan Otomatis (${audit.score}/100)`
+        : `Pemeriksaan Kualitas Rencana: Terverifikasi Aman (${audit.score}/100)`,
     traceFacts: [
-      `Skor kelayakan finansial & risiko: ${audit.score}/100 (${verdict}) dalam ${localComputeMs} ms (lokal, hemat ~${audit.estimatedLlmTokensSaved} tok LLM)`,
+      `Skor kelayakan finansial & keamanan: ${audit.score}/100 (${verdictLabel})`,
       ...(revisionsApplied.length > 0
         ? revisionsApplied
-        : ['Seluruh 5 guardrail keras (DTE, Margin Floor, Anti-Kanibalisasi, Kapasitas Jam, PO) lulus tanpa pelanggaran']),
+        : ['Seluruh 5 pemeriksaan keamanan (kedaluwarsa, batas margin, anti-kanibalisasi, kapasitas jam, dan umur simpan stok) lulus dengan baik']),
     ],
     traceRationale:
-      'Agen Critic lokal memverifikasi rencana Strategist secara matematis sebelum diserahkan ke pemilik di gerbang HITL.',
+      'Sistem memeriksa keamanan harga, stok, dan margin rencana secara otomatis sebelum diajukan untuk persetujuan Anda.',
     compactOutput,
     outputTokens: estimateTokens(compactOutput),
     durationMs: localComputeMs,

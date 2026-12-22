@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
@@ -27,8 +27,12 @@ import {
   formatPct,
   formatQty,
   formatRp,
+  formatRuleStatus,
+  formatSalesChannel,
   formatSignedRp,
+  formatStatusLabel,
 } from '@/lib/formatters';
+import { simulateWhatIfMarginLocal } from '@/lib/whatIfEngine';
 import { cn } from '@/lib/utils';
 import { api, ApiError } from '@/services/api';
 
@@ -75,6 +79,31 @@ export default function OperationsPage() {
     }
   }, [menus, selectedMenuCode]);
 
+  const localWhatIf = useMemo(() => {
+    const baselines = opsQuery.data?.what_if_baselines;
+    if (!baselines || !selectedMenuCode) return null;
+    const base = baselines.find((b) => b.menuCode === selectedMenuCode);
+    if (!base) return null;
+    return simulateWhatIfMarginLocal({
+      menuName: base.menuName,
+      basePriceRp: base.basePriceRp,
+      baseHppRp: base.baseHppRp,
+      avgDailyQty: base.avgDailyQty,
+      isTrafficDriver: base.isTrafficDriver,
+      costShockPct,
+      priceChangePct,
+      channel,
+      voucherRp,
+    });
+  }, [
+    opsQuery.data?.what_if_baselines,
+    selectedMenuCode,
+    costShockPct,
+    priceChangePct,
+    channel,
+    voucherRp,
+  ]);
+
   const whatIfQuery = useQuery({
     queryKey: [
       'what-if',
@@ -93,9 +122,11 @@ export default function OperationsPage() {
         channel,
         voucher_rp: voucherRp,
       }),
-    enabled: tab === 'whatif' && Boolean(selectedMenuCode),
+    enabled: tab === 'whatif' && Boolean(selectedMenuCode) && !localWhatIf,
     staleTime: 5_000,
   });
+
+  const activeWhatIf = localWhatIf ?? whatIfQuery.data ?? null;
 
   const toggleRuleMutation = useMutation({
     mutationFn: (p: { kind: 'promo' | 'upsell'; id: string; status: 'ACTIVE' | 'PAUSED' }) =>
@@ -205,7 +236,7 @@ export default function OperationsPage() {
                                 : 'bg-slate-200 text-slate-600'
                             )}
                           >
-                            PROMO • {p.status}
+                            Promo • {formatRuleStatus(p.status)}
                           </span>
                           <p className="mt-1 text-xs font-bold text-slate-900">{p.title}</p>
                           <p className="text-[11px] tabular-nums text-slate-500">
@@ -256,7 +287,7 @@ export default function OperationsPage() {
                                   : 'bg-slate-200 text-slate-600'
                             )}
                           >
-                            UPSELL • {u.status}
+                            Upsell • {formatRuleStatus(u.status)}
                           </span>
                           <p className="mt-1 text-xs font-bold text-slate-900">{u.title}</p>
                           <p className="text-[11px] tabular-nums text-slate-500">
@@ -343,7 +374,7 @@ export default function OperationsPage() {
                           </td>
                           <td className="py-2.5 pr-3">
                             <span className="rounded-full bg-[#F4F7FC] px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                              {o.sales_channel}
+                              {formatSalesChannel(o.sales_channel)}
                             </span>
                           </td>
                           <td className="py-2.5 text-right font-bold text-slate-900">
@@ -470,23 +501,23 @@ export default function OperationsPage() {
 
             {/* Results & Sensitivity Curve */}
             <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7">
-              {whatIfQuery.data ? (
+              {activeWhatIf ? (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="text-sm font-bold text-[#043FA5]">
-                        Kurva Sensitivitas Laba: {whatIfQuery.data.menuName}
+                        Kurva Sensitivitas Laba: {activeWhatIf.menuName}
                       </h2>
                       <p className="text-[11px] text-slate-500">
-                        Elastisitas harga {whatIfQuery.data.elasticityUsed} • Komisi kanal{' '}
-                        {whatIfQuery.data.commissionRatePct}% • Titik impas:{' '}
+                        Elastisitas harga {activeWhatIf.elasticityUsed} • Komisi kanal{' '}
+                        {activeWhatIf.commissionRatePct}% • Titik impas:{' '}
                         <strong className="text-slate-800">
-                          {formatRp(whatIfQuery.data.simulated.breakevenPriceRp)}
+                          {formatRp(activeWhatIf.simulated.breakevenPriceRp)}
                         </strong>
                       </p>
                     </div>
                     <span className="rounded-full border border-[#9EC1EB] bg-[#E9F1FD] px-2.5 py-0.5 text-[11px] font-bold text-[#043FA5]">
-                      Harga Optimal: {formatRp(whatIfQuery.data.optimalPoint.priceRp)}
+                      Harga Optimal: {formatRp(activeWhatIf.optimalPoint.priceRp)}
                     </span>
                   </div>
 
@@ -494,7 +525,7 @@ export default function OperationsPage() {
                     <div className="rounded-xl border border-slate-200 bg-[#F4F7FC] p-3">
                       <p className="text-[10px] font-medium text-slate-500">Harga Simulasi</p>
                       <p className="mt-1 text-sm font-extrabold tabular-nums text-[#043FA5]">
-                        {formatRp(whatIfQuery.data.simulated.grossPriceRp)}
+                        {formatRp(activeWhatIf.simulated.grossPriceRp)}
                       </p>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-[#F4F7FC] p-3">
@@ -502,19 +533,19 @@ export default function OperationsPage() {
                       <p
                         className={cn(
                           'mt-1 text-sm font-extrabold tabular-nums',
-                          whatIfQuery.data.simulated.unitCmRp >= 0
+                          activeWhatIf.simulated.unitCmRp >= 0
                             ? 'text-emerald-700'
                             : 'text-red-700'
                         )}
                       >
-                        {formatRp(whatIfQuery.data.simulated.unitCmRp)} (
-                        {formatPct(whatIfQuery.data.simulated.unitCmPct)})
+                        {formatRp(activeWhatIf.simulated.unitCmRp)} (
+                        {formatPct(activeWhatIf.simulated.unitCmPct)})
                       </p>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-[#F4F7FC] p-3">
                       <p className="text-[10px] font-medium text-slate-500">Est. Laba / Hari</p>
                       <p className="mt-1 text-sm font-extrabold tabular-nums text-slate-900">
-                        {formatRp(whatIfQuery.data.simulated.dailyProfitRp)}
+                        {formatRp(activeWhatIf.simulated.dailyProfitRp)}
                       </p>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-[#F4F7FC] p-3">
@@ -522,19 +553,19 @@ export default function OperationsPage() {
                       <p
                         className={cn(
                           'mt-1 text-sm font-extrabold tabular-nums',
-                          whatIfQuery.data.simulated.deltaDailyProfitRp >= 0
+                          activeWhatIf.simulated.deltaDailyProfitRp >= 0
                             ? 'text-emerald-700'
                             : 'text-red-700'
                         )}
                       >
-                        {formatSignedRp(whatIfQuery.data.simulated.deltaDailyProfitRp)}
+                        {formatSignedRp(activeWhatIf.simulated.deltaDailyProfitRp)}
                       </p>
                     </div>
                   </div>
 
                   <div className="h-60 w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={whatIfQuery.data.sensitivityCurve}>
+                      <AreaChart data={activeWhatIf.sensitivityCurve}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                         <XAxis
                           dataKey="priceRp"
@@ -632,7 +663,7 @@ export default function OperationsPage() {
                                         : 'bg-slate-100 text-slate-600'
                                   )}
                                 >
-                                  {f.trendDirection} ({f.trendSlopePct > 0 ? '+' : ''}
+                                  {formatStatusLabel(f.trendDirection)} ({f.trendSlopePct > 0 ? '+' : ''}
                                   {f.trendSlopePct}%)
                                 </span>
                               </td>
@@ -708,7 +739,7 @@ export default function OperationsPage() {
                                   : 'bg-emerald-100 text-emerald-700'
                             )}
                           >
-                            {a.severity} ({a.anomalyScore}/100)
+                            {formatStatusLabel(a.severity)} ({a.anomalyScore}/100)
                           </span>
                         </div>
                       ))}

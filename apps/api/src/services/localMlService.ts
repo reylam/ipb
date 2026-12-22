@@ -115,25 +115,44 @@ export async function runLocalMlTelemetry(
   };
 }
 
-export async function runWhatIfForMenu(
-  repo: StoreRepository,
-  params: {
-    menuCode: string;
-    costShockPct: number;
-    priceChangePct: number;
-    channel: SalesChannel;
-    voucherRp?: number;
+export interface WhatIfMenuBaseline {
+  menuCode: string;
+  menuName: string;
+  basePriceRp: number;
+  baseHppRp: number;
+  avgDailyQty: number;
+  isTrafficDriver: boolean;
+}
+
+const WHAT_IF_BASELINE_TTL_MS = 60_000;
+const whatIfBaselineCache = new Map<
+  string,
+  { expiresAt: number; baselines: WhatIfMenuBaseline[] }
+>();
+
+export function invalidateWhatIfBaselineCache(storeId?: string): void {
+  if (storeId) {
+    whatIfBaselineCache.delete(storeId);
+  } else {
+    whatIfBaselineCache.clear();
   }
-): Promise<WhatIfSimulationResult | null> {
+}
+
+export async function getWhatIfBaselinesForStore(
+  repo: StoreRepository
+): Promise<WhatIfMenuBaseline[]> {
+  const now = Date.now();
+  const cached = whatIfBaselineCache.get(repo.storeId);
+  if (cached && cached.expiresAt > now) {
+    return cached.baselines;
+  }
+
   const [ingredients, menus, orders, activePromos] = await Promise.all([
     repo.getIngredients(),
     repo.getMenus(),
     repo.getOrders(),
     repo.getPromoRules(['ACTIVE']),
   ]);
-
-  const targetMenu = menus.find((m) => m.code === params.menuCode);
-  if (!targetMenu) return null;
 
   const costByCode = Object.fromEntries(ingredients.map((i) => [i.code, i.currentUnitCostRp]));
   const totalOrders = orders.length;
@@ -189,16 +208,53 @@ export async function runWhatIfForMenu(
   });
 
   const classified = classifyMenusKasavanaSmith(rawItems);
-  const role = classified.items.find((i) => i.code === targetMenu.code);
-  const baseHpp = role?.hppRp ?? targetMenu.otherCostRp + targetMenu.packagingCostRp;
-  const avgDailyQty = Math.max(1, Math.round(((qtyByMenu.get(targetMenu.code) ?? 60) / 60) * 10) / 10);
+  const roleByCode = new Map(classified.items.map((i) => [i.code, i]));
+
+  const baselines: WhatIfMenuBaseline[] = menus.map((m) => {
+    const role = roleByCode.get(m.code);
+    const baseHppRp = role?.hppRp ?? m.otherCostRp + m.packagingCostRp;
+    const avgDailyQty = Math.max(
+      1,
+      Math.round(((qtyByMenu.get(m.code) ?? 60) / 60) * 10) / 10
+    );
+    return {
+      menuCode: m.code,
+      menuName: m.name,
+      basePriceRp: m.basePriceRp,
+      baseHppRp,
+      avgDailyQty,
+      isTrafficDriver: role?.isTrafficDriver ?? false,
+    };
+  });
+
+  whatIfBaselineCache.set(repo.storeId, {
+    expiresAt: now + WHAT_IF_BASELINE_TTL_MS,
+    baselines,
+  });
+
+  return baselines;
+}
+
+export async function runWhatIfForMenu(
+  repo: StoreRepository,
+  params: {
+    menuCode: string;
+    costShockPct: number;
+    priceChangePct: number;
+    channel: SalesChannel;
+    voucherRp?: number;
+  }
+): Promise<WhatIfSimulationResult | null> {
+  const baselines = await getWhatIfBaselinesForStore(repo);
+  const target = baselines.find((b) => b.menuCode === params.menuCode);
+  if (!target) return null;
 
   return simulateWhatIfMargin({
-    menuName: targetMenu.name,
-    basePriceRp: targetMenu.basePriceRp,
-    baseHppRp: baseHpp,
-    avgDailyQty,
-    isTrafficDriver: role?.isTrafficDriver ?? false,
+    menuName: target.menuName,
+    basePriceRp: target.basePriceRp,
+    baseHppRp: target.baseHppRp,
+    avgDailyQty: target.avgDailyQty,
+    isTrafficDriver: target.isTrafficDriver,
     costShockPct: params.costShockPct,
     priceChangePct: params.priceChangePct,
     channel: params.channel,

@@ -79,34 +79,11 @@ function ProjectionTooltip({
 
 function TraceAccordionList({
   trace,
-  toolTokens,
-  budgetLimit,
 }: {
   trace: AgentRunDetailResponse['trace'];
-  toolTokens: number;
-  budgetLimit: number;
 }) {
-  const tokenPct = Math.min(100, Math.round((toolTokens / budgetLimit) * 100));
   return (
     <div className="space-y-3">
-      <div>
-        <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums text-slate-600">
-          <span>Output tool deterministik</span>
-          <span className={tokenPct > 90 ? 'text-red-700' : 'text-[#043FA5]'}>
-            {toolTokens.toLocaleString('id-ID')} / {budgetLimit.toLocaleString('id-ID')} tok
-          </span>
-        </div>
-        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200">
-          <div
-            className={cn(
-              'h-full rounded-full transition-all duration-500 ease-out',
-              tokenPct > 90 ? 'bg-red-600' : 'bg-[#043FA5]'
-            )}
-            style={{ width: `${Math.max(4, tokenPct)}%` }}
-          />
-        </div>
-      </div>
-
       <ol className="relative space-y-3 border-l-2 border-[#9EC1EB]/70 pl-4">
         {trace.map((step) => (
           <li key={step.stepOrder} className="relative">
@@ -114,17 +91,7 @@ function TraceAccordionList({
               {step.stepOrder}
             </span>
             <div className="rounded-xl border border-slate-200 bg-[#F4F7FC] p-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <p className="text-xs font-bold text-slate-900">{step.traceTitle}</p>
-                <div className="flex items-center gap-1.5 text-[10px] font-semibold tabular-nums text-slate-500">
-                  <span className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5">
-                    {step.durationMs} ms
-                  </span>
-                  <span className="rounded-md border border-[#9EC1EB] bg-[#E9F1FD] px-1.5 py-0.5 text-[#043FA5]">
-                    {step.outputTokens} tok
-                  </span>
-                </div>
-              </div>
+              <p className="text-xs font-bold text-slate-900">{step.traceTitle}</p>
               <ul className="mt-2 space-y-1 text-xs text-slate-700">
                 {step.traceFacts.map((fact, idx) => (
                   <li key={idx} className="flex items-start gap-1.5">
@@ -253,8 +220,8 @@ export default function AgentHitlPage() {
 
       const webhookNote = res.webhook_dispatch
         ? res.webhook_dispatch.sent
-          ? ` Notifikasi webhook terkirim ke ${res.webhook_dispatch.target_host}.`
-          : ` Webhook gagal: ${res.webhook_dispatch.error ?? 'tidak dapat dijangkau'}.`
+          ? ` Notifikasi terkirim ke ${res.webhook_dispatch.target_host}.`
+          : ' Notifikasi eksternal belum terkirim, tetapi perubahan toko tetap tersimpan aman.'
         : '';
 
       pushToast({
@@ -445,10 +412,10 @@ export default function AgentHitlPage() {
       </div>
 
       {run.used_fallback && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-          <p className="text-xs font-medium leading-relaxed">
-            <strong>Mode Aman Deterministik aktif</strong> — seluruh angka dan rencana tetap dihitung valid oleh engine backend.
+        <div className="flex items-start gap-2.5 rounded-xl border border-[#9EC1EB] bg-[#E9F1FD] px-4 py-3 text-[#043FA5]">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#043FA5]" />
+          <p className="text-xs font-medium leading-relaxed text-slate-700">
+            Analisis selesai menggunakan sistem perhitungan otomatis NALARIS. Seluruh angka margin, stok, dan proyeksi telah diverifikasi dan siap ditinjau.
           </p>
         </div>
       )}
@@ -476,11 +443,7 @@ export default function AgentHitlPage() {
               <h2 className="mb-3 text-sm font-bold text-[#043FA5]">
                 Jejak Tool Baca ({run.trace.length} langkah)
               </h2>
-              <TraceAccordionList
-                trace={run.trace}
-                toolTokens={run.tokens.tool_output_tokens}
-                budgetLimit={run.tokens.tool_budget_limit}
-              />
+              <TraceAccordionList trace={run.trace} />
             </section>
           )}
         </div>
@@ -550,12 +513,15 @@ export default function AgentHitlPage() {
                 <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-emerald-900">
-                      Audit Multi-Agen ({approval.proposed_payload.criticAudit.agentName})
+                      Pemeriksaan Kualitas &amp; Keamanan Rencana
                     </span>
-                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums text-emerald-800 border border-emerald-200">
+                    <span className="rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums text-emerald-800">
                       Skor {approval.proposed_payload.criticAudit.score}/100 •{' '}
-                      {approval.proposed_payload.criticAudit.localComputeMs} ms • hemat ~
-                      {approval.proposed_payload.criticAudit.estimatedLlmTokensSaved} tok LLM
+                      {approval.proposed_payload.criticAudit.verdict === 'REVISED_AND_PASS'
+                        ? 'Disesuaikan Otomatis'
+                        : approval.proposed_payload.criticAudit.verdict === 'PASS'
+                          ? 'Terverifikasi Aman'
+                          : 'Perlu Peninjauan'}
                     </span>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
@@ -608,10 +574,10 @@ export default function AgentHitlPage() {
               >
                 <div>
                   <h3 className="text-sm font-bold text-[#043FA5]">
-                    1. Agent Trace ({run.trace.length} langkah)
+                    1. Ringkasan Langkah Analisis ({run.trace.length} langkah)
                   </h3>
-                  <p className="text-[11px] tabular-nums text-slate-500">
-                    Total {run.tokens.tool_output_tokens.toLocaleString('id-ID')} tok • tanpa transaksi mentah
+                  <p className="text-[11px] text-slate-500">
+                    Seluruh temuan dihitung dari data transaksi dan stok toko Anda
                   </p>
                 </div>
                 <span className="text-slate-400 lg:hidden">
@@ -620,11 +586,7 @@ export default function AgentHitlPage() {
               </button>
 
               <div className={cn('mt-4', traceOpenMobile ? 'block' : 'hidden lg:block')}>
-                <TraceAccordionList
-                  trace={run.trace}
-                  toolTokens={run.tokens.tool_output_tokens}
-                  budgetLimit={run.tokens.tool_budget_limit}
-                />
+                <TraceAccordionList trace={run.trace} />
               </div>
             </section>
 

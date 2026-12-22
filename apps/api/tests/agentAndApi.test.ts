@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import {
   createGenerateContentClient,
+  DEFAULT_GEMINI_MODEL,
+  resolveGeminiModel,
   type GeminiClientLike,
 } from '../src/agent/orchestrator.js';
 import { InMemoryStoreRepository } from '../src/repositories/inMemoryRepository.js';
@@ -566,5 +568,92 @@ describe('Agent Behavior, Token Audit, HITL, Watchdog & Edge Cases', () => {
     expect(okRes.body.webhook_dispatch.status_code).toBe(200);
     expect(dispatched).toHaveLength(1);
     expect(dispatched[0]?.body.nalaris_event).toBe('HITL_APPROVED');
+  });
+
+  it('resolveGeminiModel auto-upgrades deprecated aliases and trace text hides raw enum codes', async () => {
+    expect(resolveGeminiModel('gemini-2.5-flash')).toBe(DEFAULT_GEMINI_MODEL);
+    expect(resolveGeminiModel('gemini-2.0-pro')).toBe(DEFAULT_GEMINI_MODEL);
+    expect(resolveGeminiModel('gemini-1.5-flash')).toBe(DEFAULT_GEMINI_MODEL);
+    expect(resolveGeminiModel(undefined)).toBe(DEFAULT_GEMINI_MODEL);
+    expect(resolveGeminiModel('gemini-4-hydrogen')).toBe('gemini-4-hydrogen');
+
+    // Run Mode 2 and ensure user-facing trace strings contain no scary raw enum codes
+    const app = createApp({ repo, orchestratorOptions: { geminiClient: null } });
+    await request(app).post('/api/presets/mode_2_overstock/load').expect(200);
+    const trigger = await request(app)
+      .post('/api/agent/runs')
+      .send({
+        trigger_type: 'PRESET_MODE_2',
+        trigger_text: 'Susu segar kelebihan 6 liter DTE 1 hari',
+      })
+      .expect(202);
+    const run = await request(app).get(`/api/agent/runs/${trigger.body.run_id}`).expect(200);
+    const traceText = (run.body.trace as { traceTitle: string; traceFacts: string[]; traceRationale: string }[])
+      .map((t) => [t.traceTitle, ...t.traceFacts, t.traceRationale].join(' '))
+      .join('\n');
+
+    expect(traceText).not.toContain('EXPIRED_BLOCKED');
+    expect(traceText).not.toContain('SAME_CATEGORY_MAIN_DRINK');
+    expect(traceText).not.toContain('USES_SPIKED_INGREDIENT');
+    expect(traceText).not.toContain('PENDING_APPROVAL');
+    expect(traceText).not.toContain('REVISED_AND_PASS');
+    expect(traceText).not.toContain('tok LLM');
+
+    // Edge case: Gemini tool called out-of-order (stage_store_actions first) is caught cleanly and recovers
+    let turn = 0;
+    let sawToolErrorResponse = false;
+    const flakyToolClient = createGenerateContentClient(async (args) => {
+      turn += 1;
+      if (turn === 1) {
+        return {
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [
+                  {
+                    functionCall: {
+                      id: 'bad_call_1',
+                      name: 'stage_store_actions',
+                      args: { headline: 'Premature stage', business_summary: 'Oops', upsell_actions: [] },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          functionCalls: [
+            {
+              id: 'bad_call_1',
+              name: 'stage_store_actions',
+              args: { headline: 'Premature stage', business_summary: 'Oops', upsell_actions: [] },
+            },
+          ],
+        };
+      }
+      const userParts = args.contents[args.contents.length - 1]?.parts ?? [];
+      if (JSON.stringify(userParts).includes('"ok":false')) {
+        sawToolErrorResponse = true;
+      }
+      return {
+        text: 'Saya sudah memahami error dan menyesuaikan langkah.',
+      };
+    });
+
+    const appRecover = createApp({
+      repo,
+      orchestratorOptions: { geminiClient: flakyToolClient, model: 'gemini-2.5-flash' },
+    });
+    const recTrigger = await request(appRecover)
+      .post('/api/agent/runs')
+      .send({
+        trigger_type: 'PRESET_MODE_2',
+        trigger_text: 'Susu segar kelebihan 6 liter DTE 1 hari',
+      })
+      .expect(202);
+    const recRun = await request(appRecover).get(`/api/agent/runs/${recTrigger.body.run_id}`).expect(200);
+    expect(sawToolErrorResponse).toBe(true);
+    expect(recRun.body.status).toBe('PENDING_APPROVAL');
+    expect(recRun.body.approval).not.toBeNull();
   });
 });

@@ -53,6 +53,8 @@ import {
   ideateRndProducts,
 } from './services/rndService.js';
 import {
+  getWhatIfBaselinesForStore,
+  invalidateWhatIfBaselineCache,
   runLocalMlTelemetry,
   runWhatIfForMenu,
 } from './services/localMlService.js';
@@ -421,6 +423,7 @@ export function createApp({
           initialStockQty: parsed.data.initial_stock_qty,
           initialDteDays: parsed.data.initial_dte_days,
         });
+        invalidateWhatIfBaselineCache(getStoreRepo(req).storeId);
         res.status(201).json({ ingredient: created });
       } catch (err) {
         if (err instanceof StoreConflictError) {
@@ -454,6 +457,7 @@ export function createApp({
           defaultShelfLifeDay: parsed.data.default_shelf_life_days,
           isCritical: parsed.data.is_critical,
         });
+        invalidateWhatIfBaselineCache(getStoreRepo(req).storeId);
         res.json({ ingredient: updated });
       } catch (err) {
         if (err instanceof StoreNotFoundError) {
@@ -471,6 +475,7 @@ export function createApp({
     async (req: AuthedRequest, res: Response) => {
       try {
         await getStoreRepo(req).deleteIngredient(String(req.params.id));
+        invalidateWhatIfBaselineCache(getStoreRepo(req).storeId);
         res.status(204).end();
       } catch (err) {
         if (err instanceof StoreNotFoundError) {
@@ -550,6 +555,7 @@ export function createApp({
             qtyPerServing: r.qty_per_serving,
           })),
         });
+        invalidateWhatIfBaselineCache(getStoreRepo(req).storeId);
         res.status(201).json({ menu });
       } catch (err) {
         if (err instanceof StoreConflictError) {
@@ -591,6 +597,7 @@ export function createApp({
             qtyPerServing: r.qty_per_serving,
           })),
         });
+        invalidateWhatIfBaselineCache(getStoreRepo(req).storeId);
         res.json({ menu });
       } catch (err) {
         if (err instanceof StoreNotFoundError) {
@@ -608,6 +615,7 @@ export function createApp({
     async (req: AuthedRequest, res: Response) => {
       try {
         await getStoreRepo(req).deleteMenu(String(req.params.id));
+        invalidateWhatIfBaselineCache(getStoreRepo(req).storeId);
         res.status(204).end();
       } catch (err) {
         if (err instanceof StoreNotFoundError) {
@@ -653,6 +661,7 @@ export function createApp({
         }
 
         const saved = await storeRepo.importOrders(csvResult.orders);
+        invalidateWhatIfBaselineCache(storeRepo.storeId);
         res.status(201).json({
           total_rows: csvResult.totalRows,
           matched_rows: csvResult.matchedRows,
@@ -763,6 +772,7 @@ export function createApp({
         }
       }
 
+      invalidateWhatIfBaselineCache(storeRepo.storeId);
       res.status(201).json({
         created_count: createdCount,
         updated_count: updatedCount,
@@ -815,6 +825,7 @@ export function createApp({
       return;
     }
     const applied = await applyRndProductToCatalog(getStoreRepo(req), parsed.data);
+    invalidateWhatIfBaselineCache(getStoreRepo(req).storeId);
     res.status(201).json({
       menu: applied.menu,
       created_ingredients: applied.createdIngredients,
@@ -824,12 +835,13 @@ export function createApp({
   // Live Operations Control Center (Recent Orders, Active/Paused Rules & Local ML Telemetry)
   app.get('/api/operations/live', authMiddleware, async (req: AuthedRequest, res: Response) => {
     const storeRepo = getStoreRepo(req);
-    const [orders, promos, upsells, menus, mlTelemetry] = await Promise.all([
+    const [orders, promos, upsells, menus, mlTelemetry, whatIfBaselines] = await Promise.all([
       storeRepo.getOrders(),
       storeRepo.getPromoRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
       storeRepo.getUpsellRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
       storeRepo.getMenus(),
       runLocalMlTelemetry(storeRepo),
+      getWhatIfBaselinesForStore(storeRepo),
     ]);
 
     const menuNames = Object.fromEntries(menus.map((m) => [m.code, m.name]));
@@ -879,6 +891,7 @@ export function createApp({
         status: u.status,
       })),
       ml_telemetry: mlTelemetry,
+      what_if_baselines: whatIfBaselines,
     });
   });
 
@@ -964,6 +977,7 @@ export function createApp({
     const result = await getStoreRepo(req).loadPreset(modeParsed.data, {
       clearFeedbackMemory: clearMemory,
     });
+    invalidateWhatIfBaselineCache(getStoreRepo(req).storeId);
     res.json({
       ...result,
       clear_feedback_memory: clearMemory,
@@ -1469,6 +1483,7 @@ export function createApp({
         })),
         acceptedUpsellRuleId: parsed.data.accepted_upsell_rule_id,
       });
+      invalidateWhatIfBaselineCache(store.id);
       res.status(201).json({
         receipt_id: result.receiptId,
         total_net_rp: result.totalNetRp,
@@ -1522,6 +1537,7 @@ export function createApp({
         })),
         acceptedUpsellRuleId: parsed.data.accepted_upsell_rule_id,
       });
+      invalidateWhatIfBaselineCache(repo.storeId);
 
       res.status(201).json({
         receipt_id: result.receiptId,

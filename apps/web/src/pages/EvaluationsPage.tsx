@@ -257,10 +257,10 @@ export default function EvaluationsPage() {
                           )}
                         >
                           {isGood
-                            ? 'DI ATAS TARGET'
+                            ? 'Melampaui Target'
                             : isWatch
-                            ? 'PANTAU'
-                            : 'SESUAI TARGET'}
+                            ? 'Perlu Pantau'
+                            : 'Sesuai Target'}
                         </span>
                       </div>
 
@@ -310,7 +310,9 @@ export default function EvaluationsPage() {
                             : 'text-amber-800'
                         }
                       >
-                        {report.anti_cannibalization_status}
+                        {report.anti_cannibalization_status === 'AMAN'
+                          ? 'Aman'
+                          : 'Perlu Pantau'}
                       </span>
                     </p>
                     <p className="mt-0.5 text-xs text-slate-700">
