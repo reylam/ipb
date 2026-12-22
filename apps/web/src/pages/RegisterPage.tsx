@@ -52,13 +52,14 @@ export default function RegisterPage() {
         email: email.trim(),
         password,
         business_type: businessType,
-        include_starter_catalog: businessType !== 'CUSTOM',
+        include_starter_catalog: false,
       });
       pushToast({
         variant: 'success',
-        title: `Usaha ${storeName.trim()} siap dipakai`,
+        title: `Usaha ${storeName.trim()} terdaftar`,
+        description: 'Silakan tambahkan bahan baku dan menu usaha Anda.',
       });
-      navigate('/dashboard', { replace: true });
+      navigate('/catalog', { replace: true });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mendaftarkan usaha.');
     } finally {

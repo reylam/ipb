@@ -269,6 +269,35 @@ export interface Mode1ProjectionDto {
   }[];
 }
 
+export interface PurchaseOrderDraftDto {
+  ingredientCode: string;
+  ingredientName: string;
+  unit: string;
+  currentUsableQty: number;
+  avgDailyUsage: number;
+  recommendedOrderQty: number;
+  targetCoverageDays: number;
+  estimatedCostRp: number;
+  supplierNote: string;
+}
+
+export interface CriticCheckItemDto {
+  code: string;
+  label: string;
+  passed: boolean;
+  note: string;
+}
+
+export interface CriticAuditReportDto {
+  agentName: string;
+  score: number;
+  verdict: 'PASS' | 'REVISED_AND_PASS' | 'NEEDS_REVIEW';
+  checks: CriticCheckItemDto[];
+  revisionsApplied: string[];
+  localComputeMs: number;
+  estimatedLlmTokensSaved: number;
+}
+
 export interface ProposedPayloadDto {
   headline: string;
   businessSummary: string;
@@ -289,6 +318,8 @@ export interface ProposedPayloadDto {
     activeStartHour: number;
     activeEndHour: number;
   }[];
+  purchaseOrderDraft?: PurchaseOrderDraftDto;
+  criticAudit?: CriticAuditReportDto;
 }
 
 export interface AgentRunDetailResponse {
@@ -417,6 +448,184 @@ export interface EvaluationDetailResponse {
   }[];
 }
 
+export interface ParsedIngredientImportDto {
+  name: string;
+  unit: 'ml' | 'g' | 'pcs' | 'lbr';
+  current_unit_cost_rp: number;
+  default_shelf_life_days: number;
+  initial_stock_qty: number;
+  initial_dte_days: number;
+  is_critical: boolean;
+}
+
+export interface MarketTrendDto {
+  id: string;
+  title: string;
+  businessTypes: BusinessType[];
+  momentum: 'NAIK_PESAT' | 'STABIL_TINGGI' | 'EMERGING';
+  demandSignal: string;
+  priceBandRp: string;
+  targetMarginPct: number;
+  summary: string;
+  keyIngredients: string[];
+  suggestedGoal: string;
+}
+
+export interface RndIngredientSpecDto {
+  name: string;
+  existing_code?: string;
+  is_existing: boolean;
+  unit: 'ml' | 'g' | 'pcs' | 'lbr';
+  unit_cost_rp: number;
+  shelf_life_days: number;
+  qty_per_serving: number;
+  initial_stock_qty: number;
+}
+
+export interface RndProductConceptDto {
+  id: string;
+  name: string;
+  category: MenuCategory;
+  trendTag: string;
+  pitch: string;
+  targetCustomer: string;
+  base_price_rp: number;
+  other_cost_rp: number;
+  packaging_cost_rp: number;
+  hpp_rp: number;
+  cm_rp: number;
+  cm_pct: number;
+  reusesExistingStockCount: number;
+  ingredients: RndIngredientSpecDto[];
+}
+
+export interface RndIdeationResponse {
+  used_ai: boolean;
+  store_name: string;
+  business_type: BusinessType;
+  existing_ingredient_count: number;
+  overstock_opportunity: string | null;
+  selected_trend: MarketTrendDto | null;
+  concepts: RndProductConceptDto[];
+}
+
+export interface LiveOperationsResponse {
+  recent_orders: {
+    id: string;
+    receipt_id: string;
+    sales_channel: string;
+    is_new_customer: boolean;
+    total_net_rp: number;
+    total_discount_rp: number;
+    ordered_at: string;
+    items: { menu_code: string; menu_name: string; qty: number; unit_price_rp: number }[];
+  }[];
+  promo_rules: {
+    id: string;
+    rule_type: string;
+    target_menu_code: string | null;
+    title: string;
+    discount_amount_rp: number;
+    active_start_hour: number;
+    active_end_hour: number;
+    status: string;
+  }[];
+  upsell_rules: {
+    id: string;
+    anchor_menu_code: string;
+    upsell_menu_code: string;
+    upsell_menu_name: string;
+    title: string;
+    promo_price_rp: number;
+    max_quota: number;
+    used_quota: number;
+    remaining_quota: number;
+    active_start_hour: number;
+    active_end_hour: number;
+    status: string;
+  }[];
+  ml_telemetry: {
+    computeMs: number;
+    engineLabel: string;
+    forecasts: {
+      ingredientCode: string;
+      ingredientName: string;
+      unit: string;
+      currentUsableQty: number;
+      historicalAvgDaily: number;
+      forecastNext7DaysTotal: number;
+      forecastAvgDaily: number;
+      forecastedDoiDays: number;
+      weekendMultiplier: number;
+      trendDirection: 'NAIK' | 'TURUN' | 'STABIL';
+      trendSlopePct: number;
+    }[];
+    basketRules: {
+      anchorCode: string;
+      anchorName: string;
+      consequentCode: string;
+      consequentName: string;
+      supportPct: number;
+      confidencePct: number;
+      lift: number;
+      coOrders: number;
+      opportunityTag: 'ORGANIC_STRONG' | 'UPSELL_OPPORTUNITY' | 'NEUTRAL';
+    }[];
+    anomalies: {
+      metric: string;
+      latestValue: number;
+      mean: number;
+      stdDev: number;
+      zScore: number;
+      madScore: number;
+      severity: 'NORMAL' | 'WATCH' | 'ANOMALY';
+      anomalyScore: number;
+    }[];
+  };
+}
+
+export interface WhatIfSimulationResponse {
+  menuName: string;
+  channel: 'DIRECT_WEB' | 'GOFOOD' | 'GRABFOOD' | 'SHOPEEFOOD';
+  commissionRatePct: number;
+  elasticityUsed: number;
+  baseline: {
+    netPriceRp: number;
+    hppRp: number;
+    unitCmRp: number;
+    unitCmPct: number;
+    dailyQty: number;
+    dailyProfitRp: number;
+  };
+  simulated: {
+    grossPriceRp: number;
+    netPriceRp: number;
+    hppRp: number;
+    unitCmRp: number;
+    unitCmPct: number;
+    dailyQty: number;
+    dailyProfitRp: number;
+    deltaDailyProfitRp: number;
+    breakevenPriceRp: number;
+  };
+  optimalPoint: {
+    priceRp: number;
+    priceDeltaPct: number;
+    projectedDailyQty: number;
+    unitCmRp: number;
+    unitCmPct: number;
+    projectedDailyProfitRp: number;
+  };
+  sensitivityCurve: {
+    priceRp: number;
+    priceDeltaPct: number;
+    projectedDailyQty: number;
+    unitCmRp: number;
+    unitCmPct: number;
+    projectedDailyProfitRp: number;
+  }[];
+}
+
 export const api = {
   register: (payload: {
     full_name?: string;
@@ -501,10 +710,80 @@ export const api = {
   deleteMenu: (id: string) =>
     requestJson<void>(`/api/catalog/menus/${id}`, { method: 'DELETE' }),
 
+  importOrdersCsv: (csvText: string) =>
+    requestJson<{
+      total_rows: number;
+      matched_rows: number;
+      imported_orders: number;
+      imported_items: number;
+      skipped_receipts: number;
+      unmatched_menus: string[];
+    }>('/api/catalog/orders/import-csv', {
+      method: 'POST',
+      body: JSON.stringify({ csv_text: csvText }),
+    }),
+
+  fetchIngredientSheet: (sheetUrl: string) =>
+    requestJson<{ source_url: string; items: ParsedIngredientImportDto[] }>(
+      '/api/catalog/ingredients/fetch-sheet',
+      {
+        method: 'POST',
+        body: JSON.stringify({ sheet_url: sheetUrl }),
+      }
+    ),
+
+  batchImportIngredients: (items: ParsedIngredientImportDto[]) =>
+    requestJson<{
+      created_count: number;
+      updated_count: number;
+      total_processed: number;
+    }>('/api/catalog/ingredients/import-batch', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }),
+
+  getRndTrends: () =>
+    requestJson<{ business_type: BusinessType; trends: MarketTrendDto[] }>('/api/rnd/trends'),
+
+  ideateRnd: (payload: {
+    goal_text: string;
+    trend_id?: string;
+    target_price_rp?: number;
+    target_margin_pct?: number;
+  }) =>
+    requestJson<RndIdeationResponse>('/api/rnd/ideate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  applyRndProduct: (payload: {
+    name: string;
+    category: MenuCategory;
+    base_price_rp: number;
+    other_cost_rp: number;
+    packaging_cost_rp: number;
+    ingredients: {
+      name: string;
+      existing_code?: string;
+      unit: 'ml' | 'g' | 'pcs' | 'lbr';
+      unit_cost_rp: number;
+      shelf_life_days: number;
+      qty_per_serving: number;
+      initial_stock_qty?: number;
+    }[];
+  }) =>
+    requestJson<{ menu: { code: string; name: string }; created_ingredients: string[] }>(
+      '/api/rnd/apply',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
   getOverview: () => requestJson<OverviewResponse>('/api/dashboard/overview'),
 
   createAgentRun: (payload: {
-    trigger_type: 'FREE_TEXT' | 'WATCHDOG';
+    trigger_type: 'FREE_TEXT' | 'WATCHDOG' | 'FULL_STORE_AUDIT';
     trigger_text: string;
     excluded_menu_codes?: string[];
   }) =>
@@ -532,6 +811,7 @@ export const api = {
       rejection_reason?: string;
       trigger_replan?: boolean;
       excluded_menu_codes?: string[];
+      webhook_url?: string;
     }
   ) =>
     requestJson<{
@@ -541,6 +821,13 @@ export const api = {
       modified_max_quota: number | null;
       rejection_reason: string | null;
       replan_run_id: string | null;
+      webhook_dispatch: {
+        attempted: boolean;
+        sent: boolean;
+        status_code: number | null;
+        target_host: string | null;
+        error: string | null;
+      } | null;
     }>(`/api/agent/runs/${runId}/decision`, {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -552,8 +839,47 @@ export const api = {
   getEvaluation: (approvalId: string) =>
     requestJson<EvaluationDetailResponse>(`/api/evaluations/${approvalId}`),
 
+  downloadExecutivePdf: async (approvalId?: string): Promise<{ blob: Blob; filename: string }> => {
+    const token = getStoredToken();
+    const qs = approvalId ? `?approvalId=${encodeURIComponent(approvalId)}` : '';
+    const res = await fetch(`/api/evaluations/export/pdf${qs}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (!res.ok) {
+      throw new ApiError(res.status, 'PDF_EXPORT_FAILED', 'Gagal mengunduh laporan PDF.');
+    }
+    const disposition = res.headers.get('Content-Disposition') ?? '';
+    const match = disposition.match(/filename="([^"]+)"/i);
+    const filename = match?.[1] ?? 'Laporan-Eksekutif-NALARIS.pdf';
+    return { blob: await res.blob(), filename };
+  },
+
   getPublicStorefront: (slug: string) =>
     requestJson<PublicStorefrontConfigResponse>(`/api/toko/${slug}/config`),
+
+  getLiveOperations: () => requestJson<LiveOperationsResponse>('/api/operations/live'),
+
+  toggleOperationRule: (
+    kind: 'promo' | 'upsell',
+    id: string,
+    status: 'ACTIVE' | 'PAUSED'
+  ) =>
+    requestJson<{ rule: unknown }>(`/api/operations/rules/${kind}/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+
+  runWhatIfSimulation: (payload: {
+    menu_code: string;
+    cost_shock_pct: number;
+    price_change_pct: number;
+    channel: 'DIRECT_WEB' | 'GOFOOD' | 'GRABFOOD' | 'SHOPEEFOOD';
+    voucher_rp?: number;
+  }) =>
+    requestJson<WhatIfSimulationResponse>('/api/analytics/what-if', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   checkoutPublicStorefront: (
     slug: string,

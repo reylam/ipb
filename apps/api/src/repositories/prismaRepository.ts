@@ -12,6 +12,7 @@ import {
   type ProjectionResult,
   type RejectedCandidate,
   type RuleStatus,
+  type SalesChannel,
 } from '@app/shared';
 import { generateStarterCatalog } from '../data/businessTemplates.js';
 import {
@@ -490,6 +491,86 @@ export class PrismaStoreRepository implements StoreRepository {
     await this.prisma.menu.delete({ where: { id } });
   }
 
+  async importOrders(
+    orders: {
+      receiptId: string;
+      salesChannel: SalesChannel;
+      isNewCustomer: boolean;
+      orderedAt: Date;
+      items: { menuCode: string; qty: number }[];
+    }[]
+  ): Promise<{ importedOrders: number; importedItems: number; skippedReceipts: number }> {
+    const [menus, ingredients, existingOrders] = await Promise.all([
+      this.getMenus(),
+      this.getIngredients(),
+      this.prisma.order.findMany({
+        where: { storeId: this.storeId, receiptId: { in: orders.map((o) => o.receiptId) } },
+        select: { receiptId: true },
+      }),
+    ]);
+
+    const menuByCode = new Map(menus.map((m) => [m.code, m]));
+    const costByCode = Object.fromEntries(ingredients.map((i) => [i.code, i.currentUnitCostRp]));
+    const existingSet = new Set(existingOrders.map((o) => o.receiptId));
+
+    let importedOrders = 0;
+    let importedItems = 0;
+    let skippedReceipts = 0;
+
+    for (const o of orders) {
+      if (existingSet.has(o.receiptId)) {
+        skippedReceipts += 1;
+        continue;
+      }
+
+      const itemsData = o.items
+        .map((it) => {
+          const menu = menuByCode.get(it.menuCode);
+          if (!menu) return null;
+          const recipeCost = menu.recipes.reduce(
+            (sum, r) => sum + r.qtyPerServing * (costByCode[r.ingredientCode] ?? 0),
+            0
+          );
+          const hpp = Math.round(
+            recipeCost + menu.otherCostRp + (menu.packagingIncludedInHpp ? menu.packagingCostRp : 0)
+          );
+          return {
+            menuId: menu.id,
+            qty: it.qty,
+            unitPriceRp: menu.basePriceRp,
+            unitDiscountRp: 0,
+            unitHppSnapshotRp: hpp,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      if (itemsData.length === 0) {
+        skippedReceipts += 1;
+        continue;
+      }
+
+      const totalNetRp = itemsData.reduce((s, it) => s + it.unitPriceRp * it.qty, 0);
+      await this.prisma.order.create({
+        data: {
+          storeId: this.storeId,
+          receiptId: o.receiptId,
+          salesChannel: o.salesChannel,
+          channelCommissionRate: o.salesChannel === 'DIRECT_WEB' ? 0 : 0.2,
+          isNewCustomer: o.isNewCustomer,
+          totalNetRp,
+          totalDiscountRp: 0,
+          orderedAt: o.orderedAt,
+          items: { create: itemsData },
+        },
+      });
+      existingSet.add(o.receiptId);
+      importedOrders += 1;
+      importedItems += itemsData.reduce((s, it) => s + it.qty, 0);
+    }
+
+    return { importedOrders, importedItems, skippedReceipts };
+  }
+
   async getActivePreset(): Promise<PresetMode> {
     return this.activePreset;
   }
@@ -712,6 +793,71 @@ export class PrismaStoreRepository implements StoreRepository {
       status: r.status,
       createdAt: r.createdAt,
     }));
+  }
+
+  async updateRuleStatus(
+    kind: 'promo' | 'upsell',
+    ruleId: string,
+    status: 'ACTIVE' | 'PAUSED'
+  ): Promise<PromoRuleRecord | UpsellRuleRecord> {
+    if (kind === 'promo') {
+      const existing = await this.prisma.promoRule.findFirst({
+        where: { id: ruleId, storeId: this.storeId },
+      });
+      if (!existing) {
+        throw new StoreNotFoundError('RULE_NOT_FOUND', 'Aturan promo tidak ditemukan.');
+      }
+      const updated = await this.prisma.promoRule.update({
+        where: { id: ruleId },
+        data: { status },
+        include: { targetMenu: { select: { code: true } } },
+      });
+      return {
+        id: updated.id,
+        approvalId: updated.approvalId,
+        ruleType: updated.ruleType,
+        targetMenuId: updated.targetMenuId,
+        targetMenuCode: updated.targetMenu?.code ?? null,
+        title: updated.title,
+        discountAmountRp: updated.discountAmountRp,
+        activeStartHour: updated.activeStartHour,
+        activeEndHour: updated.activeEndHour,
+        status: updated.status,
+        createdAt: updated.createdAt,
+      };
+    }
+
+    const existing = await this.prisma.upsellRule.findFirst({
+      where: { id: ruleId, storeId: this.storeId },
+    });
+    if (!existing) {
+      throw new StoreNotFoundError('RULE_NOT_FOUND', 'Aturan upsell tidak ditemukan.');
+    }
+    const updated = await this.prisma.upsellRule.update({
+      where: { id: ruleId },
+      data: { status },
+      include: {
+        anchorMenu: { select: { code: true } },
+        upsellMenu: { select: { code: true, name: true } },
+      },
+    });
+    return {
+      id: updated.id,
+      approvalId: updated.approvalId,
+      anchorMenuId: updated.anchorMenuId,
+      anchorMenuCode: updated.anchorMenu.code,
+      upsellMenuId: updated.upsellMenuId,
+      upsellMenuCode: updated.upsellMenu.code,
+      upsellMenuName: updated.upsellMenu.name,
+      title: updated.title,
+      promoPriceRp: updated.promoPriceRp,
+      maxQuota: updated.maxQuota,
+      usedQuota: updated.usedQuota,
+      activeStartHour: updated.activeStartHour,
+      activeEndHour: updated.activeEndHour,
+      status: updated.status,
+      createdAt: updated.createdAt,
+    };
   }
 
   async getRecentRejectionReasons(limit = 5): Promise<string[]> {

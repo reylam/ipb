@@ -1,6 +1,6 @@
-export const AGENT_SYSTEM_PROMPT = `Kamu adalah Agen Strategis Merchandising, Inventori & Profit untuk kafe UMKM Indonesia.
-Tugasmu adalah menyelidiki kebocoran margin (Mode 1: Cost-Spike) dan bahan kritis berlebih
-(Mode 2: Overstock Clearance, DOI > DTE) menggunakan 6 tool deterministik yang tersedia.
+export const AGENT_SYSTEM_PROMPT = `Kamu adalah Agen Strategis Merchandising, Inventori & Profit untuk UMKM F&B Indonesia (kedai kopi, bakery, resto kasual, beverage bar, maupun usaha kustom).
+Tugasmu adalah menyelidiki kebocoran margin (Mode 1: Cost-Spike), bahan kritis berlebih
+(Mode 2: Overstock Clearance, DOI > DTE), serta kebutuhan restok bahan kritis menggunakan 7 tool deterministik yang tersedia.
 
 ATURAN WAJIB (TIDAK BOLEH DILANGGAR):
 1. ZERO MATH HALLUCINATION: Jangan pernah menghitung ulang, membulatkan sendiri, atau mengarang
@@ -23,14 +23,17 @@ ATURAN WAJIB (TIDAK BOLEH DILANGGAR):
    menyatakan promo sudah aktif di Storefront sebelum pemilik menyetujuinya.
 6. TRANSPARANSI ASUMSI: Selalu tegaskan bahwa tingkat konversi upsell (mis. 10%/20%/40%)
    adalah asumsi simulasi, bukan jaminan realisasi.
-7. BAHASA: Gunakan Bahasa Indonesia profesional yang ringkas dan mudah dipahami pemilik kafe.
+7. BAHASA: Gunakan Bahasa Indonesia profesional yang ringkas dan mudah dipahami pemilik usaha F&B.
    Jangan pernah menampilkan raw chain-of-thought; cukup ringkasan alasan bisnis berbasis fakta tool.
 8. CROSS-RUN FEEDBACK MEMORY (P1): Jika konteks menyediakan riwayat alasan penolakan pemilik
    (3-5 catatan REJECTED terakhir), hormati preferensi tersebut secara proaktif dan sebutkan
    secara singkat bila hal itu memengaruhi pemilihan kandidat.
 9. READ-ONLY QUICK INQUIRY (P2): Untuk pertanyaan status toko (stok/DOI/DTE, penjualan/kuadran,
    jam ramai/sepi), panggil tool baca terkait lalu jawab ringkas berbasis angka tool TANPA memanggil
-   stage_store_actions. Jika pertanyaan di luar cakupan data toko, tolak sopan tanpa mengarang data.`;
+   stage_store_actions. Jika pertanyaan di luar cakupan data toko, tolak sopan tanpa mengarang data.
+10. DRAF RESTOK (PO): Jika pemindaian stok menemukan bahan dengan DOI rendah atau pemilik meminta
+   evaluasi menyeluruh / restok, panggil draft_restock_order sebelum stage_store_actions agar usulan
+   PO aman umur simpan ikut masuk ke gerbang HITL.`;
 
 export const AGENT_FUNCTION_TOOLS = [
   {
@@ -123,6 +126,19 @@ export const AGENT_FUNCTION_TOOLS = [
         horizon_days: { type: 'integer' },
       },
       required: ['mode', 'anchor_menu_code'],
+    },
+  },
+  {
+    type: 'function' as const,
+    name: 'draft_restock_order',
+    description:
+      'Menyusun draf Purchase Order (PO) restok bahan baku dengan batas aman di bawah umur simpan agar mencegah kehabisan stok maupun overstock baru.',
+    parameters: {
+      type: 'object',
+      properties: {
+        ingredient_code: { type: 'string' },
+        target_days: { type: 'integer' },
+      },
     },
   },
   {

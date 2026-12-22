@@ -1,7 +1,10 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import type { GeminiClientLike } from '../src/agent/orchestrator.js';
+import {
+  createGenerateContentClient,
+  type GeminiClientLike,
+} from '../src/agent/orchestrator.js';
 import { InMemoryStoreRepository } from '../src/repositories/inMemoryRepository.js';
 
 describe('Agent Behavior, Token Audit, HITL, Watchdog & Edge Cases', () => {
@@ -417,5 +420,151 @@ describe('Agent Behavior, Token Audit, HITL, Watchdog & Edge Cases', () => {
     expect(b.status).toBe('DEPLETED');
     expect(c.remainingQty).toBe(900);
     expect(c.status).toBe('AVAILABLE');
+  });
+
+  it('Real @google/genai generateContent adapter executes multi-turn function calling without fallback', async () => {
+    let turn = 0;
+    const geminiAdapter = createGenerateContentClient(async (args) => {
+      turn += 1;
+      expect(args.config.tools[0]?.functionDeclarations.length).toBe(7);
+      if (turn === 1) {
+        return {
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [
+                  {
+                    functionCall: {
+                      id: 'call_1',
+                      name: 'scan_inventory_radar',
+                      args: { only_overstock: false },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          functionCalls: [
+            { id: 'call_1', name: 'scan_inventory_radar', args: { only_overstock: false } },
+          ],
+          usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 25 },
+        };
+      }
+      return {
+        text: 'Stok bahan sudah diperiksa melalui tool deterministik.',
+        usageMetadata: { promptTokenCount: 180, candidatesTokenCount: 30 },
+      };
+    });
+
+    const app = createApp({
+      repo,
+      orchestratorOptions: { geminiClient: geminiAdapter, model: 'gemini-2.5-flash' },
+    });
+
+    const trigger = await request(app)
+      .post('/api/agent/runs')
+      .send({ trigger_type: 'FREE_TEXT', trigger_text: 'Stok susu hari ini berapa?' })
+      .expect(202);
+
+    const run = await request(app).get(`/api/agent/runs/${trigger.body.run_id}`).expect(200);
+    expect(run.body.used_fallback).toBe(false);
+    expect(run.body.status).toBe('COMPLETED_READONLY');
+    expect(run.body.trace).toHaveLength(1);
+    expect(run.body.trace[0].toolName).toBe('scan_inventory_radar');
+    expect(run.body.tokens.llm_input_tokens).toBe(300);
+    expect(run.body.summary_text).toContain('tool deterministik');
+  });
+
+  it('FULL_STORE_AUDIT decomposes tasks, drafts restock PO, imports POS CSV, and dispatches SSRF-safe webhook', async () => {
+    const dispatched: { url: string; body: Record<string, unknown> }[] = [];
+    const mockWebhookFetch: typeof fetch = async (input, init) => {
+      dispatched.push({
+        url: String(input),
+        body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const app = createApp({
+      repo,
+      orchestratorOptions: { geminiClient: null },
+      webhookFetch: mockWebhookFetch,
+    });
+
+    // 1. POS CSV file ingestion
+    const csv = [
+      'receipt_id,menu_code,qty,ordered_at,is_new_customer,sales_channel',
+      'POS-CSV-01,M01,2,2026-12-20T08:00:00.000Z,true,DIRECT_WEB',
+      'POS-CSV-01,M04,1,2026-12-20T08:00:00.000Z,true,DIRECT_WEB',
+      'POS-CSV-02,UNKNOWN_MENU,1,2026-12-20T09:00:00.000Z,false,GOFOOD',
+    ].join('\n');
+
+    const csvRes = await request(app)
+      .post('/api/catalog/orders/import-csv')
+      .send({ csv_text: csv })
+      .expect(201);
+    expect(csvRes.body.imported_orders).toBe(1);
+    expect(csvRes.body.imported_items).toBe(3);
+    expect(csvRes.body.unmatched_menus).toContain('UNKNOWN_MENU');
+
+    // Duplicate receipt skipped
+    const csvDup = await request(app)
+      .post('/api/catalog/orders/import-csv')
+      .send({ csv_text: csv })
+      .expect(201);
+    expect(csvDup.body.imported_orders).toBe(0);
+    expect(csvDup.body.skipped_receipts).toBe(1);
+
+    // 2. FULL_STORE_AUDIT triggers draft_restock_order + staged HITL plan
+    await request(app).post('/api/presets/mode_2_overstock/load').expect(200);
+    const audit = await request(app)
+      .post('/api/agent/runs')
+      .send({
+        trigger_type: 'FULL_STORE_AUDIT',
+        trigger_text: 'Audit menyeluruh toko',
+      })
+      .expect(202);
+
+    const run = await request(app).get(`/api/agent/runs/${audit.body.run_id}`).expect(200);
+    const toolNames = run.body.trace.map((t: { toolName: string }) => t.toolName);
+    expect(toolNames).toContain('draft_restock_order');
+    expect(run.body.approval.proposed_payload.purchaseOrderDraft).toBeDefined();
+    expect(run.body.approval.proposed_payload.purchaseOrderDraft.recommendedOrderQty).toBeGreaterThan(0);
+
+    // 3. Approve with SSRF-blocked localhost URL -> rejected cleanly by webhook guard without throwing 500
+    const blockedRes = await request(app)
+      .post(`/api/agent/runs/${audit.body.run_id}/decision`)
+      .send({
+        decision: 'APPROVE',
+        physical_stock_confirmed: 22,
+        webhook_url: 'https://localhost/internal',
+      })
+      .expect(200);
+    expect(blockedRes.body.webhook_dispatch.attempted).toBe(false);
+    expect(blockedRes.body.webhook_dispatch.sent).toBe(false);
+    expect(dispatched).toHaveLength(0);
+
+    // 4. Approve a second run with valid HTTPS webhook -> dispatched cleanly
+    const audit2 = await request(app)
+      .post('/api/agent/runs')
+      .send({
+        trigger_type: 'FULL_STORE_AUDIT',
+        trigger_text: 'Audit menyeluruh toko 2',
+      })
+      .expect(202);
+    const okRes = await request(app)
+      .post(`/api/agent/runs/${audit2.body.run_id}/decision`)
+      .send({
+        decision: 'APPROVE',
+        physical_stock_confirmed: 22,
+        webhook_url: 'https://hooks.example.com/nalaris',
+      })
+      .expect(200);
+    expect(okRes.body.webhook_dispatch.attempted).toBe(true);
+    expect(okRes.body.webhook_dispatch.sent).toBe(true);
+    expect(okRes.body.webhook_dispatch.status_code).toBe(200);
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]?.body.nalaris_event).toBe('HITL_APPROVED');
   });
 });

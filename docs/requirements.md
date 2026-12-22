@@ -479,3 +479,21 @@ Periode: **21 Desember 2026 – 6 Januari 2027** (17 hari kalender; **5 & 6 Janu
 * **17 Januari 2027:** **Live Demo Final** (eksekusi *pre-flight checklist* dari `docs/test-plan.md`).
 * **19 Januari 2027, 23.59 WIB:** Batas minimal kewajiban *live deployment* aktif.
 * **30 Januari 2027:** **Awarding** — *live deployment* tetap dijaga aktif hingga hari ini.
+
+
+---
+
+## 9. Addendum Sinkronisasi v2.0 — NALARIS (Multi-Tenant UMKM F&B, Local ML & R&D)
+
+Penyelarasan cakupan produk final **NALARIS** yang telah diimplementasikan dan diverifikasi otomatis:
+
+1. **Multi-Tenant UMKM F&B & Pendaftaran Kosong (Real Production Flow):**
+   - Tidak lagi terbatas pada 1 kafe statis; pemilik usaha mendaftar dengan jenis bisnis (*Coffee Shop*, *Bakery & Pastry*, *Fast Casual*, *Beverage Bar*, atau *Custom*) dan memulai dari **0 bahan baku & 0 menu**, sementara 2 akun seed (*Kopi Ruang Rasa* & *Roti Wangi Bakery*) tersedia via **Masuk Cepat 1-Klik** di `/login` untuk pengujian cepat juri.
+2. **Pengurangan Ketergantungan Biaya LLM (Hybrid Local ML Engine):**
+   - Peramalan permintaan 7 hari (*Holt-Winters*), deteksi anomali (*Z-Score + MAD*), tambang asosiasi keranjang (*Apriori Lift*), optimasi harga/elastisitas (*What-If Multi-Channel*), dan **Finance & Risk Critic Agent** berjalan lokal (`< 5 ms`, Rp0 token LLM). Gemini (`gemini-2.5-flash`) digunakan secara hemat khusus untuk orkestrasi *function calling* 7 tool dan sintesis R&D.
+3. **Alur Lengkap *Beyond Text Generation*:**
+   - **Impor Bahan `.xlsx` / Google Sheets** (dengan tabel edit pratinjau) & **Impor CSV POS**.
+   - **R&D Produk & Tren Pasar** (`/rnd`): membantu toko baru maupun lama merancang produk baru sesuai tren F&B + kalkulasi HPP/margin deterministik + 1-klik terapkan ke katalog.
+   - **Operasional Live & Simulator What-If** (`/operations`): kontrol *Pause/Aktifkan* promo & upsell aktif, pantau struk masuk real-time, uji sensitivitas harga lintas kanal (*Direct/GoFood/GrabFood/ShopeeFood*), dan lihat output model ML lokal.
+   - **Evaluasi Telemetri Riil + QR Code Toko + Laporan Eksekutif PDF**: QR Code `/toko/:slug` siap scan di meja kasir/poster, telemetri transaksi riil berdampingan dengan simulasi Hari+3, serta ekspor Laporan Eksekutif siap cetak PDF.
+   - **Webhook Eksternal HTTPS**: notifikasi otomatis ke Discord/Slack/n8n setelah keputusan HITL disetujui pemilik.

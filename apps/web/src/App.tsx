@@ -10,7 +10,9 @@ import LoginPage from '@/pages/LoginPage';
 import RegisterPage from '@/pages/RegisterPage';
 import OverviewPage from '@/pages/OverviewPage';
 import CatalogPage from '@/pages/CatalogPage';
+import RndPage from '@/pages/RndPage';
 import AgentHitlPage from '@/pages/AgentHitlPage';
+import OperationsPage from '@/pages/OperationsPage';
 import EvaluationsPage from '@/pages/EvaluationsPage';
 import StorefrontPage from '@/pages/StorefrontPage';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -84,8 +86,10 @@ export default function App() {
               >
                 <Route path="/dashboard" element={<OverviewPage />} />
                 <Route path="/catalog" element={<CatalogPage />} />
+                <Route path="/rnd" element={<RndPage />} />
                 <Route path="/agent" element={<AgentHitlPage />} />
                 <Route path="/agent/:runId" element={<AgentHitlPage />} />
+                <Route path="/operations" element={<OperationsPage />} />
                 <Route path="/evaluations" element={<EvaluationsPage />} />
               </Route>
 

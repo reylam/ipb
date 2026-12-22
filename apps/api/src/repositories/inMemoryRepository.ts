@@ -11,6 +11,7 @@ import {
   type ProjectionResult,
   type RejectedCandidate,
   type RuleStatus,
+  type SalesChannel,
 } from '@app/shared';
 import { generateStarterCatalog } from '../data/businessTemplates.js';
 import { generateGoldenDataset } from '../data/goldenDataset.js';
@@ -429,6 +430,74 @@ export class InMemoryStoreRepository implements StoreRepository {
     b.menus = b.menus.filter((m) => m.id !== id);
   }
 
+  async importOrders(
+    orders: {
+      receiptId: string;
+      salesChannel: SalesChannel;
+      isNewCustomer: boolean;
+      orderedAt: Date;
+      items: { menuCode: string; qty: number }[];
+    }[]
+  ): Promise<{ importedOrders: number; importedItems: number; skippedReceipts: number }> {
+    const b = this.bucket;
+    const menuByCode = new Map(b.menus.map((m) => [m.code, m]));
+    const costByCode = Object.fromEntries(b.ingredients.map((i) => [i.code, i.currentUnitCostRp]));
+    const existingReceipts = new Set(b.orders.map((o) => o.receiptId));
+    let importedOrders = 0;
+    let importedItems = 0;
+    let skippedReceipts = 0;
+
+    for (const o of orders) {
+      if (existingReceipts.has(o.receiptId)) {
+        skippedReceipts += 1;
+        continue;
+      }
+      const orderItems = o.items
+        .map((it) => {
+          const menu = menuByCode.get(it.menuCode);
+          if (!menu) return null;
+          const recipeCost = menu.recipes.reduce(
+            (sum, r) => sum + r.qtyPerServing * (costByCode[r.ingredientCode] ?? 0),
+            0
+          );
+          const hpp = Math.round(
+            recipeCost + menu.otherCostRp + (menu.packagingIncludedInHpp ? menu.packagingCostRp : 0)
+          );
+          return {
+            menuId: menu.id,
+            menuCode: menu.code,
+            qty: it.qty,
+            unitPriceRp: menu.basePriceRp,
+            unitDiscountRp: 0,
+            unitHppSnapshotRp: hpp,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      if (orderItems.length === 0) {
+        skippedReceipts += 1;
+        continue;
+      }
+      const totalNetRp = orderItems.reduce((s, it) => s + it.unitPriceRp * it.qty, 0);
+      b.orders.unshift({
+        id: nextId('ord'),
+        receiptId: o.receiptId,
+        salesChannel: o.salesChannel,
+        channelCommissionRate: o.salesChannel === 'DIRECT_WEB' ? 0 : 0.2,
+        isNewCustomer: o.isNewCustomer,
+        totalNetRp,
+        totalDiscountRp: 0,
+        orderedAt: o.orderedAt,
+        items: orderItems,
+      });
+      existingReceipts.add(o.receiptId);
+      importedOrders += 1;
+      importedItems += orderItems.reduce((s, it) => s + it.qty, 0);
+    }
+
+    return { importedOrders, importedItems, skippedReceipts };
+  }
+
   async getActivePreset(): Promise<PresetMode> {
     return this.bucket.activePreset;
   }
@@ -537,6 +606,27 @@ export class InMemoryStoreRepository implements StoreRepository {
       ? this.bucket.upsellRules.filter((r) => statuses.includes(r.status))
       : this.bucket.upsellRules;
     return list.map((r) => ({ ...r }));
+  }
+
+  async updateRuleStatus(
+    kind: 'promo' | 'upsell',
+    ruleId: string,
+    status: 'ACTIVE' | 'PAUSED'
+  ): Promise<PromoRuleRecord | UpsellRuleRecord> {
+    if (kind === 'promo') {
+      const rule = this.bucket.promoRules.find((r) => r.id === ruleId);
+      if (!rule) {
+        throw new StoreNotFoundError('RULE_NOT_FOUND', 'Aturan promo tidak ditemukan.');
+      }
+      rule.status = status;
+      return { ...rule };
+    }
+    const rule = this.bucket.upsellRules.find((r) => r.id === ruleId);
+    if (!rule) {
+      throw new StoreNotFoundError('RULE_NOT_FOUND', 'Aturan upsell tidak ditemukan.');
+    }
+    rule.status = status;
+    return { ...rule };
   }
 
   async getRecentRejectionReasons(limit = 5): Promise<string[]> {

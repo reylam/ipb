@@ -1092,3 +1092,37 @@ Agar pemilik kafe tidak merasa repot saat mencatat operasional sehari-hari:
 | **6. Pemilik menekan *Reject* di gerbang HITL** | Mutasi terisolasi hanya ke `approval_requests` dan `agent_runs`. | Tabel `promo_rules` & `upsell_rules` aktif **tidak disentuh sama sekali**; alasan penolakan disimpan untuk *re-plan* dengan `excluded_menu_codes`. |
 | **7. Bahan kedaluwarsa (`DTE ≤ 0`) di database** | *Hard filter* `expires_at > NOW() AND status = 'AVAILABLE'` pada SQL `scan_inventory_radar`, `find_upsell_candidates`, dan *FEFO auto-deduction*. | *Batch* ditandai `EXPIRED_BLOCKED` pada Radar Stok, tidak pernah dipotong sebagai stok jual, dan tidak pernah ditawarkan ke pelanggan. |
 | **8. Stok keluar tidak sinkron saat transaksi (*FEFO Auto-Deduction*)** | Di dalam transaksi Prisma yang sama dengan `POST /api/storefront/checkout`, kurangi `remaining_qty` dari `ingredient_batches` berurutan `expires_at ASC` (`WHERE status = 'AVAILABLE' AND expires_at > NOW()`). Bila *batch* pertama habis, lanjut ke *batch* berikutnya dan ubah status menjadi `DEPLETED` bila `0`. | Saldo stok di Radar otomatis berkurang *real-time* pasca-*checkout* (contoh: 1 *Es Kopi Susu Aren* + 1 *Mini Milk Pudding* = `-300 ml` susu segar). |
+
+
+---
+
+## 9. Addendum Arsitektur v2.0 — NALARIS Hybrid Local ML, Multi-Agent Critic & Multi-Tenant SaaS
+
+Pembaruan ini menyelaraskan dokumen desain dengan implementasi produksi **NALARIS** (Multi-Tenant UMKM F&B):
+
+### 9.1 Hybrid Local-First Quantitative ML Engine (`packages/shared/src/mlModels.ts`)
+Untuk menekan biaya dan latensi token LLM (serta menjamin determinisme 100%), seluruh komputasi kuantitatif dijalankan secara lokal di backend TypeScript (`< 5 ms`, Rp0 biaya API Gemini), sementara **Google Gemini (`@google/genai`, `ai.models.generateContent`, default `gemini-2.5-flash`)** difokuskan pada penalaran semantik, *multi-turn function calling*, dan sintesis rekomendasi:
+
+| Model ML Lokal | Algoritma / Formula | Fungsi di NALARIS |
+| --- | --- | --- |
+| **1. Demand Forecaster** | *Holt's Double Exponential Smoothing* ($\alpha=0.35, \beta=0.15$) + pengali musiman akhir pekan | Memprediksi kebutuhan bahan baku 7 hari ke depan, tren (`NAIK`/`TURUN`/`STABIL`), dan `forecastedDoiDays`. |
+| **2. Statistical Anomaly Detector** | *Hybrid Z-Score* + *Robust Median Absolute Deviation (MAD)* | Menilai skor anomali (`0–100`) pada omzet harian & volume struk secara statistik tanpa memanggil LLM. |
+| **3. Market Basket Mining** | *Apriori Co-Occurrence* (*Support*, *Confidence*, *Lift*) | Mengukur kekuatan pasangan menu organik vs peluang *smart upsell* (`UPSELL_OPPORTUNITY`). |
+| **4. Price Elasticity & What-If** | Elastisitas harga *log-linear* ($\varepsilon=-1.25$ untuk *Traffic Driver*, $-0.75$ untuk non-*Traffic Driver*) + komisi kanal (`0%–20%`) | Menggerakkan **Simulator What-If Multi-Channel** real-time (*Direct/GoFood/GrabFood/ShopeeFood*), menghitung titik impas & harga optimal. |
+
+### 9.2 Multi-Agent Self-Correction Loop (Strategist + Finance & Risk Critic Agent)
+Sebelum draf berhenti di gerbang HITL (`runStageStoreActions`), **Finance & Risk Critic Agent** (`apps/api/src/agent/criticAgent.ts`) mengaudit usulan Strategist terhadap **5 guardrail keras** secara lokal (hemat ~680 token LLM per siklus):
+1. `FOOD_SAFETY_DTE` — nol ketergantungan pada batch `EXPIRED_BLOCKED`.
+2. `ANTI_CANNIBALIZATION` — otomatis menghapus pasangan upsell sesama `MAIN_DRINK`.
+3. `MARGIN_FLOOR` — otomatis menaikkan `promoPriceRp` jika melanggar batas margin aman.
+4. `WINDOW_CAPACITY` — otomatis memperluas jendela upsell menjadi `08.00–21.00 WIB` bila kuota melampaui kapasitas jam sepi.
+5. `PO_SHELF_LIFE` — memastikan cakupan hari pada draf PO restok (`draft_restock_order`, tool ke-7) selalu di bawah umur simpan bahan.
+
+Hasil audit (`score 0–100`, `verdict: PASS | REVISED_AND_PASS`, daftar revisi) dicatat sebagai langkah `critic_risk_audit` di `AgentToolLog` dan ditampilkan langsung pada kartu HITL.
+
+### 9.3 Ekspansi Aksi Sistem, Multi-Tenant & Deployment Vercel
+- **Isolasi Multi-Tenant:** Tabel `users` & `stores` (`BusinessType`: `COFFEE_SHOP`, `BAKERY_PASTRY`, `FAST_CASUAL`, `BEVERAGE_BAR`, `CUSTOM`) terisolasi di PostgreSQL/Supabase schema `?schema=labaloop`. Akun baru hasil registrasi dimulai dari katalog kosong (0 bahan, 0 menu).
+- **Ingestion Berkas Nyata:** Impor bahan baku massal via **Excel `.xlsx`/`.csv`** dan **tautan Google Sheets publik** (SSRF-locked khusus `docs.google.com`, dilengkapi tabel pratinjau edit) serta impor **CSV transaksi POS** (`POST /api/catalog/orders/import-csv`).
+- **Agen R&D Produk & Tren Pasar:** `GET /api/rnd/trends`, `POST /api/rnd/ideate`, dan `POST /api/rnd/apply` (HITL 1-klik membuat bahan baru & resep menu langsung ke Supabase).
+- **Live Operations & Outbound Webhook:** `GET /api/operations/live`, `PATCH /api/operations/rules/:kind/:id` (Pause/Resume aturan promo & upsell live), `POST /api/analytics/what-if`, serta pengiriman **Webhook HTTPS eksternal** (SSRF-guarded, kompatibel Discord/Slack/n8n) pasca-Approve.
+- **Deployment Produksi:** 1-Project Monorepo Vercel ([vercel.json](../vercel.json) + [api/index.mjs](../api/index.mjs)) menyajikan SPA React (`apps/web/dist`) dan Serverless API (`/api/*`) pada satu origin.

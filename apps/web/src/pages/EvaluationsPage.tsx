@@ -2,24 +2,58 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   BarChart3,
   CheckCircle2,
+  FileDown,
+  Loader2,
   ShieldCheck,
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/Skeleton';
 import Reveal from '@/components/ui/Reveal';
+import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/context/AuthContext';
-import { APPROVAL_STATUS_META } from '@/lib/formatters';
+import { APPROVAL_STATUS_META, formatRp } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import { api } from '@/services/api';
+import { api, ApiError } from '@/services/api';
 
 export default function EvaluationsPage() {
   const { store } = useAuth();
+  const { pushToast } = useToast();
   const [searchParams] = useSearchParams();
   const initialId = searchParams.get('approvalId') ?? '';
   const [selectedId, setSelectedId] = useState(initialId);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
+    try {
+      const { blob, filename } = await api.downloadExecutivePdf(selectedId || undefined);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      pushToast({
+        variant: 'success',
+        title: 'Laporan PDF berhasil diunduh',
+        description: filename,
+      });
+    } catch (err) {
+      pushToast({
+        variant: 'error',
+        title: 'Gagal mengunduh PDF',
+        description: err instanceof ApiError ? err.message : 'Coba ulangi beberapa saat lagi.',
+      });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   const listQuery = useQuery({
     queryKey: ['evaluations', store?.id],
@@ -46,18 +80,88 @@ export default function EvaluationsPage() {
     staleTime: 10_000,
   });
 
-  const report = detailQuery.data;
+  const opsQuery = useQuery({
+    queryKey: ['operations-live', store?.id],
+    queryFn: api.getLiveOperations,
+    staleTime: 10_000,
+  });
+
+  const report = detailQuery.data ?? null;
+  const ops = opsQuery.data ?? null;
+  const totalLiveRev = (ops?.recent_orders ?? []).reduce((s, o) => s + o.total_net_rp, 0);
+  const totalQuotaUsed = (ops?.upsell_rules ?? []).reduce((s, u) => s + u.used_quota, 0);
+  const totalQuotaMax = (ops?.upsell_rules ?? []).reduce((s, u) => s + u.max_quota, 0);
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-[#043FA5]">
-          Evaluasi Promo (Hari+3)
-        </h1>
-        <p className="mt-0.5 text-xs font-medium text-slate-500">
-          Perbandingan proyeksi agen terhadap dampak pasca-persetujuan
-        </p>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-[#043FA5]">
+            Evaluasi Promo &amp; Telemetri Riil
+          </h1>
+          <p className="mt-0.5 text-xs font-medium text-slate-500">
+            Pantau realisasi transaksi riil toko berdampingan dengan evaluasi simulasi pasca-persetujuan
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={downloadingPdf}
+          onClick={() => void handleDownloadPdf()}
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#043FA5] px-4 text-xs font-bold text-white transition hover:bg-[#033285] disabled:opacity-60"
+        >
+          {downloadingPdf ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <FileDown className="h-4 w-4" />
+          )}
+          <span>{downloadingPdf ? 'Menyusun PDF...' : 'Unduh Laporan Eksekutif (PDF)'}</span>
+        </button>
       </div>
+
+      {/* Real-Time Closed-Loop Telemetry Strip */}
+      {ops && (
+        <Reveal>
+          <section className="rounded-2xl border border-[#9EC1EB]/70 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-[#043FA5]">
+                <Activity className="h-4 w-4" />
+                <span>Telemetri Transaksi Riil Toko (Live)</span>
+              </h2>
+              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                DATA RIIL DATABASE
+              </span>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border border-slate-200 bg-[#F4F7FC] p-3">
+                <p className="text-[10px] font-medium text-slate-500">Struk Tercatat</p>
+                <p className="mt-1 text-base font-extrabold tabular-nums text-[#043FA5]">
+                  {ops.recent_orders.length} struk
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-[#F4F7FC] p-3">
+                <p className="text-[10px] font-medium text-slate-500">Omzet 25 Struk Terbaru</p>
+                <p className="mt-1 text-base font-extrabold tabular-nums text-slate-900">
+                  {formatRp(totalLiveRev)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-[#F4F7FC] p-3">
+                <p className="text-[10px] font-medium text-slate-500">Penebusan Upsell Riil</p>
+                <p className="mt-1 text-base font-extrabold tabular-nums text-[#043FA5]">
+                  {totalQuotaUsed} / {totalQuotaMax}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-[#F4F7FC] p-3">
+                <p className="text-[10px] font-medium text-slate-500">Aturan Promo Aktif</p>
+                <p className="mt-1 text-base font-extrabold tabular-nums text-emerald-700">
+                  {ops.promo_rules.filter((p) => p.status === 'ACTIVE').length +
+                    ops.upsell_rules.filter((u) => u.status === 'ACTIVE').length}{' '}
+                  aktif
+                </p>
+              </div>
+            </div>
+          </section>
+        </Reveal>
+      )}
 
       {listQuery.isLoading ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

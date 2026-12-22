@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type, type Content, type FunctionDeclaration, type Schema } from '@google/genai';
 import {
   estimateTokens,
   isOffDomainPrompt,
@@ -11,9 +11,11 @@ import type {
   StagedProposedPayload,
   StoreRepository,
 } from '../repositories/types.js';
+import { detectStoreAnomalies } from '../services/watchdogService.js';
 import {
   runAnalyzeHourlyTraffic,
   runAnalyzeMenuRoles,
+  runDraftRestockOrder,
   runFindUpsellCandidates,
   runScanInventoryRadar,
   runSimulateProfitScenarios,
@@ -61,16 +63,163 @@ export interface OrchestratorOptions {
   timeoutMs?: number;
 }
 
+function toGenAiType(rawType?: string): Type {
+  switch ((rawType ?? 'object').toLowerCase()) {
+    case 'string':
+      return Type.STRING;
+    case 'number':
+      return Type.NUMBER;
+    case 'integer':
+      return Type.INTEGER;
+    case 'boolean':
+      return Type.BOOLEAN;
+    case 'array':
+      return Type.ARRAY;
+    default:
+      return Type.OBJECT;
+  }
+}
+
+function toGenAiSchema(node: Record<string, unknown>): Schema {
+  const schema: Schema = { type: toGenAiType(String(node.type ?? 'object')) };
+  if (Array.isArray(node.enum)) {
+    schema.enum = node.enum.map(String);
+  }
+  if (node.properties && typeof node.properties === 'object') {
+    const props: Record<string, Schema> = {};
+    for (const [k, v] of Object.entries(node.properties as Record<string, Record<string, unknown>>)) {
+      props[k] = toGenAiSchema(v);
+    }
+    schema.properties = props;
+  }
+  if (Array.isArray(node.required)) {
+    schema.required = node.required.map(String);
+  }
+  if (node.items && typeof node.items === 'object') {
+    schema.items = toGenAiSchema(node.items as Record<string, unknown>);
+  }
+  return schema;
+}
+
+export function buildGeminiFunctionDeclarations(
+  tools: typeof AGENT_FUNCTION_TOOLS = AGENT_FUNCTION_TOOLS
+): FunctionDeclaration[] {
+  return tools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    parameters: toGenAiSchema(t.parameters as unknown as Record<string, unknown>),
+  }));
+}
+
+function safeJsonParse(raw: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : { value: parsed };
+  } catch {
+    return { raw };
+  }
+}
+
+export function createGenerateContentClient(
+  generateContent: (args: {
+    model: string;
+    contents: Content[];
+    config: {
+      systemInstruction: string;
+      tools: { functionDeclarations: FunctionDeclaration[] }[];
+      temperature: number;
+    };
+  }) => Promise<{
+    candidates?: { content?: Content }[];
+    functionCalls?: { id?: string; name?: string; args?: Record<string, unknown> }[];
+    text?: string;
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  }>
+): GeminiClientLike {
+  const sessions = new Map<string, Content[]>();
+  let seq = 0;
+
+  return {
+    async createInteraction(params) {
+      const history: Content[] = params.previous_interaction_id
+        ? [...(sessions.get(params.previous_interaction_id) ?? [])]
+        : [];
+
+      if (typeof params.input === 'string') {
+        history.push({ role: 'user', parts: [{ text: params.input }] });
+      } else if (Array.isArray(params.input)) {
+        const fnResults = params.input as {
+          type?: string;
+          name?: string;
+          call_id?: string;
+          result?: string;
+        }[];
+        history.push({
+          role: 'user',
+          parts: fnResults.map((r) => ({
+            functionResponse: {
+              id: r.call_id,
+              name: r.name ?? 'tool',
+              response: safeJsonParse(String(r.result ?? '{}')),
+            },
+          })),
+        });
+      }
+
+      const response = await generateContent({
+        model: params.model,
+        contents: history,
+        config: {
+          systemInstruction: params.system_instruction,
+          tools: [{ functionDeclarations: buildGeminiFunctionDeclarations(params.tools) }],
+          temperature: 0.2,
+        },
+      });
+
+      const modelContent = response.candidates?.[0]?.content;
+      if (modelContent) {
+        history.push(modelContent);
+      }
+
+      const id = `int_${Date.now()}_${++seq}`;
+      sessions.set(id, history);
+      if (sessions.size > 32) {
+        const oldestKey = sessions.keys().next().value;
+        if (oldestKey) sessions.delete(oldestKey);
+      }
+
+      const fnCalls = response.functionCalls ?? [];
+      const steps: InteractionStepLike[] = fnCalls
+        .filter((fc): fc is { id?: string; name: string; args?: Record<string, unknown> } =>
+          Boolean(fc.name)
+        )
+        .map((fc, idx) => ({
+          type: 'function_call',
+          id: fc.id ?? `${fc.name}_${idx}`,
+          name: fc.name,
+          arguments: (fc.args ?? {}) as Record<string, unknown>,
+        }));
+
+      return {
+        id,
+        steps,
+        output_text: response.text ?? null,
+        usage: {
+          total_input_tokens: response.usageMetadata?.promptTokenCount ?? 0,
+          total_output_tokens: response.usageMetadata?.candidatesTokenCount ?? 0,
+        },
+      };
+    },
+  };
+}
+
 function defaultGeminiClient(): GeminiClientLike | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
   const ai = new GoogleGenAI({ apiKey });
-  return {
-    async createInteraction(params) {
-      const interaction = await (ai.interactions.create as Function)(params);
-      return interaction as InteractionResponseLike;
-    },
-  };
+  return createGenerateContentClient((args) => ai.models.generateContent(args));
 }
 
 export function detectModeFromTrigger(
@@ -144,17 +293,32 @@ function extractSpikedTarget(
   };
 }
 
-function extractMenuExclusionsFromReasons(reasons: string[]): string[] {
+function extractMenuExclusionsFromReasons(
+  reasons: string[],
+  menus: { code: string; name: string }[]
+): string[] {
   const excluded = new Set<string>();
-  const joined = reasons.join(' ').toLowerCase();
-  if (/(croissant|m04|roti)/i.test(joined) && /(jangan|kecuali|hindari|habis|kosong|reject)/i.test(joined)) {
-    excluded.add('M04');
-  }
-  if (/(espresso shot|m05)/i.test(joined) && /(jangan|kecuali|hindari|habis|kosong)/i.test(joined)) {
-    excluded.add('M05');
-  }
-  if (/(pudding|puding|m03)/i.test(joined) && /(jangan|kecuali|hindari|habis|kosong)/i.test(joined)) {
-    excluded.add('M03');
+  const negativeVerb = /(jangan|kecuali|hindari|habis|kosong|reject|stop|tanpa|ganti)/i;
+
+  for (const reason of reasons) {
+    const lower = reason.toLowerCase();
+    if (!negativeVerb.test(lower)) continue;
+
+    for (const menu of menus) {
+      const nameLower = menu.name.toLowerCase();
+      const codeLower = menu.code.toLowerCase();
+      const distinctiveWords = nameLower
+        .split(/\s+/)
+        .filter((w) => w.length >= 4 && !['kopi', 'susu', 'es', 'mini', 'hot', 'iced'].includes(w));
+
+      if (
+        lower.includes(codeLower) ||
+        lower.includes(nameLower) ||
+        distinctiveWords.some((w) => lower.includes(w))
+      ) {
+        excluded.add(menu.code);
+      }
+    }
   }
   return Array.from(excluded);
 }
@@ -222,6 +386,12 @@ async function executeSingleTool(
     result = await runSimulateProfitScenarios(
       repo,
       args as Parameters<typeof runSimulateProfitScenarios>[1],
+      cache
+    );
+  } else if (name === 'draft_restock_order') {
+    result = await runDraftRestockOrder(
+      repo,
+      args as Parameters<typeof runDraftRestockOrder>[1],
       cache
     );
   } else if (name === 'stage_store_actions') {
@@ -293,29 +463,104 @@ async function executeDeterministicFallback(params: {
   );
 
   if (mode === 'MODE_3_READONLY_QUERY') {
+    const [store, storeIngs, storeMenus] = await Promise.all([
+      repo.getStoreById(repo.storeId),
+      repo.getIngredients(),
+      repo.getMenus(),
+    ]);
+    const storeLabel = store?.name ?? 'toko Anda';
     if (isOffDomainPrompt(run.triggerText)) {
-      return 'Maaf, saya hanya dapat menjawab pertanyaan terkait stok bahan, peran menu/penjualan 60 hari, dan pola jam ramai kafe Kopi Ruang Rasa.';
+      return `Maaf, saya hanya dapat menjawab pertanyaan terkait stok bahan, peran menu/penjualan 60 hari, dan pola jam ramai ${storeLabel}.`;
     }
+    if (storeIngs.length === 0 || storeMenus.length === 0) {
+      return `${storeLabel} belum memiliki bahan baku atau menu aktif. Tambahkan di halaman Katalog & Stok terlebih dahulu.`;
+    }
+    const lowerQ = run.triggerText.toLowerCase();
+    const matchedIng =
+      storeIngs.find(
+        (i) => lowerQ.includes(i.name.toLowerCase()) || lowerQ.includes(i.code.toLowerCase())
+      ) ?? storeIngs[0]!;
     const radar = await executeSingleTool(
       repo,
       run.id,
       'scan_inventory_radar',
-      { ingredient_code: 'ING-01', only_overstock: false },
+      { ingredient_code: matchedIng.code, only_overstock: false },
       cache
     );
     const roles = await executeSingleTool(
       repo,
       run.id,
       'analyze_menu_roles',
-      { target_menu_codes: ['M01', 'M08', 'M11'] },
+      { target_menu_codes: storeMenus.slice(0, 5).map((m) => m.code) },
       cache
     );
-    return `Status saat ini (berbasis tool baca tanpa mengubah Storefront): ${radar.traceFacts[0]}. ${roles.traceFacts[0]}.`;
+    return `Status ${storeLabel} (berbasis tool baca tanpa mengubah Storefront): ${radar.traceFacts[0]}. ${roles.traceFacts[0]}.`;
+  }
+
+  // Autonomous Full-Store Audit: proactively check low-stock PO needs alongside primary anomaly
+  const wantsRestockPo =
+    run.triggerType === 'FULL_STORE_AUDIT' ||
+    /(restok|purchase\s+order|\bpo\b|belanja\s+bahan|stok\s+menipis|audit\s+menyeluruh)/i.test(
+      run.triggerText
+    );
+  if (wantsRestockPo) {
+    const [ings, batches, menus, orders] = await Promise.all([
+      repo.getIngredients(),
+      repo.getBatches(),
+      repo.getMenus(),
+      repo.getOrders(),
+    ]);
+    if (ings.length > 0) {
+      const now = Date.now();
+      const usageByCode = new Map<string, number>();
+      const menuMap = new Map(menus.map((m) => [m.code, m]));
+      for (const o of orders) {
+        for (const it of o.items) {
+          const m = menuMap.get(it.menuCode);
+          if (!m) continue;
+          for (const r of m.recipes) {
+            usageByCode.set(
+              r.ingredientCode,
+              (usageByCode.get(r.ingredientCode) ?? 0) + it.qty * r.qtyPerServing
+            );
+          }
+        }
+      }
+      const lowestDoiIng = ings
+        .map((ing) => {
+          const usable = batches
+            .filter(
+              (b) =>
+                b.ingredientCode === ing.code &&
+                b.status === 'AVAILABLE' &&
+                b.remainingQty > 0 &&
+                b.expiresAt.getTime() > now
+            )
+            .reduce((s, b) => s + b.remainingQty, 0);
+          const avgDaily = (usageByCode.get(ing.code) ?? 0) / 60;
+          const doi = avgDaily > 0 ? usable / avgDaily : 99;
+          return { ing, doi };
+        })
+        .sort((a, b) => a.doi - b.doi)[0];
+
+      if (lowestDoiIng && (lowestDoiIng.doi < 3 || run.triggerType === 'FULL_STORE_AUDIT')) {
+        await executeSingleTool(
+          repo,
+          run.id,
+          'draft_restock_order',
+          { ingredient_code: lowestDoiIng.ing.code },
+          cache
+        );
+      }
+    }
   }
 
   if (mode === 'MODE_2_OVERSTOCK') {
     const primaryText = (run.triggerText.split(/\(re-plan:/i)[0] ?? run.triggerText).toLowerCase();
-    const storeIngs = await repo.getIngredients();
+    const [storeIngs, storeMenus] = await Promise.all([
+      repo.getIngredients(),
+      repo.getMenus(),
+    ]);
     const namedIng =
       storeIngs.find((i) => primaryText.includes(i.name.toLowerCase()) || primaryText.includes(i.code.toLowerCase())) ??
       storeIngs.find((i) => {
@@ -333,19 +578,22 @@ async function executeDeterministicFallback(params: {
       },
       cache
     );
-    const overstockCode = String(radar.compactOutput.ingredient ?? 'ING-01');
+    const overstockCode = String(radar.compactOutput.ingredient ?? storeIngs[0]?.code ?? 'ING-01');
     const overstockName = String(radar.compactOutput.name ?? 'Bahan Kritis');
     const surplusMl = Number(radar.compactOutput.surplus_qty ?? 6000);
     const dteDays = Number(radar.compactOutput.dte_days ?? 1);
     const anchorCode =
       (radar.compactOutput.priority_menus as { code: string }[] | undefined)?.[0]
-        ?.code ?? 'M01';
+        ?.code ?? storeMenus[0]?.code ?? 'M01';
+    const roleTargets = Array.from(
+      new Set([anchorCode, ...storeMenus.slice(0, 4).map((m) => m.code)])
+    );
 
     await executeSingleTool(
       repo,
       run.id,
       'analyze_menu_roles',
-      { target_menu_codes: [anchorCode, 'M02', 'M03'] },
+      { target_menu_codes: roleTargets },
       cache
     );
     await executeSingleTool(
@@ -379,7 +627,7 @@ async function executeDeterministicFallback(params: {
       {
         mode: 'MODE_2_OVERSTOCK',
         anchor_menu_code: anchorCode,
-        upsell_menu_codes: best ? [best.code] : ['M03'],
+        upsell_menu_codes: best ? [best.code] : [],
         promo_price_rp: best?.promoPriceRp ?? 5000,
         max_quota: best?.maxQuota ?? 40,
         surplus_qty: surplusMl,
@@ -531,17 +779,21 @@ async function executeDeterministicFallback(params: {
       ? ` Menghormati catatan pemilik: mengecualikan ${combinedExclusions.join(', ')}.`
       : '';
 
+  const anchorLabel = primary?.name ?? target.anchorMenuCode;
+  const spikedIngName =
+    storeIngredients.find((i) => i.code === target.ingredientCode)?.name ?? 'Bahan Utama';
+
   await executeSingleTool(
     repo,
     run.id,
     'stage_store_actions',
     {
-      headline: `Lindungi ${primary?.name ?? 'Anchor'}: Promo Jam Sepi 14.00-17.00 + Upsell Tanpa Susu`,
-      business_summary: `${primary?.name ?? 'Es Kopi Susu Aren'} adalah Traffic Driver (${Math.round((primary?.newCustBasketShare ?? 0.64) * 100)}% pelanggan baru). Voucher dibatasi jam sepi 14.00-17.00 WIB dan dipasangkan dengan ${approved.map((a) => a.name).join(' / ') || 'kandidat alternatif'}.${memoryHint}`,
+      headline: `Lindungi ${anchorLabel}: Promo Jam Sepi 14.00-17.00 + Upsell Tanpa ${spikedIngName}`,
+      business_summary: `${anchorLabel} adalah Traffic Driver (${Math.round((primary?.newCustBasketShare ?? 0.64) * 100)}% pelanggan baru). Voucher dibatasi jam sepi 14.00-17.00 WIB dan dipasangkan dengan ${approved.map((a) => a.name).join(' / ') || 'kandidat alternatif'}.${memoryHint}`,
       promo_action: {
         rule_type: 'OFFPEAK_DISCOUNT',
         target_menu_code: target.anchorMenuCode,
-        title: `Promo Jam Sepi (14.00-17.00 WIB) ${primary?.name ?? 'Es Kopi Susu Aren'}`,
+        title: `Promo Jam Sepi (14.00-17.00 WIB) ${anchorLabel}`,
         discount_amount_rp: primary?.activeVoucherRp ?? 4800,
         active_start_hour: OFFPEAK_START_HOUR,
         active_end_hour: OFFPEAK_END_HOUR,
@@ -563,7 +815,7 @@ async function executeDeterministicFallback(params: {
     cache
   );
 
-  return `Draf perlindungan margin untuk Traffic Driver ${primary?.name ?? 'Es Kopi Susu Aren'} siap ditinjau di gerbang HITL.`;
+  return `Draf perlindungan margin untuk Traffic Driver ${anchorLabel} siap ditinjau di gerbang HITL.`;
 }
 
 export async function runAgentInvestigation(
@@ -576,16 +828,35 @@ export async function runAgentInvestigation(
   },
   options: OrchestratorOptions = {}
 ): Promise<AgentRunRecord> {
-  const mode = detectModeFromTrigger(params.triggerType, params.triggerText);
+  const [store, storeIngredients, storeMenus, rejectionReasons] = await Promise.all([
+    repo.getStoreById(repo.storeId),
+    repo.getIngredients(),
+    repo.getMenus(),
+    repo.getRecentRejectionReasons(5),
+  ]);
+
+  let mode = detectModeFromTrigger(params.triggerType, params.triggerText);
+  let effectiveTriggerText = params.triggerText;
+
+  if (params.triggerType === 'FULL_STORE_AUDIT') {
+    const anomalies = await detectStoreAnomalies(repo);
+    const topAnomaly = anomalies[0];
+    if (topAnomaly) {
+      mode = topAnomaly.suggestedMode;
+      effectiveTriggerText = `${params.triggerText} — Fokus prioritas: ${topAnomaly.suggestedTriggerText}`;
+    } else {
+      mode = 'MODE_2_OVERSTOCK';
+    }
+  }
+
   const run = await repo.createAgentRun({
     parentRunId: params.parentRunId ?? null,
     mode,
     triggerType: params.triggerType,
-    triggerText: params.triggerText,
+    triggerText: effectiveTriggerText,
   });
 
-  const rejectionReasons = await repo.getRecentRejectionReasons(5);
-  const memoryExclusions = extractMenuExclusionsFromReasons(rejectionReasons);
+  const memoryExclusions = extractMenuExclusionsFromReasons(rejectionReasons, storeMenus);
   const feedbackMemoryNote = buildCompactFeedbackMemory(rejectionReasons);
   const explicitExclusions = params.excludedMenuCodes ?? [];
   const cache: AgentContextCache = {};
@@ -594,7 +865,7 @@ export async function runAgentInvestigation(
     options.geminiClient !== undefined
       ? options.geminiClient
       : defaultGeminiClient();
-  const model = options.model ?? process.env.GEMINI_MODEL ?? 'gemini-4-hydrogen';
+  const model = options.model ?? process.env.GEMINI_MODEL ?? 'gemini-2.5-flash';
   const maxRetries = options.maxRetries ?? 2;
   const retryBaseDelayMs = options.retryBaseDelayMs ?? 1000;
   const timeoutMs = options.timeoutMs ?? 8000;
@@ -604,8 +875,8 @@ export async function runAgentInvestigation(
   let llmInputTokens = 0;
   let llmOutputTokens = 0;
 
-  if (!client || isOffDomainPrompt(params.triggerText)) {
-    usedFallback = !client && !isOffDomainPrompt(params.triggerText);
+  if (!client || isOffDomainPrompt(effectiveTriggerText)) {
+    usedFallback = !client && !isOffDomainPrompt(effectiveTriggerText);
     summaryText = await executeDeterministicFallback({
       repo,
       run,
@@ -616,9 +887,23 @@ export async function runAgentInvestigation(
       cache,
     });
   } else {
+    // Compact catalog metadata only (zero raw transactions) so Gemini works dynamically across any tenant store
+    const catalogContext = [
+      store ? `TOKO: ${store.name} (${store.businessType})` : '',
+      storeIngredients.length > 0
+        ? `BAHAN: ${storeIngredients.slice(0, 15).map((i) => `${i.code}=${i.name}(${i.unit})`).join(', ')}`
+        : '',
+      storeMenus.length > 0
+        ? `MENU: ${storeMenus.slice(0, 15).map((m) => `${m.code}=${m.name}[${m.category}]`).join(', ')}`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
     const initialInput = [
       `MODE TERDETEKSI: ${mode}`,
-      `INSTRUKSI PEMILIK: ${params.triggerText}`,
+      catalogContext,
+      `INSTRUKSI PEMILIK: ${effectiveTriggerText}`,
       explicitExclusions.length > 0
         ? `EXCLUDED_MENU_CODES: ${explicitExclusions.join(', ')}`
         : '',

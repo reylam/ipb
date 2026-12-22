@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Activity,
   BarChart3,
   Bot,
   ClipboardList,
   ExternalLink,
+  FlaskConical,
   LogOut,
   Menu,
   Package,
@@ -20,7 +22,9 @@ import { api } from '@/services/api';
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dasbor Analitik', icon: BarChart3 },
   { to: '/catalog', label: 'Katalog & Stok', icon: Package },
+  { to: '/rnd', label: 'R&D & Tren Pasar', icon: FlaskConical },
   { to: '/agent', label: 'Investigasi Agen', icon: Bot },
+  { to: '/operations', label: 'Operasional & ML', icon: Activity },
   { to: '/evaluations', label: 'Evaluasi Promo', icon: ClipboardList },
 ];
 

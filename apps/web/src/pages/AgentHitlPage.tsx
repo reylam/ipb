@@ -160,6 +160,23 @@ export default function AgentHitlPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [excludedCodes, setExcludedCodes] = useState<string[]>([]);
   const [rejectError, setRejectError] = useState<string | null>(null);
+  const [webhookUrl, setWebhookUrl] = useState(() => {
+    try {
+      return localStorage.getItem('nalaris_webhook_url') ?? '';
+    } catch {
+      return '';
+    }
+  });
+
+  const saveWebhookUrl = (val: string) => {
+    setWebhookUrl(val);
+    try {
+      if (val.trim()) localStorage.setItem('nalaris_webhook_url', val.trim());
+      else localStorage.removeItem('nalaris_webhook_url');
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const runsQuery = useQuery({
     queryKey: ['agent-runs', store?.id],
@@ -234,13 +251,19 @@ export default function AgentHitlPage() {
         return;
       }
 
+      const webhookNote = res.webhook_dispatch
+        ? res.webhook_dispatch.sent
+          ? ` Notifikasi webhook terkirim ke ${res.webhook_dispatch.target_host}.`
+          : ` Webhook gagal: ${res.webhook_dispatch.error ?? 'tidak dapat dijangkau'}.`
+        : '';
+
       pushToast({
         variant: 'success',
         title:
           vars.decision === 'MODIFY_APPROVE'
             ? `Aktif dengan kuota ${res.modified_max_quota}`
             : 'Rekomendasi disetujui & aktif',
-        description: 'Perubahan langsung berlaku di halaman toko Anda.',
+        description: `Perubahan langsung berlaku di halaman toko Anda.${webhookNote}`,
       });
     },
     onError: (err) => {
@@ -506,6 +529,61 @@ export default function AgentHitlPage() {
               <p className="mt-2 text-xs leading-relaxed text-slate-600">
                 {approval.proposed_payload.businessSummary}
               </p>
+              {approval.proposed_payload.purchaseOrderDraft && (
+                <div className="mt-3 rounded-xl border border-[#9EC1EB]/70 bg-[#F4F7FC] p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-[#043FA5]">
+                      Draf PO Restok: {approval.proposed_payload.purchaseOrderDraft.ingredientName}
+                    </span>
+                    <span className="font-extrabold tabular-nums text-[#043FA5]">
+                      +{approval.proposed_payload.purchaseOrderDraft.recommendedOrderQty.toLocaleString('id-ID')}{' '}
+                      {approval.proposed_payload.purchaseOrderDraft.unit} (est.{' '}
+                      {formatRp(approval.proposed_payload.purchaseOrderDraft.estimatedCostRp)})
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-600">
+                    {approval.proposed_payload.purchaseOrderDraft.supplierNote}
+                  </p>
+                </div>
+              )}
+              {approval.proposed_payload.criticAudit && (
+                <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-emerald-900">
+                      Audit Multi-Agen ({approval.proposed_payload.criticAudit.agentName})
+                    </span>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums text-emerald-800 border border-emerald-200">
+                      Skor {approval.proposed_payload.criticAudit.score}/100 •{' '}
+                      {approval.proposed_payload.criticAudit.localComputeMs} ms • hemat ~
+                      {approval.proposed_payload.criticAudit.estimatedLlmTokensSaved} tok LLM
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {approval.proposed_payload.criticAudit.checks.map((chk) => (
+                      <span
+                        key={chk.code}
+                        title={chk.note}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold',
+                          chk.passed
+                            ? 'border-emerald-200 bg-white text-emerald-800'
+                            : 'border-amber-200 bg-amber-50 text-amber-800'
+                        )}
+                      >
+                        <span>{chk.passed ? '✓' : '↻'}</span>
+                        <span>{chk.label}</span>
+                      </span>
+                    ))}
+                  </div>
+                  {approval.proposed_payload.criticAudit.revisionsApplied.length > 0 && (
+                    <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-emerald-900">
+                      {approval.proposed_payload.criticAudit.revisionsApplied.map((rev, i) => (
+                        <li key={i}>{rev}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
             </section>
 
             {isNonTrafficDriverMode1 && (
@@ -761,6 +839,22 @@ export default function AgentHitlPage() {
               {isPending ? (
                 <section className="hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:block">
                   <h3 className="text-sm font-bold text-[#043FA5]">5. Keputusan Pemilik</h3>
+                  <div className="mt-3">
+                    <label
+                      htmlFor="nalaris-webhook"
+                      className="block text-[11px] font-semibold text-slate-600"
+                    >
+                      Webhook Eksternal (opsional — Discord / Slack / n8n HTTPS)
+                    </label>
+                    <input
+                      id="nalaris-webhook"
+                      type="url"
+                      value={webhookUrl}
+                      onChange={(e) => saveWebhookUrl(e.target.value)}
+                      placeholder="https://discord.com/api/webhooks/..."
+                      className="mt-1 min-h-[38px] w-full rounded-xl border border-slate-200 bg-[#F4F7FC] px-3 font-mono text-[11px] text-slate-700 placeholder:text-slate-400 focus:border-[#043FA5] focus:outline-none"
+                    />
+                  </div>
                   <div className="mt-3 space-y-2.5">
                     <button
                       type="button"
@@ -769,6 +863,7 @@ export default function AgentHitlPage() {
                         decisionMutation.mutate({
                           decision: 'APPROVE',
                           physical_stock_confirmed: isMode2StockCheck ? physicalStockL : undefined,
+                          webhook_url: webhookUrl.trim() || undefined,
                         })
                       }
                       className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#043FA5] px-4 text-sm font-bold text-white transition hover:bg-[#033285] disabled:opacity-45"
@@ -790,6 +885,7 @@ export default function AgentHitlPage() {
                             decision: 'MODIFY_APPROVE',
                             physical_stock_confirmed: isMode2StockCheck ? physicalStockL : undefined,
                             modified_max_quota: quotaValue,
+                            webhook_url: webhookUrl.trim() || undefined,
                           })
                         }
                         className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[#043FA5] bg-[#E9F1FD] px-4 text-xs font-bold text-[#043FA5] transition hover:bg-[#043FA5] hover:text-white disabled:opacity-45"

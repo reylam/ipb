@@ -5,14 +5,16 @@ import {
   AlertTriangle,
   ArrowRight,
   Cpu,
+  FileSpreadsheet,
+  FlaskConical,
   Gauge,
   Loader2,
-  Package,
   PackageX,
   RefreshCw,
   Send,
   ShieldAlert,
   TrendingDown,
+  TrendingUp,
   Utensils,
 } from 'lucide-react';
 import {
@@ -112,9 +114,15 @@ export default function OverviewPage() {
     staleTime: 10_000,
   });
 
+  const trendsQuery = useQuery({
+    queryKey: ['rnd-trends', store?.id],
+    queryFn: api.getRndTrends,
+    staleTime: 60_000,
+  });
+
   const runMutation = useMutation({
     mutationFn: (params: {
-      trigger_type: 'FREE_TEXT' | 'WATCHDOG';
+      trigger_type: 'FREE_TEXT' | 'WATCHDOG' | 'FULL_STORE_AUDIT';
       trigger_text: string;
     }) => api.createAgentRun(params),
     onSuccess: async (res) => {
@@ -270,23 +278,88 @@ export default function OverviewPage() {
           </section>
           </Reveal>
 
-          {/* Empty state for newly created Custom store */}
+          {/* Onboarding launchpad for newly registered empty stores */}
           {data.kpis.active_menu_count === 0 && data.inventory_radar.length === 0 ? (
-            <section className="rounded-2xl border border-[#9EC1EB]/60 bg-white p-8 text-center shadow-sm">
-              <Package className="mx-auto h-10 w-10 text-[#73A6E9]" />
-              <h2 className="mt-3 text-lg font-bold text-[#043FA5]">
-                Lengkapi Katalog Usaha Anda
-              </h2>
-              <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
-                Tambahkan bahan baku, stok awal per batch, dan menu beserta resepnya agar radar stok serta agen AI dapat mulai menganalisis usaha Anda.
-              </p>
-              <Link
-                to="/catalog"
-                className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#043FA5] px-5 text-xs font-bold text-white hover:bg-[#033285]"
-              >
-                <span>Buka Katalog &amp; Stok</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
+            <section className="space-y-5">
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                <div className="flex flex-col justify-between rounded-2xl border border-[#9EC1EB] bg-gradient-to-br from-[#F4F7FC] to-white p-6 shadow-sm">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#9EC1EB] bg-[#E9F1FD] px-2.5 py-0.5 text-[11px] font-bold text-[#043FA5]">
+                      <FlaskConical className="h-3.5 w-3.5" />
+                      <span>Agen R&amp;D Produk Baru</span>
+                    </span>
+                    <h2 className="mt-3 text-lg font-extrabold text-[#043FA5]">
+                      Baru Daftar &amp; Bingung Mau Buat Menu Apa?
+                    </h2>
+                    <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                      Minta Agen R&amp;D meriset tren F&amp;B terkini sesuai jenis usaha Anda, menyusun resep (BOM) + estimasi HPP &amp; margin, lalu terapkan langsung ke katalog toko.
+                    </p>
+                  </div>
+                  <Link
+                    to="/rnd"
+                    className="mt-5 inline-flex min-h-[42px] w-fit items-center gap-2 rounded-xl bg-[#043FA5] px-5 text-xs font-bold text-white transition hover:bg-[#033285]"
+                  >
+                    <span>Mulai Riset Produk (R&amp;D)</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </div>
+
+                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-[#043FA5]" />
+                      <span>Katalog &amp; Spreadsheet</span>
+                    </span>
+                    <h2 className="mt-3 text-lg font-extrabold text-[#043FA5]">
+                      Sudah Punya Daftar Bahan Baku Sendiri?
+                    </h2>
+                    <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                      Impor bahan baku sekaligus lewat file Excel (.xlsx), tautan Google Sheets publik, atau input manual — lalu susun resep menu &amp; pantau radar stok DOI vs DTE.
+                    </p>
+                  </div>
+                  <Link
+                    to="/catalog"
+                    className="mt-5 inline-flex min-h-[42px] w-fit items-center gap-2 rounded-xl border border-[#043FA5] bg-[#E9F1FD] px-5 text-xs font-bold text-[#043FA5] transition hover:bg-[#043FA5] hover:text-white"
+                  >
+                    <span>Impor Bahan &amp; Atur Katalog</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </div>
+              </div>
+
+              {(trendsQuery.data?.trends.length ?? 0) > 0 && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-sm font-bold text-[#043FA5]">
+                      <TrendingUp className="h-4 w-4" />
+                      <span>Tren Produk F&amp;B yang Sedang Naik</span>
+                    </h3>
+                    <Link
+                      to="/rnd"
+                      className="text-xs font-bold text-[#043FA5] hover:underline"
+                    >
+                      Lihat semua tren &amp; riset →
+                    </Link>
+                  </div>
+                  <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+                    {trendsQuery.data!.trends.slice(0, 3).map((t) => (
+                      <Link
+                        key={t.id}
+                        to="/rnd"
+                        className="card-lift rounded-xl border border-slate-200 bg-[#F4F7FC]/70 p-3.5 transition hover:border-[#043FA5]"
+                      >
+                        <p className="text-xs font-bold text-[#043FA5]">{t.title}</p>
+                        <p className="mt-1 line-clamp-2 text-[11px] text-slate-600">
+                          {t.summary}
+                        </p>
+                        <p className="mt-2 text-[11px] font-semibold tabular-nums text-slate-700">
+                          {t.priceBandRp} • Target CM {t.targetMarginPct}%
+                        </p>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
             </section>
           ) : (
             <>
@@ -330,18 +403,35 @@ export default function OverviewPage() {
                 </section>
               )}
 
-              {/* Natural-Language Agent Trigger Card (ZERO demo presets) */}
+              {/* Natural-Language Agent Trigger Card + Autonomous Full-Store Audit */}
               <Reveal delay={60}>
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-[#043FA5]">
                     Instruksi &amp; Investigasi Agen AI
                   </h2>
-                  {data.feedback_memory_count > 0 && (
-                    <span className="rounded-full border border-[#9EC1EB] bg-[#E9F1FD] px-2.5 py-0.5 text-[11px] font-semibold text-[#043FA5]">
-                      Memori pemilik aktif: {data.feedback_memory_count} catatan
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {data.feedback_memory_count > 0 && (
+                      <span className="rounded-full border border-[#9EC1EB] bg-[#E9F1FD] px-2.5 py-0.5 text-[11px] font-semibold text-[#043FA5]">
+                        Memori pemilik aktif: {data.feedback_memory_count} catatan
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={runMutation.isPending}
+                      onClick={() =>
+                        runMutation.mutate({
+                          trigger_type: 'FULL_STORE_AUDIT',
+                          trigger_text:
+                            'Audit menyeluruh toko: periksa seluruh stok kritis, kebocoran margin menu, dan kebutuhan draf PO restok.',
+                        })
+                      }
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#043FA5]/30 bg-[#E9F1FD] px-3 text-[11px] font-bold text-[#043FA5] transition hover:bg-[#043FA5] hover:text-white disabled:opacity-60"
+                    >
+                      <span>Audit Otomatis Toko</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 <form onSubmit={handleSubmit} className="mt-3 flex gap-2">
@@ -597,6 +687,54 @@ export default function OverviewPage() {
                 </section>
               </div>
               </Reveal>
+
+              {/* Compact R&D & Market Trends strip for established stores */}
+              {(trendsQuery.data?.trends.length ?? 0) > 0 && (
+                <Reveal delay={140}>
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="flex items-center gap-2 text-base font-bold text-[#043FA5]">
+                          <TrendingUp className="h-4 w-4" />
+                          <span>Tren F&amp;B &amp; R&amp;D Produk Baru</span>
+                        </h2>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          Peluang menu baru bermargin tinggi yang dapat memanfaatkan stok bahan toko Anda.
+                        </p>
+                      </div>
+                      <Link
+                        to="/rnd"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#043FA5]/30 bg-[#E9F1FD] px-4 text-xs font-bold text-[#043FA5] transition hover:bg-[#043FA5] hover:text-white"
+                      >
+                        <FlaskConical className="h-3.5 w-3.5" />
+                        <span>Buka Agen R&amp;D</span>
+                      </Link>
+                    </div>
+                    <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+                      {trendsQuery.data!.trends.slice(0, 3).map((t) => (
+                        <Link
+                          key={t.id}
+                          to="/rnd"
+                          className="card-lift rounded-xl border border-slate-200 bg-[#F4F7FC]/65 p-4 transition hover:border-[#043FA5]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-[#043FA5]">{t.title}</p>
+                            <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#043FA5] border border-[#9EC1EB]/70">
+                              CM {t.targetMarginPct}%
+                            </span>
+                          </div>
+                          <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-slate-600">
+                            {t.summary}
+                          </p>
+                          <p className="mt-2 text-[11px] font-semibold text-slate-500">
+                            {t.priceBandRp}
+                          </p>
+                        </Link>
+                      ))}
+                    </div>
+                  </section>
+                </Reveal>
+              )}
             </>
           )}
         </>

@@ -143,6 +143,35 @@ export interface AgentRunRecord {
   toolLogs: AgentTraceStep[];
 }
 
+export interface PurchaseOrderDraft {
+  ingredientCode: string;
+  ingredientName: string;
+  unit: string;
+  currentUsableQty: number;
+  avgDailyUsage: number;
+  recommendedOrderQty: number;
+  targetCoverageDays: number;
+  estimatedCostRp: number;
+  supplierNote: string;
+}
+
+export interface CriticCheckItem {
+  code: string;
+  label: string;
+  passed: boolean;
+  note: string;
+}
+
+export interface CriticAuditReport {
+  agentName: string;
+  score: number;
+  verdict: 'PASS' | 'REVISED_AND_PASS' | 'NEEDS_REVIEW';
+  checks: CriticCheckItem[];
+  revisionsApplied: string[];
+  localComputeMs: number;
+  estimatedLlmTokensSaved: number;
+}
+
 export interface StagedProposedPayload {
   headline: string;
   businessSummary: string;
@@ -163,6 +192,8 @@ export interface StagedProposedPayload {
     activeStartHour: number;
     activeEndHour: number;
   }[];
+  purchaseOrderDraft?: PurchaseOrderDraft;
+  criticAudit?: CriticAuditReport;
 }
 
 export interface ApprovalRecord {
@@ -281,6 +312,15 @@ export interface StoreRepository {
     patch: Partial<CreateMenuInput>
   ): Promise<MenuRecord>;
   deleteMenu(id: string): Promise<void>;
+  importOrders(
+    orders: {
+      receiptId: string;
+      salesChannel: SalesChannel;
+      isNewCustomer: boolean;
+      orderedAt: Date;
+      items: { menuCode: string; qty: number }[];
+    }[]
+  ): Promise<{ importedOrders: number; importedItems: number; skippedReceipts: number }>;
 
   // Existing domain operations (scoped to this.storeId)
   getActivePreset(): Promise<PresetMode>;
@@ -294,6 +334,11 @@ export interface StoreRepository {
   getOrders(): Promise<OrderRecord[]>;
   getPromoRules(statuses?: RuleStatus[]): Promise<PromoRuleRecord[]>;
   getUpsellRules(statuses?: RuleStatus[]): Promise<UpsellRuleRecord[]>;
+  updateRuleStatus(
+    kind: 'promo' | 'upsell',
+    ruleId: string,
+    status: 'ACTIVE' | 'PAUSED'
+  ): Promise<PromoRuleRecord | UpsellRuleRecord>;
   getRecentRejectionReasons(limit?: number): Promise<string[]>;
   createAgentRun(input: {
     parentRunId?: string | null;

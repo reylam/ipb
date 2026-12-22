@@ -17,7 +17,12 @@ import {
   type RejectedCandidate,
   type SalesChannel,
 } from '@app/shared';
-import type { StoreRepository, StagedProposedPayload } from '../repositories/types.js';
+import { runCriticAuditAndRevise } from '../agent/criticAgent.js';
+import type {
+  PurchaseOrderDraft,
+  StagedProposedPayload,
+  StoreRepository,
+} from '../repositories/types.js';
 
 export interface ToolExecutionResult {
   toolName: string;
@@ -61,6 +66,7 @@ export interface AgentContextCache {
     pricingFloorMode: string;
   };
   lastProjection?: ProjectionResult;
+  lastPurchaseOrderDraft?: PurchaseOrderDraft;
   lastApprovalId?: string;
 }
 
@@ -923,6 +929,120 @@ export async function runSimulateProfitScenarios(
   };
 }
 
+export async function runDraftRestockOrder(
+  repo: StoreRepository,
+  args: {
+    ingredient_code?: string;
+    target_days?: number;
+  },
+  cache: AgentContextCache
+): Promise<ToolExecutionResult> {
+  const start = Date.now();
+  const [ingredients, batches, menus, orders] = await Promise.all([
+    repo.getIngredients(),
+    repo.getBatches(),
+    repo.getMenus(),
+    repo.getOrders(),
+  ]);
+
+  const now = new Date();
+  const usageByCode = new Map<string, number>();
+  const menuByCode = new Map(menus.map((m) => [m.code, m]));
+  for (const o of orders) {
+    for (const it of o.items) {
+      const m = menuByCode.get(it.menuCode);
+      if (!m) continue;
+      for (const r of m.recipes) {
+        usageByCode.set(
+          r.ingredientCode,
+          (usageByCode.get(r.ingredientCode) ?? 0) + it.qty * r.qtyPerServing
+        );
+      }
+    }
+  }
+
+  const stats = ingredients.map((ing) => {
+    const usable = batches
+      .filter(
+        (b) =>
+          b.ingredientCode === ing.code &&
+          b.status === 'AVAILABLE' &&
+          b.remainingQty > 0 &&
+          b.expiresAt.getTime() > now.getTime()
+      )
+      .reduce((s, b) => s + b.remainingQty, 0);
+    const avgDaily = (usageByCode.get(ing.code) ?? 0) / 60;
+    const doi = avgDaily > 0 ? usable / avgDaily : 99;
+    return { ing, usable, avgDaily, doi };
+  });
+
+  const target =
+    (args.ingredient_code
+      ? stats.find((s) => s.ing.code === args.ingredient_code)
+      : null) ??
+    stats
+      .filter((s) => s.avgDaily > 0)
+      .sort((a, b) => a.doi - b.doi)[0] ??
+    stats[0];
+
+  if (!target) {
+    throw new Error('Tidak ada bahan baku untuk disusun draf PO restok.');
+  }
+
+  // Cap target coverage days safely below shelf life so restock never creates DOI > DTE waste
+  const safeMaxDays = Math.max(1, Math.min(target.ing.defaultShelfLifeDay - 1, 7));
+  const targetCoverageDays = Math.max(
+    1,
+    Math.min(args.target_days ?? safeMaxDays, safeMaxDays)
+  );
+  const effectiveDaily = target.avgDaily > 0 ? target.avgDaily : target.ing.unit === 'ml' || target.ing.unit === 'g' ? 1000 : 10;
+  const neededQty = Math.max(0, effectiveDaily * targetCoverageDays - target.usable);
+  const recommendedOrderQty =
+    target.ing.unit === 'ml' || target.ing.unit === 'g'
+      ? Math.max(500, Math.ceil(neededQty / 500) * 500)
+      : Math.max(5, Math.ceil(neededQty));
+  const estimatedCostRp = Math.round(recommendedOrderQty * target.ing.currentUnitCostRp);
+
+  const draft: PurchaseOrderDraft = {
+    ingredientCode: target.ing.code,
+    ingredientName: target.ing.name,
+    unit: target.ing.unit,
+    currentUsableQty: round2(target.usable),
+    avgDailyUsage: round2(effectiveDaily),
+    recommendedOrderQty,
+    targetCoverageDays,
+    estimatedCostRp,
+    supplierNote: `Batas aman umur simpan ${target.ing.defaultShelfLifeDay} hari; cakupan stok ditargetkan ${targetCoverageDays} hari agar terhindar dari overstock.`,
+  };
+
+  cache.lastPurchaseOrderDraft = draft;
+
+  const compactOutput = {
+    ingredient_code: draft.ingredientCode,
+    ingredient_name: draft.ingredientName,
+    usable_qty: draft.currentUsableQty,
+    avg_daily_usage: draft.avgDailyUsage,
+    recommended_order_qty: draft.recommendedOrderQty,
+    unit: draft.unit,
+    target_coverage_days: draft.targetCoverageDays,
+    estimated_cost_rp: draft.estimatedCostRp,
+  };
+
+  return {
+    toolName: 'draft_restock_order',
+    traceTitle: `Menyusun Draf PO Restok ${draft.ingredientName}`,
+    traceFacts: [
+      `Stok layak pakai saat ini: ${draft.currentUsableQty.toLocaleString('id-ID')} ${draft.unit} (pemakaian ${draft.avgDailyUsage.toLocaleString('id-ID')} ${draft.unit}/hari)`,
+      `Usulan pesan: ${draft.recommendedOrderQty.toLocaleString('id-ID')} ${draft.unit} (cakupan aman ${draft.targetCoverageDays} hari, est. Rp${draft.estimatedCostRp.toLocaleString('id-ID')})`,
+    ],
+    traceRationale:
+      'Jumlah pesan dibatasi di bawah umur simpan bahan agar operasional aman tanpa memicu food waste baru.',
+    compactOutput,
+    outputTokens: estimateTokens(compactOutput),
+    durationMs: Date.now() - start,
+  };
+}
+
 export async function runStageStoreActions(
   repo: StoreRepository,
   runId: string,
@@ -935,19 +1055,42 @@ export async function runStageStoreActions(
     throw new Error('simulate_profit_scenarios harus dijalankan sebelum stage_store_actions.');
   }
 
+  const basePayload: StagedProposedPayload = {
+    ...payload,
+    purchaseOrderDraft: payload.purchaseOrderDraft ?? cache.lastPurchaseOrderDraft,
+  };
+
+  // Multi-Agent Self-Correction: run local Finance & Risk Critic before staging HITL
+  const { revisedPayload, audit, traceResult } = await runCriticAuditAndRevise(
+    repo,
+    basePayload,
+    cache
+  );
+
+  await repo.appendToolLog(runId, {
+    toolName: traceResult.toolName,
+    traceTitle: traceResult.traceTitle,
+    traceFacts: traceResult.traceFacts,
+    traceRationale: traceResult.traceRationale,
+    compactOutput: traceResult.compactOutput,
+    outputTokens: traceResult.outputTokens,
+    durationMs: traceResult.durationMs,
+    rawInput: { headline: basePayload.headline, upsell_count: basePayload.upsellActions.length },
+  });
+
   const approval = await repo.createStagedApproval({
     runId,
-    proposedPayload: payload,
+    proposedPayload: revisedPayload,
     rejectedCandidates: cache.lastUpsell?.rejected ?? [],
     projection,
     targetIngredientCode:
       projection.mode === 'MODE_2_OVERSTOCK'
-        ? cache.lastRadar?.ingredientCode ?? 'ING-01'
+        ? cache.lastRadar?.ingredientCode ?? null
         : null,
     proposedMaxQuota:
       projection.mode === 'MODE_2_OVERSTOCK'
         ? projection.maxQuota
-        : payload.upsellActions[0]?.maxQuota ?? null,
+        : revisedPayload.upsellActions[0]?.maxQuota ?? null,
   });
 
   cache.lastApprovalId = approval.id;
@@ -955,8 +1098,11 @@ export async function runStageStoreActions(
   const compactOutput = {
     approval_id: approval.id,
     status: 'PENDING_APPROVAL',
-    staged_promo_count: payload.promoAction ? 1 : 0,
-    staged_upsell_count: payload.upsellActions.length,
+    staged_promo_count: revisedPayload.promoAction ? 1 : 0,
+    staged_upsell_count: revisedPayload.upsellActions.length,
+    has_purchase_order_draft: Boolean(revisedPayload.purchaseOrderDraft),
+    critic_score: audit.score,
+    critic_verdict: audit.verdict,
     storefront_mutated: false,
   };
 
@@ -965,8 +1111,8 @@ export async function runStageStoreActions(
     traceTitle: 'Menyiapkan Draf Aturan Toko & Berhenti di Gerbang HITL',
     traceFacts: [
       `Approval ID: ${approval.id} (status: PENDING_APPROVAL)`,
-      `Draf tersimpan: ${payload.promoAction ? '1 jadwal promo' : '0 promo'}, ${payload.upsellActions.length} aturan upsell`,
-      'Storefront BELUM berubah sampai pemilik menekan Approve',
+      `Draf tersimpan: ${revisedPayload.promoAction ? '1 jadwal promo' : '0 promo'}, ${revisedPayload.upsellActions.length} aturan upsell${revisedPayload.purchaseOrderDraft ? `, 1 draf PO restok (${revisedPayload.purchaseOrderDraft.ingredientName})` : ''}`,
+      `Lolos Audit Critic Agent: ${audit.score}/100 (${audit.verdict}) — Storefront BELUM berubah sampai pemilik klik Approve`,
     ],
     traceRationale:
       'Sesuai prinsip Human-in-the-Loop, agen dilarang mengaktifkan perubahan harga atau promo tanpa persetujuan manusia.',

@@ -22,7 +22,13 @@ export const presetLoadBodySchema = z
 
 export const createAgentRunSchema = z.object({
   trigger_type: z
-    .enum(['FREE_TEXT', 'PRESET_MODE_1', 'PRESET_MODE_2', 'WATCHDOG'])
+    .enum([
+      'FREE_TEXT',
+      'PRESET_MODE_1',
+      'PRESET_MODE_2',
+      'WATCHDOG',
+      'FULL_STORE_AUDIT',
+    ])
     .default('FREE_TEXT'),
   trigger_text: z
     .string()
@@ -52,6 +58,12 @@ export const decisionSchema = z
     rejection_reason: z.string().trim().min(3).max(500).optional(),
     trigger_replan: z.boolean().optional().default(false),
     excluded_menu_codes: z.array(z.string().min(1)).optional().default([]),
+    webhook_url: z
+      .string()
+      .trim()
+      .url('Format URL webhook tidak valid.')
+      .max(500)
+      .optional(),
   })
   .superRefine((val, ctx) => {
     if (val.decision === 'REJECT' && !val.rejection_reason) {
@@ -138,7 +150,7 @@ export const registerSchema = z.object({
   store_name: z.string().trim().min(2, 'Nama usaha minimal 2 karakter.').max(120),
   business_type: businessTypeSchema,
   city: z.string().trim().max(80).optional(),
-  include_starter_catalog: z.boolean().optional().default(true),
+  include_starter_catalog: z.boolean().optional().default(false),
 });
 
 export const loginSchema = z.object({
@@ -204,3 +216,82 @@ export const createMenuSchema = z.object({
 });
 
 export const updateMenuSchema = createMenuSchema.partial();
+
+export const importOrdersCsvSchema = z.object({
+  csv_text: z
+    .string()
+    .trim()
+    .min(10, 'Isi file CSV terlalu pendek.')
+    .max(500_000, 'Ukuran CSV maksimal 500 KB.'),
+});
+
+export const fetchIngredientSheetSchema = z.object({
+  sheet_url: z
+    .string()
+    .trim()
+    .url('Format tautan spreadsheet tidak valid.')
+    .max(600),
+});
+
+export const batchImportIngredientsSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        name: z.string().trim().min(2).max(100),
+        unit: z.enum(['ml', 'g', 'pcs', 'lbr']).default('g'),
+        current_unit_cost_rp: z.number().int().min(1),
+        default_shelf_life_days: z.number().int().min(1).max(365).default(7),
+        is_critical: z.boolean().optional().default(true),
+        initial_stock_qty: z.number().min(0).optional(),
+        initial_dte_days: z.number().int().min(1).max(365).optional(),
+      })
+    )
+    .min(1, 'Minimal 1 bahan baku untuk diimpor.')
+    .max(100, 'Maksimal 100 bahan per impor.'),
+});
+
+export const rndIdeateSchema = z.object({
+  goal_text: z
+    .string()
+    .trim()
+    .min(3, 'Tuliskan ide, target pasar, atau jenis produk yang diinginkan.')
+    .max(400),
+  trend_id: z.string().trim().max(64).optional(),
+  target_price_rp: z.number().int().min(2000).max(500000).optional(),
+  target_margin_pct: z.number().min(20).max(85).optional().default(60),
+});
+
+export const rndApplyProductSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  category: z.enum(['MAIN_DRINK', 'FOOD_SNACK', 'DESSERT', 'ADD_ON']),
+  base_price_rp: z.number().int().min(1000),
+  other_cost_rp: z.number().int().min(0).optional().default(1500),
+  packaging_cost_rp: z.number().int().min(0).optional().default(1000),
+  ingredients: z
+    .array(
+      z.object({
+        name: z.string().trim().min(2).max(100),
+        existing_code: z.string().trim().optional(),
+        unit: z.enum(['ml', 'g', 'pcs', 'lbr']).default('g'),
+        unit_cost_rp: z.number().int().min(1),
+        shelf_life_days: z.number().int().min(1).max(365).default(7),
+        qty_per_serving: z.number().positive(),
+        initial_stock_qty: z.number().min(0).optional(),
+      })
+    )
+    .min(1, 'Minimal 1 bahan resep.'),
+});
+
+export const toggleRuleStatusSchema = z.object({
+  status: z.enum(['ACTIVE', 'PAUSED']),
+});
+
+export const whatIfSimulationSchema = z.object({
+  menu_code: z.string().trim().min(1),
+  cost_shock_pct: z.number().min(-50).max(150).default(0),
+  price_change_pct: z.number().min(-40).max(80).default(0),
+  channel: z
+    .enum(['DIRECT_WEB', 'GOFOOD', 'GRABFOOD', 'SHOPEEFOOD'])
+    .default('DIRECT_WEB'),
+  voucher_rp: z.number().int().min(0).max(100000).optional().default(0),
+});

@@ -110,11 +110,126 @@ describe('Multi-Tenant Auth, Business Templates & Catalog CRUD', () => {
     expect(customCat.body.menus).toHaveLength(1);
     expect(customCat.body.menus[0].hpp_rp).toBe(9800);
 
+    // Register new Coffee Shop WITHOUT include_starter_catalog -> starts completely empty (default false)
+    const regFresh = await request(app)
+      .post('/api/auth/register')
+      .send({
+        email: 'baru@kopibaru.id',
+        password: 'password123',
+        store_name: 'Kopi Baru',
+        business_type: 'COFFEE_SHOP',
+      })
+      .expect(201);
+    const freshCat = await request(app)
+      .get('/api/catalog')
+      .set('Authorization', `Bearer ${regFresh.body.token as string}`)
+      .expect(200);
+    expect(freshCat.body.ingredients).toHaveLength(0);
+    expect(freshCat.body.menus).toHaveLength(0);
+
     // Public storefront per slug works without auth
     const pubShop = await request(app)
       .get(`/api/toko/${bakerySlug}/config`)
       .expect(200);
     expect(pubShop.body.store.name).toBe('Roti Wangi Bakery');
     expect(pubShop.body.menus).toHaveLength(8);
+  });
+
+  it('supports Google Sheets ingredient fetch/batch import and R&D ideation + apply on empty store', async () => {
+    const mockSheetFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      expect(url).toContain('docs.google.com/spreadsheets/d/abc123/export?format=csv');
+      const csv = [
+        'nama_bahan,satuan,harga_satuan,umur_simpan,stok_awal',
+        'Oat Milk,L,28000,10,5',
+        'Bubuk Matcha,g,450,90,400',
+      ].join('\n');
+      return new Response(csv, { status: 200 });
+    };
+
+    const app = createApp({
+      repo,
+      orchestratorOptions: { geminiClient: null },
+      requireAuth: true,
+      sheetFetch: mockSheetFetch,
+    });
+
+    const reg = await request(app)
+      .post('/api/auth/register')
+      .send({
+        email: 'rnd@kedaibaru.id',
+        password: 'password123',
+        store_name: 'Kedai R&D Baru',
+        business_type: 'COFFEE_SHOP',
+      })
+      .expect(201);
+    const token = reg.body.token as string;
+
+    // 1. Non-Google host blocked by sheet guard
+    await request(app)
+      .post('/api/catalog/ingredients/fetch-sheet')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ sheet_url: 'https://evil.example.com/sheet.csv' })
+      .expect(400);
+
+    // 2. Valid Google Sheets link parsed & unit normalized (L -> ml, Rp28k/L -> Rp28/ml)
+    const sheetRes = await request(app)
+      .post('/api/catalog/ingredients/fetch-sheet')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ sheet_url: 'https://docs.google.com/spreadsheets/d/abc123/edit#gid=0' })
+      .expect(200);
+    expect(sheetRes.body.items).toHaveLength(2);
+    expect(sheetRes.body.items[0].unit).toBe('ml');
+    expect(sheetRes.body.items[0].current_unit_cost_rp).toBe(28);
+    expect(sheetRes.body.items[0].initial_stock_qty).toBe(5000);
+
+    // 3. Batch import into store catalog
+    const batchRes = await request(app)
+      .post('/api/catalog/ingredients/import-batch')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ items: sheetRes.body.items })
+      .expect(201);
+    expect(batchRes.body.created_count).toBe(2);
+
+    // 4. R&D trends & ideation reuses imported ingredients and applies new product to catalog
+    const trendsRes = await request(app)
+      .get('/api/rnd/trends')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(trendsRes.body.trends.length).toBeGreaterThanOrEqual(4);
+
+    const ideateRes = await request(app)
+      .post('/api/rnd/ideate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        goal_text: 'Buatkan minuman kopi kekinian berbasis oat milk',
+        trend_id: 'oat-sea-salt-latte',
+      })
+      .expect(200);
+    expect(ideateRes.body.concepts).toHaveLength(3);
+    const first = ideateRes.body.concepts[0];
+    expect(first.hpp_rp).toBeGreaterThan(0);
+    expect(first.reusesExistingStockCount).toBeGreaterThanOrEqual(1);
+
+    const applyRes = await request(app)
+      .post('/api/rnd/apply')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: first.name,
+        category: first.category,
+        base_price_rp: first.base_price_rp,
+        other_cost_rp: first.other_cost_rp,
+        packaging_cost_rp: first.packaging_cost_rp,
+        ingredients: first.ingredients,
+      })
+      .expect(201);
+    expect(applyRes.body.menu.name).toBe(first.name);
+
+    const catalogAfter = await request(app)
+      .get('/api/catalog')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(catalogAfter.body.menus).toHaveLength(1);
+    expect(catalogAfter.body.ingredients.length).toBeGreaterThanOrEqual(3);
   });
 });

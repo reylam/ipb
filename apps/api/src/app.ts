@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
+  batchImportIngredientsSchema,
   checkoutSchema,
   classifyMenusKasavanaSmith,
   computeMenuEconomics,
@@ -9,15 +10,21 @@ import {
   createIngredientSchema,
   createMenuSchema,
   decisionSchema,
+  fetchIngredientSheetSchema,
+  importOrdersCsvSchema,
   loginSchema,
   presetLoadBodySchema,
   presetModeSchema,
   registerSchema,
+  rndApplyProductSchema,
+  rndIdeateSchema,
   round2,
   storefrontConfigQuerySchema,
+  toggleRuleStatusSchema,
   updateIngredientSchema,
   updateMenuSchema,
   updateStoreSchema,
+  whatIfSimulationSchema,
 } from '@app/shared';
 import {
   runAgentInvestigation,
@@ -30,12 +37,25 @@ import {
   verifyPassword,
   verifyToken,
 } from './lib/auth.js';
+import { parsePosOrdersCsv } from './lib/csvOrders.js';
+import { fetchIngredientsFromGoogleSheet } from './lib/sheetImport.js';
+import { dispatchApprovalWebhook } from './lib/webhook.js';
 import {
   StoreConflictError,
   StoreNotFoundError,
   type StoreRepository,
 } from './repositories/types.js';
 import { buildDay3Simulation } from './services/evaluationService.js';
+import { renderExecutiveReportPdf } from './services/pdfReportService.js';
+import {
+  applyRndProductToCatalog,
+  getMarketTrends,
+  ideateRndProducts,
+} from './services/rndService.js';
+import {
+  runLocalMlTelemetry,
+  runWhatIfForMenu,
+} from './services/localMlService.js';
 import { detectStoreAnomalies } from './services/watchdogService.js';
 
 export interface AppDependencies {
@@ -43,6 +63,10 @@ export interface AppDependencies {
   orchestratorOptions?: OrchestratorOptions;
   /** Defaults to true for Prisma (Supabase) production mode, false for isolated unit tests. */
   requireAuth?: boolean;
+  /** Optional fetch override for testing outbound approval webhooks. */
+  webhookFetch?: typeof fetch;
+  /** Optional fetch override for testing Google Sheets ingredient imports. */
+  sheetFetch?: typeof fetch;
 }
 
 interface AuthedRequest extends Request {
@@ -97,6 +121,8 @@ export function createApp({
   repo,
   orchestratorOptions,
   requireAuth = repo.kind === 'prisma',
+  webhookFetch,
+  sheetFetch,
 }: AppDependencies) {
   const app = express();
   app.disable('x-powered-by');
@@ -104,6 +130,7 @@ export function createApp({
   app.use(
     cors({
       origin: process.env.CORS_ORIGIN?.split(',') ?? true,
+      exposedHeaders: ['Content-Disposition'],
     })
   );
   app.use(express.json());
@@ -592,6 +619,331 @@ export function createApp({
     }
   );
 
+  // Import POS Transaction CSV (POS-agnostic file ingestion)
+  app.post(
+    '/api/catalog/orders/import-csv',
+    authMiddleware,
+    async (req: AuthedRequest, res: Response) => {
+      const parsed = importOrdersCsvSchema.safeParse(req.body);
+      if (!parsed.success) {
+        sendError(
+          res,
+          400,
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message ?? 'Isi CSV tidak valid.',
+          parsed.error.issues
+        );
+        return;
+      }
+
+      try {
+        const storeRepo = getStoreRepo(req);
+        const menus = await storeRepo.getMenus();
+        const csvResult = parsePosOrdersCsv(parsed.data.csv_text, menus);
+        if (csvResult.orders.length === 0) {
+          sendError(
+            res,
+            400,
+            'CSV_NO_MATCHED_ROWS',
+            csvResult.unmatchedMenus.length > 0
+              ? `Tidak ada menu yang cocok dengan katalog toko (tidak dikenal: ${csvResult.unmatchedMenus.slice(0, 3).join(', ')}).`
+              : 'Tidak ada baris transaksi valid di file CSV.'
+          );
+          return;
+        }
+
+        const saved = await storeRepo.importOrders(csvResult.orders);
+        res.status(201).json({
+          total_rows: csvResult.totalRows,
+          matched_rows: csvResult.matchedRows,
+          imported_orders: saved.importedOrders,
+          imported_items: saved.importedItems,
+          skipped_receipts: saved.skippedReceipts,
+          unmatched_menus: csvResult.unmatchedMenus,
+        });
+      } catch (err) {
+        sendError(
+          res,
+          400,
+          'CSV_PARSE_ERROR',
+          err instanceof Error ? err.message : 'Gagal membaca file CSV.'
+        );
+      }
+    }
+  );
+
+  // Fetch & Parse Google Sheets URL into editable ingredient rows
+  app.post(
+    '/api/catalog/ingredients/fetch-sheet',
+    authMiddleware,
+    async (req: AuthedRequest, res: Response) => {
+      const parsed = fetchIngredientSheetSchema.safeParse(req.body);
+      if (!parsed.success) {
+        sendError(
+          res,
+          400,
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message ?? 'Tautan spreadsheet tidak valid.'
+        );
+        return;
+      }
+      try {
+        const result = await fetchIngredientsFromGoogleSheet(
+          parsed.data.sheet_url,
+          sheetFetch
+        );
+        res.json({
+          source_url: result.sourceUrl,
+          items: result.items,
+        });
+      } catch (err) {
+        sendError(
+          res,
+          400,
+          'SHEET_IMPORT_ERROR',
+          err instanceof Error ? err.message : 'Gagal membaca tautan spreadsheet.'
+        );
+      }
+    }
+  );
+
+  // Batch Import Ingredients (from reviewed XLSX / CSV / Google Sheets preview)
+  app.post(
+    '/api/catalog/ingredients/import-batch',
+    authMiddleware,
+    async (req: AuthedRequest, res: Response) => {
+      const parsed = batchImportIngredientsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        sendError(
+          res,
+          400,
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message ?? 'Data bahan baku tidak valid.',
+          parsed.error.issues
+        );
+        return;
+      }
+
+      const storeRepo = getStoreRepo(req);
+      const existing = await storeRepo.getIngredients();
+      const byName = new Map(existing.map((i) => [i.name.toLowerCase(), i]));
+
+      let createdCount = 0;
+      let updatedCount = 0;
+
+      for (const item of parsed.data.items) {
+        const found = byName.get(item.name.toLowerCase());
+        if (found) {
+          await storeRepo.updateIngredient(found.id, {
+            currentUnitCostRp: item.current_unit_cost_rp,
+            defaultShelfLifeDay: item.default_shelf_life_days,
+            unit: item.unit,
+          });
+          if (item.initial_stock_qty && item.initial_stock_qty > 0) {
+            const dteDays = item.initial_dte_days ?? item.default_shelf_life_days;
+            await storeRepo.createBatch({
+              ingredientId: found.id,
+              remainingQty: item.initial_stock_qty,
+              expiresAt: new Date(Date.now() + dteDays * 86_400_000),
+            });
+          }
+          updatedCount += 1;
+        } else {
+          const created = await storeRepo.createIngredient({
+            name: item.name,
+            unit: item.unit,
+            currentUnitCostRp: item.current_unit_cost_rp,
+            defaultShelfLifeDay: item.default_shelf_life_days,
+            isCritical: item.is_critical,
+            initialStockQty: item.initial_stock_qty,
+            initialDteDays: item.initial_dte_days,
+          });
+          byName.set(created.name.toLowerCase(), created);
+          createdCount += 1;
+        }
+      }
+
+      res.status(201).json({
+        created_count: createdCount,
+        updated_count: updatedCount,
+        total_processed: createdCount + updatedCount,
+      });
+    }
+  );
+
+  // R&D & Market Trends (Product Ideation Agent + HITL Apply to Catalog)
+  app.get('/api/rnd/trends', authMiddleware, async (req: AuthedRequest, res: Response) => {
+    const storeRepo = getStoreRepo(req);
+    const store = await storeRepo.getStoreById(storeRepo.storeId);
+    res.json({
+      business_type: store?.businessType ?? 'COFFEE_SHOP',
+      trends: getMarketTrends(store?.businessType),
+    });
+  });
+
+  app.post('/api/rnd/ideate', authMiddleware, async (req: AuthedRequest, res: Response) => {
+    const parsed = rndIdeateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendError(
+        res,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Input riset produk R&D tidak valid.',
+        parsed.error.issues
+      );
+      return;
+    }
+    const result = await ideateRndProducts(getStoreRepo(req), {
+      goalText: parsed.data.goal_text,
+      trendId: parsed.data.trend_id,
+      targetPriceRp: parsed.data.target_price_rp,
+      targetMarginPct: parsed.data.target_margin_pct,
+    });
+    res.json(result);
+  });
+
+  app.post('/api/rnd/apply', authMiddleware, async (req: AuthedRequest, res: Response) => {
+    const parsed = rndApplyProductSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendError(
+        res,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Payload produk R&D tidak valid.',
+        parsed.error.issues
+      );
+      return;
+    }
+    const applied = await applyRndProductToCatalog(getStoreRepo(req), parsed.data);
+    res.status(201).json({
+      menu: applied.menu,
+      created_ingredients: applied.createdIngredients,
+    });
+  });
+
+  // Live Operations Control Center (Recent Orders, Active/Paused Rules & Local ML Telemetry)
+  app.get('/api/operations/live', authMiddleware, async (req: AuthedRequest, res: Response) => {
+    const storeRepo = getStoreRepo(req);
+    const [orders, promos, upsells, menus, mlTelemetry] = await Promise.all([
+      storeRepo.getOrders(),
+      storeRepo.getPromoRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
+      storeRepo.getUpsellRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
+      storeRepo.getMenus(),
+      runLocalMlTelemetry(storeRepo),
+    ]);
+
+    const menuNames = Object.fromEntries(menus.map((m) => [m.code, m.name]));
+    const recentOrders = [...orders]
+      .sort((a, b) => b.orderedAt.getTime() - a.orderedAt.getTime())
+      .slice(0, 25)
+      .map((o) => ({
+        id: o.id,
+        receipt_id: o.receiptId,
+        sales_channel: o.salesChannel,
+        is_new_customer: o.isNewCustomer,
+        total_net_rp: o.totalNetRp,
+        total_discount_rp: o.totalDiscountRp,
+        ordered_at: o.orderedAt,
+        items: o.items.map((it) => ({
+          menu_code: it.menuCode,
+          menu_name: menuNames[it.menuCode] ?? it.menuCode,
+          qty: it.qty,
+          unit_price_rp: it.unitPriceRp,
+        })),
+      }));
+
+    res.json({
+      recent_orders: recentOrders,
+      promo_rules: promos.map((p) => ({
+        id: p.id,
+        rule_type: p.ruleType,
+        target_menu_code: p.targetMenuCode,
+        title: p.title,
+        discount_amount_rp: p.discountAmountRp,
+        active_start_hour: p.activeStartHour,
+        active_end_hour: p.activeEndHour,
+        status: p.status,
+      })),
+      upsell_rules: upsells.map((u) => ({
+        id: u.id,
+        anchor_menu_code: u.anchorMenuCode,
+        upsell_menu_code: u.upsellMenuCode,
+        upsell_menu_name: u.upsellMenuName,
+        title: u.title,
+        promo_price_rp: u.promoPriceRp,
+        max_quota: u.maxQuota,
+        used_quota: u.usedQuota,
+        remaining_quota: Math.max(0, u.maxQuota - u.usedQuota),
+        active_start_hour: u.activeStartHour,
+        active_end_hour: u.activeEndHour,
+        status: u.status,
+      })),
+      ml_telemetry: mlTelemetry,
+    });
+  });
+
+  // Pause / Resume Live Promo or Upsell Rule
+  app.patch(
+    '/api/operations/rules/:kind/:id',
+    authMiddleware,
+    async (req: AuthedRequest, res: Response) => {
+      const kind = String(req.params.kind);
+      if (kind !== 'promo' && kind !== 'upsell') {
+        sendError(res, 400, 'INVALID_RULE_KIND', 'Jenis aturan harus promo atau upsell.');
+        return;
+      }
+      const parsed = toggleRuleStatusSchema.safeParse(req.body);
+      if (!parsed.success) {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Status harus ACTIVE atau PAUSED.');
+        return;
+      }
+      try {
+        const updated = await getStoreRepo(req).updateRuleStatus(
+          kind,
+          String(req.params.id),
+          parsed.data.status
+        );
+        res.json({ rule: updated });
+      } catch (err) {
+        if (err instanceof StoreNotFoundError) {
+          sendError(res, 404, err.code, err.message);
+          return;
+        }
+        throw err;
+      }
+    }
+  );
+
+  // Local ML Price Elasticity & Multi-Channel What-If Simulator (0 LLM tokens)
+  app.post(
+    '/api/analytics/what-if',
+    authMiddleware,
+    async (req: AuthedRequest, res: Response) => {
+      const parsed = whatIfSimulationSchema.safeParse(req.body);
+      if (!parsed.success) {
+        sendError(
+          res,
+          400,
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message ?? 'Parameter simulasi What-If tidak valid.'
+        );
+        return;
+      }
+      const sim = await runWhatIfForMenu(getStoreRepo(req), {
+        menuCode: parsed.data.menu_code,
+        costShockPct: parsed.data.cost_shock_pct,
+        priceChangePct: parsed.data.price_change_pct,
+        channel: parsed.data.channel,
+        voucherRp: parsed.data.voucher_rp,
+      });
+      if (!sim) {
+        sendError(res, 404, 'MENU_NOT_FOUND', 'Menu tidak ditemukan.');
+        return;
+      }
+      res.json(sim);
+    }
+  );
+
   // Legacy preset endpoint kept for backward compatibility with unit tests
   app.post('/api/presets/:mode/load', authMiddleware, async (req: AuthedRequest, res: Response) => {
     const modeParsed = presetModeSchema.safeParse(req.params.mode);
@@ -960,6 +1312,20 @@ export function createApp({
           }
         }
 
+        let webhookDispatch: Awaited<ReturnType<typeof dispatchApprovalWebhook>> | null = null;
+        if (
+          parsed.data.webhook_url &&
+          (parsed.data.decision === 'APPROVE' || parsed.data.decision === 'MODIFY_APPROVE')
+        ) {
+          const store = await storeRepo.getStoreById(storeRepo.storeId);
+          webhookDispatch = await dispatchApprovalWebhook({
+            webhookUrl: parsed.data.webhook_url,
+            store,
+            approval,
+            fetchImpl: webhookFetch,
+          });
+        }
+
         res.json({
           approval_id: approval.id,
           status: approval.status,
@@ -967,6 +1333,15 @@ export function createApp({
           modified_max_quota: approval.modifiedMaxQuota,
           rejection_reason: approval.rejectionReason,
           replan_run_id: replanRunId,
+          webhook_dispatch: webhookDispatch
+            ? {
+                attempted: webhookDispatch.attempted,
+                sent: webhookDispatch.sent,
+                status_code: webhookDispatch.statusCode,
+                target_host: webhookDispatch.targetHost,
+                error: webhookDispatch.error,
+              }
+            : null,
         });
       } catch (err) {
         if (err instanceof StoreNotFoundError) {
@@ -1183,6 +1558,60 @@ export function createApp({
         modified_max_quota: a.modifiedMaxQuota,
       })),
     });
+  });
+
+  // 9b. Executive Audit & Profit PDF Export (PATRA-style PDFKit binary stream)
+  app.get('/api/evaluations/export/pdf', authMiddleware, async (req: AuthedRequest, res: Response) => {
+    const storeRepo = getStoreRepo(req);
+    const requestedApprovalId =
+      typeof req.query.approvalId === 'string' && req.query.approvalId.trim()
+        ? req.query.approvalId.trim()
+        : null;
+
+    const [store, orders, promos, upsells, approvedList, mlTelemetry] = await Promise.all([
+      storeRepo.getStoreById(storeRepo.storeId),
+      storeRepo.getOrders(),
+      storeRepo.getPromoRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
+      storeRepo.getUpsellRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
+      storeRepo.getApprovedApprovals(10),
+      runLocalMlTelemetry(storeRepo),
+    ]);
+
+    const approval = requestedApprovalId
+      ? (await storeRepo.getApprovalById(requestedApprovalId)) ?? approvedList[0] ?? null
+      : approvedList[0] ?? null;
+
+    const evaluation = approval ? buildDay3Simulation(approval) : null;
+
+    const recentOrders = [...orders]
+      .sort((a, b) => b.orderedAt.getTime() - a.orderedAt.getTime())
+      .slice(0, 25);
+    const recentRevenueRp = recentOrders.reduce((s, o) => s + o.totalNetRp, 0);
+    const totalQuotaUsed = upsells.reduce((s, u) => s + u.usedQuota, 0);
+    const totalQuotaMax = upsells.reduce((s, u) => s + u.maxQuota, 0);
+
+    const safeSlug = (store?.slug ?? 'toko').replace(/[^a-z0-9-]/gi, '');
+    const filename = `Laporan-Eksekutif-NALARIS-${safeSlug}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+
+    await renderExecutiveReportPdf(
+      {
+        store,
+        printedAt: new Date(),
+        recentOrdersCount: recentOrders.length,
+        recentRevenueRp,
+        totalQuotaUsed,
+        totalQuotaMax,
+        approval,
+        evaluation,
+        promos,
+        upsells,
+        mlTelemetry,
+      },
+      res
+    );
   });
 
   // 9. Post-Execution Evaluation (Day+3 Simulation)

@@ -24,6 +24,7 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
+          if (id.includes('xlsx')) return 'vendor-xlsx';
           if (id.includes('@tanstack/react-query')) return 'vendor-query';
           if (id.includes('lucide-react')) return 'vendor-icons';
           if (

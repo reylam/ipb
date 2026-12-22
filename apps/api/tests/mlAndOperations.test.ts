@@ -1,0 +1,188 @@
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import {
+  detectMetricAnomaly,
+  forecastIngredientDemand,
+  mineBasketAssociations,
+  simulateWhatIfMargin,
+} from '@app/shared';
+import { createApp } from '../src/app.js';
+import { runCriticAuditAndRevise } from '../src/agent/criticAgent.js';
+import { InMemoryStoreRepository } from '../src/repositories/inMemoryRepository.js';
+
+describe('Local ML Engine, Multi-Agent Critic & Live Operations Control Center', () => {
+  it('Local ML #1..#4 compute Holt-Winters forecast, Z-Score/MAD anomaly, Basket Lift & What-If elasticity', () => {
+    const forecast = forecastIngredientDemand({
+      ingredientCode: 'ING-01',
+      ingredientName: 'Susu Segar',
+      unit: 'ml',
+      currentUsableQty: 18000,
+      dailySeries: Array.from({ length: 14 }, (_, i) => ({
+        dayIndex: i,
+        qty: (1000 + i * 50) * (i % 7 >= 5 ? 1.3 : 1),
+        isWeekend: i % 7 >= 5,
+      })),
+    });
+    expect(forecast.forecastNext7DaysTotal).toBeGreaterThan(7000);
+    expect(forecast.weekendMultiplier).toBeGreaterThan(1.1);
+    expect(forecast.trendDirection).toBe('NAIK');
+
+    const anomaly = detectMetricAnomaly('Omzet Harian', [
+      1000000, 1020000, 980000, 1010000, 995000, 1005000, 420000,
+    ]);
+    expect(anomaly.severity).toBe('ANOMALY');
+    expect(Math.abs(anomaly.zScore)).toBeGreaterThan(2.2);
+
+    const rules = mineBasketAssociations({
+      orders: [
+        { items: [{ menuCode: 'M01' }, { menuCode: 'M04' }] },
+        { items: [{ menuCode: 'M01' }, { menuCode: 'M04' }] },
+        { items: [{ menuCode: 'M01' }, { menuCode: 'M03' }] },
+        { items: [{ menuCode: 'M08' }] },
+      ],
+      menuNames: { M01: 'Kopi Aren', M04: 'Croissant', M03: 'Pudding', M08: 'Americano' },
+      minCoOrders: 2,
+    });
+    expect(rules).toHaveLength(1);
+    expect(rules[0]!.lift).toBeGreaterThan(1);
+
+    const whatIf = simulateWhatIfMargin({
+      menuName: 'Es Kopi Susu Aren',
+      basePriceRp: 20000,
+      baseHppRp: 11000,
+      avgDailyQty: 80,
+      isTrafficDriver: true,
+      costShockPct: 20,
+      priceChangePct: 10,
+      channel: 'GOFOOD',
+    });
+    expect(whatIf.commissionRatePct).toBe(20);
+    expect(whatIf.sensitivityCurve.length).toBeGreaterThan(5);
+    expect(whatIf.simulated.breakevenPriceRp).toBeGreaterThan(whatIf.simulated.hppRp);
+  });
+
+  it('Finance & Risk Critic Agent detects & auto-revises cannibalization, margin floor & window capacity', async () => {
+    const repo = new InMemoryStoreRepository();
+    const { revisedPayload, audit } = await runCriticAuditAndRevise(
+      repo,
+      {
+        headline: 'Test Critic Auto-Revision',
+        businessSummary: 'Menguji revisi otomatis oleh Critic Agent.',
+        upsellActions: [
+          // Violation 1: MAIN_DRINK paired with MAIN_DRINK (should be removed)
+          {
+            anchorMenuCode: 'M01',
+            upsellMenuCode: 'M02',
+            title: 'Invalid Same-Category Upsell',
+            promoPriceRp: 15000,
+            maxQuota: 20,
+            activeStartHour: 8,
+            activeEndHour: 21,
+          },
+          // Violation 2 & 3: Below margin floor + narrow window for high quota
+          {
+            anchorMenuCode: 'M01',
+            upsellMenuCode: 'M04',
+            title: 'Underpriced Croissant',
+            promoPriceRp: 2000,
+            maxQuota: 40,
+            activeStartHour: 14,
+            activeEndHour: 17,
+          },
+        ],
+      },
+      {
+        lastHourly: {
+          anchorMenuCode: 'M01',
+          avgDailyAnchorQty: 80,
+          offpeakAnchorQtyDay: 12,
+          windows: [],
+        },
+      }
+    );
+
+    expect(audit.verdict).toBe('REVISED_AND_PASS');
+    expect(audit.revisionsApplied.length).toBeGreaterThanOrEqual(3);
+    expect(revisedPayload.upsellActions).toHaveLength(1);
+    expect(revisedPayload.upsellActions[0]!.upsellMenuCode).toBe('M04');
+    expect(revisedPayload.upsellActions[0]!.promoPriceRp).toBeGreaterThan(2000);
+    expect(revisedPayload.upsellActions[0]!.activeStartHour).toBe(8);
+    expect(revisedPayload.upsellActions[0]!.activeEndHour).toBe(21);
+  });
+
+  it('Live Operations API lists ML telemetry, pauses/resumes live upsell rules, and runs What-If endpoint', async () => {
+    const repo = new InMemoryStoreRepository();
+    const app = createApp({ repo, orchestratorOptions: { geminiClient: null } });
+
+    await request(app).post('/api/presets/mode_2_overstock/load').expect(200);
+    const trigger = await request(app)
+      .post('/api/agent/runs')
+      .send({
+        trigger_type: 'PRESET_MODE_2',
+        trigger_text: 'Susu segar kelebihan 6 liter DTE 1 hari',
+      })
+      .expect(202);
+
+    const run = await request(app).get(`/api/agent/runs/${trigger.body.run_id}`).expect(200);
+    // Critic audit step is logged in Agent Trace and attached to proposed_payload
+    expect(run.body.trace.some((t: { toolName: string }) => t.toolName === 'critic_risk_audit')).toBe(
+      true
+    );
+    expect(run.body.approval.proposed_payload.criticAudit.score).toBeGreaterThanOrEqual(80);
+
+    await request(app)
+      .post(`/api/agent/runs/${trigger.body.run_id}/decision`)
+      .send({ decision: 'APPROVE', physical_stock_confirmed: 22 })
+      .expect(200);
+
+    const liveBefore = await request(app).get('/api/operations/live').expect(200);
+    expect(liveBefore.body.ml_telemetry.forecasts.length).toBeGreaterThan(0);
+    expect(liveBefore.body.upsell_rules.length).toBe(1);
+    const upsellId = liveBefore.body.upsell_rules[0].id as string;
+
+    // Pause upsell rule -> immediately hidden from storefront
+    await request(app)
+      .patch(`/api/operations/rules/upsell/${upsellId}`)
+      .send({ status: 'PAUSED' })
+      .expect(200);
+    const shopPaused = await request(app).get('/api/storefront/config?simHour=15').expect(200);
+    expect(shopPaused.body.active_upsells).toHaveLength(0);
+
+    // Resume upsell rule -> visible again on storefront
+    await request(app)
+      .patch(`/api/operations/rules/upsell/${upsellId}`)
+      .send({ status: 'ACTIVE' })
+      .expect(200);
+    const shopResumed = await request(app).get('/api/storefront/config?simHour=15').expect(200);
+    expect(shopResumed.body.active_upsells).toHaveLength(1);
+
+    // What-If multi-channel simulation endpoint
+    const whatIfRes = await request(app)
+      .post('/api/analytics/what-if')
+      .send({
+        menu_code: 'M01',
+        cost_shock_pct: 20,
+        price_change_pct: 10,
+        channel: 'SHOPEEFOOD',
+      })
+      .expect(200);
+    expect(whatIfRes.body.commissionRatePct).toBe(15);
+    expect(whatIfRes.body.optimalPoint.priceRp).toBeGreaterThan(0);
+
+    // PATRA-style PDFKit binary PDF stream
+    const pdfRes = await request(app)
+      .get('/api/evaluations/export/pdf')
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    expect(pdfRes.headers['content-type']).toContain('application/pdf');
+    expect(pdfRes.headers['content-disposition']).toContain('Laporan-Eksekutif-NALARIS');
+    const pdfBuf = pdfRes.body as Buffer;
+    expect(pdfBuf.subarray(0, 5).toString('utf8')).toBe('%PDF-');
+    expect(pdfBuf.length).toBeGreaterThan(2000);
+  });
+});
