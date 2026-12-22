@@ -1,3 +1,10 @@
+export type BusinessType =
+  | 'COFFEE_SHOP'
+  | 'BAKERY_PASTRY'
+  | 'FAST_CASUAL'
+  | 'BEVERAGE_BAR'
+  | 'CUSTOM';
+
 export type MenuCategory = 'MAIN_DRINK' | 'FOOD_SNACK' | 'DESSERT' | 'ADD_ON';
 
 export type ProductionMode =

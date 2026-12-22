@@ -231,37 +231,67 @@ export async function runScanInventoryRadar(
     repo.getOrders(),
   ]);
 
-  const targetCode = args.ingredient_code ?? 'ING-01';
-  const ing = ingredients.find((i) => i.code === targetCode) ?? ingredients[0]!;
-  const ingBatches = batches.filter((b) => b.ingredientCode === ing.code);
+  if (ingredients.length === 0) {
+    const empty = { error: 'BELUM_ADA_BAHAN', message: 'Tambahkan bahan baku terlebih dahulu di Katalog & Stok.' };
+    return {
+      toolName: 'scan_inventory_radar',
+      traceTitle: 'Memindai Radar Stok DOI vs DTE & Keamanan Pangan',
+      traceFacts: ['Belum ada bahan baku terdaftar pada toko ini.'],
+      traceRationale: 'Tambahkan minimal 1 bahan baku dan stok batch agar radar dapat menganalisis risiko kedaluwarsa.',
+      compactOutput: empty,
+      outputTokens: estimateTokens(empty),
+      durationMs: Date.now() - start,
+    };
+  }
 
-  const usableBatches = ingBatches.filter(
-    (b) => b.status === 'AVAILABLE' && b.remainingQty > 0 && b.expiresAt.getTime() > now.getTime()
-  );
-  const blockedExpiredBatches = ingBatches.filter(
-    (b) => b.status === 'EXPIRED_BLOCKED' || b.expiresAt.getTime() <= now.getTime()
-  );
-
-  const usableStock = usableBatches.reduce((acc, b) => acc + b.remainingQty, 0);
-  const earliestExpiry = usableBatches.sort(
-    (a, b) => a.expiresAt.getTime() - b.expiresAt.getTime()
-  )[0]?.expiresAt;
-  const dteDays = earliestExpiry
-    ? Math.max(0, Math.round((earliestExpiry.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)))
-    : 0;
-
-  // Daily average usage over the 60-day baseline
-  const unitCosts = Object.fromEntries(
-    ingredients.map((i) => [i.code, i.currentUnitCostRp])
-  );
+  const usageDays = 60;
   const qtyByMenu = new Map<string, number>();
   for (const o of orders) {
     for (const it of o.items) {
       qtyByMenu.set(it.menuCode, (qtyByMenu.get(it.menuCode) ?? 0) + it.qty);
     }
   }
-  const usageDays = 60;
-  let totalDailyUsage = 0;
+
+  const computeIngStats = (candidate: (typeof ingredients)[number]) => {
+    const ingBatches = batches.filter((b) => b.ingredientCode === candidate.code);
+    const usable = ingBatches.filter(
+      (b) => b.status === 'AVAILABLE' && b.remainingQty > 0 && b.expiresAt.getTime() > now.getTime()
+    );
+    const blocked = ingBatches.filter(
+      (b) => b.status === 'EXPIRED_BLOCKED' || b.expiresAt.getTime() <= now.getTime()
+    );
+    const usableStock = usable.reduce((acc, b) => acc + b.remainingQty, 0);
+    const earliestExpiry = usable.sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime())[0]?.expiresAt;
+    const dteDays = earliestExpiry
+      ? Math.max(0, Math.round((earliestExpiry.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)))
+      : 0;
+    let totalDailyUsage = 0;
+    for (const m of menus) {
+      const rec = m.recipes.find((r) => r.ingredientCode === candidate.code);
+      if (rec) totalDailyUsage += ((qtyByMenu.get(m.code) ?? 0) / usageDays) * rec.qtyPerServing;
+    }
+    const avgDailyUsageRounded = Math.round(totalDailyUsage);
+    const doiDays = avgDailyUsageRounded > 0 ? round2(usableStock / avgDailyUsageRounded) : 0;
+    const isOverstock = dteDays > 0 && doiDays > dteDays;
+    const surplusQty = dteDays > 0 ? Math.max(0, Math.round(usableStock - avgDailyUsageRounded * dteDays)) : 0;
+    const surplusValueRp = Math.round(surplusQty * candidate.currentUnitCostRp);
+    return { ing: candidate, usableStock, blocked, dteDays, avgDailyUsageRounded, doiDays, isOverstock, surplusQty, surplusValueRp };
+  };
+
+  let pickedStats = args.ingredient_code
+    ? computeIngStats(ingredients.find((i) => i.code === args.ingredient_code) ?? ingredients[0]!)
+    : ingredients
+        .map(computeIngStats)
+        .sort((a, b) => {
+          if (a.isOverstock !== b.isOverstock) return a.isOverstock ? -1 : 1;
+          return b.surplusValueRp - a.surplusValueRp;
+        })[0]!;
+
+  const { ing, usableStock, blocked: blockedExpiredBatches, dteDays, avgDailyUsageRounded, doiDays, isOverstock, surplusQty, surplusValueRp } = pickedStats;
+
+  const unitCosts = Object.fromEntries(
+    ingredients.map((i) => [i.code, i.currentUnitCostRp])
+  );
   const priorityMenus: { code: string; usageLDay: number; cmPerLRp: number; trafficDriver: boolean }[] = [];
 
   for (const m of menus) {
@@ -269,7 +299,6 @@ export async function runScanInventoryRadar(
     if (!rec) continue;
     const dailyQty = (qtyByMenu.get(m.code) ?? 0) / usageDays;
     const dailyIng = dailyQty * rec.qtyPerServing;
-    totalDailyUsage += dailyIng;
 
     if (m.category === 'MAIN_DRINK' && m.code !== 'M07') {
       const econ = computeMenuEconomics({
@@ -298,13 +327,6 @@ export async function runScanInventoryRadar(
   }
 
   priorityMenus.sort((a, b) => b.cmPerLRp - a.cmPerLRp);
-
-  const avgDailyUsageRounded = Math.round(totalDailyUsage);
-  const doiDays = avgDailyUsageRounded > 0 ? round2(usableStock / avgDailyUsageRounded) : 0;
-  const isOverstock = dteDays > 0 && doiDays > dteDays;
-  const surplusQty =
-    dteDays > 0 ? Math.max(0, Math.round(usableStock - avgDailyUsageRounded * dteDays)) : 0;
-  const surplusValueRp = Math.round(surplusQty * ing.currentUnitCostRp);
 
   cache.lastRadar = {
     ingredientCode: ing.code,
@@ -575,7 +597,10 @@ export async function runFindUpsellCandidates(
 
     if (args.mode === 'MODE_2_OVERSTOCK' && overstockRec) {
       const incrementalNewCostRp = cand.otherCostRp;
-      const promoPriceRp = cand.code === 'M03' ? 5000 : Math.round(cand.basePriceRp * 0.5);
+      const promoPriceRp =
+        cand.code === 'M03'
+          ? 5000
+          : Math.max(incrementalNewCostRp + 2000, Math.round(cand.basePriceRp * 0.5));
       const floor = evaluatePricingFloor({
         dteDays,
         fullHppRp: econ.hppRp,
@@ -725,17 +750,21 @@ export async function runSimulateProfitScenarios(
   );
 
   if (args.mode === 'MODE_2_OVERSTOCK') {
-    const milk = ingredients.find((i) => i.code === 'ING-01')!;
+    const targetIngCode = cache.lastRadar?.ingredientCode ?? 'ING-01';
+    const milk =
+      ingredients.find((i) => i.code === targetIngCode) ?? ingredients[0]!;
     const surplusMl = args.surplus_qty ?? cache.lastRadar?.surplusMl ?? 6000;
     const dteDays = args.dte_days ?? cache.lastRadar?.dteDays ?? 1;
     const upsellCode =
-      args.upsell_menu_codes?.[0] ?? cache.lastUpsell?.approved[0]?.code ?? 'M03';
-    const upsellMenu = menus.find((m) => m.code === upsellCode)!;
-    const milkRec = upsellMenu.recipes.find((r) => r.ingredientCode === 'ING-01')!;
+      args.upsell_menu_codes?.[0] ?? cache.lastUpsell?.approved[0]?.code ?? menus[0]?.code ?? 'M03';
+    const upsellMenu = menus.find((m) => m.code === upsellCode) ?? menus[0]!;
+    const milkRec =
+      upsellMenu.recipes.find((r) => r.ingredientCode === milk.code) ??
+      upsellMenu.recipes[0] ?? { qtyPerServing: 150 };
     const promoPriceRp =
       args.promo_price_rp ?? cache.lastUpsell?.approved[0]?.promoPriceRp ?? 5000;
 
-    // Baseline daily CM of all active milk menus (M01, M02, M06, M07) in full 12-menu dataset
+    // Baseline daily CM of all active menus using the target overstock ingredient
     const qtyByMenu = new Map<string, number>();
     for (const o of orders) {
       for (const it of o.items) {
@@ -745,7 +774,7 @@ export async function runSimulateProfitScenarios(
     const milkMenus = menus.filter(
       (m) =>
         m.code !== upsellCode &&
-        m.recipes.some((r) => r.ingredientCode === 'ING-01')
+        m.recipes.some((r) => r.ingredientCode === milk.code)
     );
     const baselineCmTotalRp = milkMenus.reduce((acc, m) => {
       const econ = computeMenuEconomics({

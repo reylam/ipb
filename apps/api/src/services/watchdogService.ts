@@ -45,43 +45,60 @@ export async function detectStoreAnomalies(
     }
   }
 
-  // 1. Check critical ingredient overstock (DOI > DTE)
-  const milk = ingredients.find((i) => i.code === 'ING-01');
-  if (milk) {
-    const milkBatches = batches.filter((b) => b.ingredientCode === 'ING-01');
-    const usable = milkBatches.filter(
+  // 1. Check EVERY critical ingredient for overstock (DOI > DTE)
+  const daySpan = orders.length > 0
+    ? Math.max(
+        1,
+        Math.min(
+          60,
+          Math.round(
+            (Math.max(...orders.map((o) => o.orderedAt.getTime())) -
+              Math.min(...orders.map((o) => o.orderedAt.getTime()))) /
+              (24 * 60 * 60 * 1000)
+          ) || 1
+        )
+      )
+    : 60;
+
+  for (const ing of ingredients.filter((i) => i.isCritical)) {
+    const ingBatches = batches.filter((b) => b.ingredientCode === ing.code);
+    const usable = ingBatches.filter(
       (b) => b.status === 'AVAILABLE' && b.remainingQty > 0 && b.expiresAt.getTime() > now.getTime()
     );
-    const usableMl = usable.reduce((acc, b) => acc + b.remainingQty, 0);
+    const usableQty = usable.reduce((acc, b) => acc + b.remainingQty, 0);
     const earliest = usable.sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime())[0];
     const dteDays = earliest
       ? Math.max(0, Math.round((earliest.expiresAt.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)))
       : 0;
 
-    let dailyMilkMl = 0;
+    let dailyUsage = 0;
     for (const m of menus) {
-      const rec = m.recipes.find((r) => r.ingredientCode === 'ING-01');
+      const rec = m.recipes.find((r) => r.ingredientCode === ing.code);
       if (rec) {
-        dailyMilkMl += ((qtyByMenu.get(m.code) ?? 0) / 60) * rec.qtyPerServing;
+        dailyUsage += ((qtyByMenu.get(m.code) ?? 0) / daySpan) * rec.qtyPerServing;
       }
     }
-    const doiDays = dailyMilkMl > 0 ? round2(usableMl / dailyMilkMl) : 0;
+    const doiDays = dailyUsage > 0 ? round2(usableQty / dailyUsage) : 0;
     if (dteDays > 0 && doiDays > dteDays) {
-      const surplusMl = Math.max(0, Math.round(usableMl - dailyMilkMl * dteDays));
-      const surplusL = round2(surplusMl / 1000);
-      const surplusRp = Math.round(surplusMl * milk.currentUnitCostRp);
+      const surplusQty = Math.max(0, Math.round(usableQty - dailyUsage * dteDays));
+      const surplusVal = ing.unit === 'ml' ? round2(surplusQty / 1000) : surplusQty;
+      const unitLabel = ing.unit === 'ml' ? 'L' : ing.unit;
+      const usableLabel = ing.unit === 'ml' ? `${round2(usableQty / 1000)} L` : `${Math.round(usableQty)} ${ing.unit}`;
+      const dailyLabel = ing.unit === 'ml' ? `${round2(dailyUsage / 1000)} L` : `${Math.round(dailyUsage)} ${ing.unit}`;
+      const surplusRp = Math.round(surplusQty * ing.currentUnitCostRp);
       anomalies.push({
         code: 'OVERSTOCK_DOI_GT_DTE',
         severity: 'CRITICAL',
-        title: `Surplus ${milk.name} ${surplusL} L (DTE ${dteDays} hari)`,
-        summary: `Stok layak pakai ${round2(usableMl / 1000)} L melampaui kebutuhan normal ${round2(dailyMilkMl / 1000)} L/hari. Nilai berisiko basi: Rp${surplusRp.toLocaleString('id-ID')}.`,
+        title: `Surplus ${ing.name} ${surplusVal} ${unitLabel} (DTE ${dteDays} hari)`,
+        summary: `Stok layak pakai ${usableLabel} melampaui kebutuhan normal ${dailyLabel}/hari. Nilai berisiko terbuang: Rp${surplusRp.toLocaleString('id-ID')}.`,
         suggestedMode: 'MODE_2_OVERSTOCK',
-        suggestedTriggerText: `Susu segar kelebihan ${surplusL} liter dan akan kedaluwarsa dalam ${dteDays} hari`,
+        suggestedTriggerText: `${ing.name} kelebihan ${surplusVal} ${unitLabel} dan akan kedaluwarsa dalam ${dteDays} hari`,
         presetMode: 'mode_2_overstock',
         metrics: {
+          ingredientCode: ing.code,
           doiDays,
           dteDays,
-          surplusL,
+          surplusL: surplusVal,
           surplusRp,
         },
       });

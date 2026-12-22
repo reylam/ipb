@@ -289,7 +289,15 @@ describe('Agent Behavior, Token Audit, HITL, Watchdog & Edge Cases', () => {
       .expect(200);
     expect(shopExhausted.body.active_upsells).toHaveLength(0);
 
-    // Day+3 Simulation evaluation stamped clearly
+    // Day+3 Simulation evaluation stamped clearly + list endpoint
+    const runsList = await request(app).get('/api/agent/runs').expect(200);
+    expect(runsList.body.runs.length).toBeGreaterThanOrEqual(1);
+    expect(runsList.body.runs[0].run_id).toBe(trigger.body.run_id);
+
+    const evalList = await request(app).get('/api/evaluations').expect(200);
+    expect(evalList.body.evaluations.length).toBeGreaterThanOrEqual(1);
+    expect(evalList.body.evaluations[0].approval_id).toBe(mod.body.approval_id);
+
     const evalRes = await request(app)
       .get(`/api/evaluations/${mod.body.approval_id}`)
       .expect(200);

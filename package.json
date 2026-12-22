@@ -8,10 +8,11 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build --workspace=@app/shared && npm run build --workspace=@app/api",
-    "typecheck": "npm run typecheck --workspace=@app/shared && npm run typecheck --workspace=@app/api",
+    "build": "npm run build --workspace=@app/shared && npm run build --workspace=@app/api && npm run build --workspace=@app/web",
+    "typecheck": "npm run typecheck --workspace=@app/shared && npm run typecheck --workspace=@app/api && npm run typecheck --workspace=@app/web",
     "test": "npm run test --workspace=@app/api",
     "dev:api": "npm run dev --workspace=@app/api",
+    "dev:web": "npm run dev --workspace=@app/web",
     "prisma:validate": "npx prisma validate --schema=apps/api/prisma/schema.prisma",
     "prisma:generate": "npx prisma generate --schema=apps/api/prisma/schema.prisma",
     "prisma:seed": "npm run seed --workspace=@app/api"

@@ -121,3 +121,86 @@ export const stageStoreActionsSchema = z.object({
     .optional()
     .default([]),
 });
+
+export const businessTypeSchema = z.enum([
+  'COFFEE_SHOP',
+  'BAKERY_PASTRY',
+  'FAST_CASUAL',
+  'BEVERAGE_BAR',
+  'CUSTOM',
+]);
+
+export const registerSchema = z.object({
+  full_name: z.string().trim().min(2).max(120).optional(),
+  email: z.string().trim().email('Format email tidak valid.').max(160),
+  password: z.string().min(6, 'Kata sandi minimal 6 karakter.').max(128),
+  phone: z.string().trim().max(30).optional(),
+  store_name: z.string().trim().min(2, 'Nama usaha minimal 2 karakter.').max(120),
+  business_type: businessTypeSchema,
+  city: z.string().trim().max(80).optional(),
+  include_starter_catalog: z.boolean().optional().default(true),
+});
+
+export const loginSchema = z.object({
+  email: z.string().trim().email('Format email tidak valid.'),
+  password: z.string().min(1, 'Kata sandi wajib diisi.'),
+});
+
+export const updateStoreSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  business_type: businessTypeSchema.optional(),
+  city: z.string().trim().max(80).nullable().optional(),
+});
+
+export const createIngredientSchema = z.object({
+  code: z.string().trim().min(2).max(32).optional(),
+  name: z.string().trim().min(2, 'Nama bahan wajib diisi.').max(100),
+  unit: z.enum(['ml', 'g', 'pcs', 'lbr']).default('g'),
+  current_unit_cost_rp: z.number().int().min(1, 'Harga satuan harus lebih dari 0.'),
+  default_shelf_life_days: z.number().int().min(1).max(365).default(7),
+  is_critical: z.boolean().optional().default(true),
+  initial_stock_qty: z.number().min(0).optional(),
+  initial_dte_days: z.number().int().min(1).max(365).optional(),
+});
+
+export const updateIngredientSchema = z.object({
+  name: z.string().trim().min(2).max(100).optional(),
+  unit: z.enum(['ml', 'g', 'pcs', 'lbr']).optional(),
+  current_unit_cost_rp: z.number().int().min(1).optional(),
+  default_shelf_life_days: z.number().int().min(1).max(365).optional(),
+  is_critical: z.boolean().optional(),
+});
+
+export const createBatchSchema = z.object({
+  ingredient_id: z.string().min(1),
+  batch_code: z.string().trim().min(2).max(40).optional(),
+  remaining_qty: z.number().positive('Jumlah stok masuk harus lebih dari 0.'),
+  expires_at: z.string().min(1, 'Tanggal kedaluwarsa wajib diisi.'),
+});
+
+export const createMenuSchema = z.object({
+  code: z.string().trim().min(2).max(32).optional(),
+  name: z.string().trim().min(2, 'Nama menu wajib diisi.').max(100),
+  category: z.enum(['MAIN_DRINK', 'FOOD_SNACK', 'DESSERT', 'ADD_ON']),
+  base_price_rp: z.number().int().min(500, 'Harga jual minimal Rp500.'),
+  other_cost_rp: z.number().int().min(0).optional().default(0),
+  packaging_cost_rp: z.number().int().min(0).optional().default(0),
+  packaging_included_in_hpp: z.boolean().optional().default(true),
+  production_mode: z
+    .enum(['MADE_TO_ORDER', 'SMALL_BATCH_ON_DEMAND', 'PRE_BATCHED'])
+    .optional()
+    .default('MADE_TO_ORDER'),
+  prep_time_minutes: z.number().int().min(1).max(120).optional().default(3),
+  is_active: z.boolean().optional().default(true),
+  recipes: z
+    .array(
+      z.object({
+        ingredient_code: z.string().min(1),
+        qty_per_serving: z.number().positive(),
+      })
+    )
+    .optional()
+    .default([]),
+});
+
+export const updateMenuSchema = createMenuSchema.partial();

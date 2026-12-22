@@ -6,11 +6,13 @@ import {
   type AgentRunStatus,
   type AgentTraceStep,
   type BatchStatus,
+  type BusinessType,
   type PresetMode,
   type ProjectionResult,
   type RejectedCandidate,
   type RuleStatus,
 } from '@app/shared';
+import { generateStarterCatalog } from '../data/businessTemplates.js';
 import { generateGoldenDataset } from '../data/goldenDataset.js';
 import {
   StoreConflictError,
@@ -20,13 +22,19 @@ import {
   type AtomicCheckoutInput,
   type AtomicCheckoutOutput,
   type BatchRecord,
+  type CreateBatchInput,
+  type CreateIngredientInput,
+  type CreateMenuInput,
+  type CreateUserWithStoreInput,
   type IngredientRecord,
   type MenuRecord,
   type OrderRecord,
   type PromoRuleRecord,
   type StagedProposedPayload,
+  type StoreRecord,
   type StoreRepository,
   type UpsellRuleRecord,
+  type UserRecord,
 } from './types.js';
 
 let seq = 1;
@@ -39,91 +47,415 @@ function addDays(base: Date, days: number): Date {
   return new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
 }
 
+interface StoreBucket {
+  activePreset: PresetMode;
+  ingredients: IngredientRecord[];
+  batches: BatchRecord[];
+  menus: MenuRecord[];
+  orders: OrderRecord[];
+  promoRules: PromoRuleRecord[];
+  upsellRules: UpsellRuleRecord[];
+  agentRuns: Map<string, AgentRunRecord>;
+  approvals: Map<string, ApprovalRecord>;
+  approvalsByRun: Map<string, string>;
+  receiptCounter: number;
+}
+
+interface SharedMemoryState {
+  users: Map<string, UserRecord>;
+  stores: Map<string, StoreRecord>;
+  buckets: Map<string, StoreBucket>;
+  referenceNow: Date;
+}
+
+function createEmptyBucket(): StoreBucket {
+  return {
+    activePreset: 'baseline_reset',
+    ingredients: [],
+    batches: [],
+    menus: [],
+    orders: [],
+    promoRules: [],
+    upsellRules: [],
+    agentRuns: new Map(),
+    approvals: new Map(),
+    approvalsByRun: new Map(),
+    receiptCounter: 1,
+  };
+}
+
+function loadDatasetIntoBucket(
+  bucket: StoreBucket,
+  ds: ReturnType<typeof generateGoldenDataset>
+) {
+  bucket.ingredients = ds.ingredients.map((i) => ({ ...i }));
+  bucket.batches = ds.batches.map((b) => ({ ...b, verifiedAt: null }));
+  bucket.menus = ds.menus.map((m) => ({
+    ...m,
+    recipes: ds.recipes
+      .filter((r) => r.menuCode === m.code)
+      .map((r) => ({
+        ingredientId: r.ingredientId,
+        ingredientCode: r.ingredientCode,
+        qtyPerServing: r.qtyPerServing,
+      })),
+  }));
+  bucket.orders = ds.orders.map((o) => ({
+    ...o,
+    items: o.items.map((it) => ({
+      menuId: it.menuId,
+      menuCode: it.menuCode,
+      qty: it.qty,
+      unitPriceRp: it.unitPriceRp,
+      unitDiscountRp: it.unitDiscountRp,
+      unitHppSnapshotRp: it.unitHppSnapshotRp,
+    })),
+  }));
+  bucket.promoRules = [];
+  bucket.upsellRules = [];
+  bucket.activePreset = 'baseline_reset';
+}
+
+export const DEFAULT_IN_MEMORY_STORE_ID = 'store_default';
+
 /**
- * Fully deterministic in-memory implementation of the 12-table store.
- * Used for automated unit/integration tests and local development without PostgreSQL.
+ * Multi-tenant in-memory repository used by automated tests.
+ * Defaults to 'store_default' pre-seeded with the Golden Dataset so all
+ * existing tests keep working unchanged.
  */
 export class InMemoryStoreRepository implements StoreRepository {
   readonly kind = 'in_memory' as const;
-  private activePreset: PresetMode = 'baseline_reset';
-  private ingredients: IngredientRecord[] = [];
-  private batches: BatchRecord[] = [];
-  private menus: MenuRecord[] = [];
-  private orders: OrderRecord[] = [];
-  private promoRules: PromoRuleRecord[] = [];
-  private upsellRules: UpsellRuleRecord[] = [];
-  private agentRuns = new Map<string, AgentRunRecord>();
-  private approvals = new Map<string, ApprovalRecord>();
-  private approvalsByRun = new Map<string, string>();
-  private receiptCounter = 1;
-  private readonly referenceNow: Date;
+  readonly storeId: string;
+  private readonly state: SharedMemoryState;
 
-  constructor(referenceNow: Date = new Date()) {
-    this.referenceNow = referenceNow;
-    this.resetToGoldenDataset();
+  constructor(
+    referenceNow: Date = new Date(),
+    existingState?: SharedMemoryState,
+    storeId: string = DEFAULT_IN_MEMORY_STORE_ID
+  ) {
+    this.storeId = storeId;
+    if (existingState) {
+      this.state = existingState;
+    } else {
+      const defaultBucket = createEmptyBucket();
+      loadDatasetIntoBucket(defaultBucket, generateGoldenDataset(referenceNow));
+      const now = new Date();
+      this.state = {
+        users: new Map(),
+        stores: new Map([
+          [
+            DEFAULT_IN_MEMORY_STORE_ID,
+            {
+              id: DEFAULT_IN_MEMORY_STORE_ID,
+              ownerId: 'owner_default',
+              name: 'Kopi Ruang Rasa',
+              slug: 'kopi-ruang-rasa',
+              businessType: 'COFFEE_SHOP',
+              city: 'Bogor',
+              createdAt: now,
+              updatedAt: now,
+            },
+          ],
+        ]),
+        buckets: new Map([[DEFAULT_IN_MEMORY_STORE_ID, defaultBucket]]),
+        referenceNow,
+      };
+    }
   }
 
-  private resetToGoldenDataset(): void {
-    const ds = generateGoldenDataset(this.referenceNow);
-    this.ingredients = ds.ingredients.map((i) => ({ ...i }));
-    this.batches = ds.batches.map((b) => ({ ...b, verifiedAt: null }));
-    this.menus = ds.menus.map((m) => ({
-      ...m,
-      recipes: ds.recipes
-        .filter((r) => r.menuCode === m.code)
-        .map((r) => ({
-          ingredientId: r.ingredientId,
-          ingredientCode: r.ingredientCode,
-          qtyPerServing: r.qtyPerServing,
-        })),
-    }));
-    this.orders = ds.orders.map((o) => ({
-      ...o,
-      items: o.items.map((it) => ({
-        menuId: it.menuId,
-        menuCode: it.menuCode,
-        qty: it.qty,
-        unitPriceRp: it.unitPriceRp,
-        unitDiscountRp: it.unitDiscountRp,
-        unitHppSnapshotRp: it.unitHppSnapshotRp,
-      })),
-    }));
-    this.promoRules = [];
-    this.upsellRules = [];
-    this.activePreset = 'baseline_reset';
+  private get bucket(): StoreBucket {
+    let b = this.state.buckets.get(this.storeId);
+    if (!b) {
+      b = createEmptyBucket();
+      this.state.buckets.set(this.storeId, b);
+    }
+    return b;
+  }
+
+  forStore(storeId: string): StoreRepository {
+    return new InMemoryStoreRepository(
+      this.state.referenceNow,
+      this.state,
+      storeId
+    );
   }
 
   async ping(): Promise<boolean> {
     return true;
   }
 
+  async createUserWithStore(
+    input: CreateUserWithStoreInput
+  ): Promise<{ user: UserRecord; store: StoreRecord }> {
+    const emailNorm = input.email.toLowerCase();
+    for (const u of this.state.users.values()) {
+      if (u.email === emailNorm) {
+        throw new StoreConflictError(
+          'EMAIL_EXISTS',
+          'Email sudah terdaftar. Silakan masuk dengan akun Anda.'
+        );
+      }
+    }
+    const now = new Date();
+    const user: UserRecord = {
+      id: nextId('usr'),
+      email: emailNorm,
+      passwordHash: input.passwordHash,
+      fullName: input.fullName,
+      phone: input.phone ?? null,
+      createdAt: now,
+    };
+    const store: StoreRecord = {
+      id: nextId('store'),
+      ownerId: user.id,
+      name: input.storeName,
+      slug: input.storeSlug,
+      businessType: input.businessType,
+      city: input.city ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.state.users.set(user.id, user);
+    this.state.stores.set(store.id, store);
+
+    const bucket = createEmptyBucket();
+    if (input.includeStarterCatalog && input.businessType !== 'CUSTOM') {
+      loadDatasetIntoBucket(
+        bucket,
+        generateStarterCatalog(input.businessType, this.state.referenceNow, store.id)
+      );
+    }
+    this.state.buckets.set(store.id, bucket);
+    return { user: { ...user }, store: { ...store } };
+  }
+
+  async findUserByEmail(
+    email: string
+  ): Promise<(UserRecord & { store: StoreRecord | null }) | null> {
+    const norm = email.toLowerCase();
+    const user = Array.from(this.state.users.values()).find((u) => u.email === norm);
+    if (!user) return null;
+    const store =
+      Array.from(this.state.stores.values()).find((s) => s.ownerId === user.id) ??
+      null;
+    return { ...user, store: store ? { ...store } : null };
+  }
+
+  async findUserById(
+    userId: string
+  ): Promise<(UserRecord & { store: StoreRecord | null }) | null> {
+    const user = this.state.users.get(userId);
+    if (!user) return null;
+    const store =
+      Array.from(this.state.stores.values()).find((s) => s.ownerId === user.id) ??
+      null;
+    return { ...user, store: store ? { ...store } : null };
+  }
+
+  async getStoreById(storeId: string): Promise<StoreRecord | null> {
+    const s = this.state.stores.get(storeId);
+    return s ? { ...s } : null;
+  }
+
+  async getStoreBySlug(slug: string): Promise<StoreRecord | null> {
+    const s = Array.from(this.state.stores.values()).find((x) => x.slug === slug);
+    return s ? { ...s } : null;
+  }
+
+  async updateStore(
+    storeId: string,
+    patch: Partial<{ name: string; businessType: BusinessType; city: string | null }>
+  ): Promise<StoreRecord> {
+    const s = this.state.stores.get(storeId);
+    if (!s) throw new StoreNotFoundError('STORE_NOT_FOUND', 'Toko tidak ditemukan.');
+    if (patch.name !== undefined) s.name = patch.name;
+    if (patch.businessType !== undefined) s.businessType = patch.businessType;
+    if (patch.city !== undefined) s.city = patch.city;
+    s.updatedAt = new Date();
+    return { ...s };
+  }
+
+  async createIngredient(input: CreateIngredientInput): Promise<IngredientRecord> {
+    const b = this.bucket;
+    const code =
+      input.code?.trim().toUpperCase() ||
+      `ING-${String(b.ingredients.length + 1).padStart(2, '0')}`;
+    if (b.ingredients.some((i) => i.code === code)) {
+      throw new StoreConflictError('DUPLICATE_CODE', `Kode bahan ${code} sudah dipakai.`);
+    }
+    const ing: IngredientRecord = {
+      id: nextId('ing'),
+      code,
+      name: input.name,
+      unit: input.unit,
+      currentUnitCostRp: input.currentUnitCostRp,
+      defaultShelfLifeDay: input.defaultShelfLifeDay,
+      isCritical: input.isCritical,
+    };
+    b.ingredients.push(ing);
+    if (input.initialStockQty && input.initialStockQty > 0) {
+      b.batches.push({
+        id: nextId('bat'),
+        ingredientId: ing.id,
+        ingredientCode: ing.code,
+        batchCode: `${ing.code}-INIT-${String(b.batches.length + 1).padStart(2, '0')}`,
+        remainingQty: input.initialStockQty,
+        expiresAt: addDays(
+          new Date(),
+          input.initialDteDays ?? input.defaultShelfLifeDay
+        ),
+        status: 'AVAILABLE',
+        verifiedAt: null,
+      });
+    }
+    return { ...ing };
+  }
+
+  async updateIngredient(
+    id: string,
+    patch: Partial<{
+      name: string;
+      unit: string;
+      currentUnitCostRp: number;
+      defaultShelfLifeDay: number;
+      isCritical: boolean;
+    }>
+  ): Promise<IngredientRecord> {
+    const ing = this.bucket.ingredients.find((i) => i.id === id);
+    if (!ing) throw new StoreNotFoundError('INGREDIENT_NOT_FOUND', 'Bahan tidak ditemukan.');
+    Object.assign(ing, patch);
+    return { ...ing };
+  }
+
+  async deleteIngredient(id: string): Promise<void> {
+    const b = this.bucket;
+    const ing = b.ingredients.find((i) => i.id === id);
+    if (!ing) throw new StoreNotFoundError('INGREDIENT_NOT_FOUND', 'Bahan tidak ditemukan.');
+    b.ingredients = b.ingredients.filter((i) => i.id !== id);
+    b.batches = b.batches.filter((x) => x.ingredientId !== id);
+    for (const m of b.menus) {
+      m.recipes = m.recipes.filter((r) => r.ingredientId !== id);
+    }
+  }
+
+  async createBatch(input: CreateBatchInput): Promise<BatchRecord> {
+    const b = this.bucket;
+    const ing = b.ingredients.find((i) => i.id === input.ingredientId);
+    if (!ing) throw new StoreNotFoundError('INGREDIENT_NOT_FOUND', 'Bahan tidak ditemukan.');
+    const batch: BatchRecord = {
+      id: nextId('bat'),
+      ingredientId: ing.id,
+      ingredientCode: ing.code,
+      batchCode:
+        input.batchCode?.trim() ||
+        `${ing.code}-${String(b.batches.length + 1).padStart(3, '0')}`,
+      remainingQty: input.remainingQty,
+      expiresAt: input.expiresAt,
+      status: input.expiresAt.getTime() > Date.now() ? 'AVAILABLE' : 'EXPIRED_BLOCKED',
+      verifiedAt: null,
+    };
+    b.batches.push(batch);
+    return { ...batch };
+  }
+
+  async createMenu(input: CreateMenuInput): Promise<MenuRecord> {
+    const b = this.bucket;
+    const code =
+      input.code?.trim().toUpperCase() ||
+      `M${String(b.menus.length + 1).padStart(2, '0')}`;
+    if (b.menus.some((m) => m.code === code)) {
+      throw new StoreConflictError('DUPLICATE_CODE', `Kode menu ${code} sudah dipakai.`);
+    }
+    const recipes = input.recipes
+      .map((r) => {
+        const ing = b.ingredients.find((i) => i.code === r.ingredientCode);
+        return ing
+          ? { ingredientId: ing.id, ingredientCode: ing.code, qtyPerServing: r.qtyPerServing }
+          : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    const menu: MenuRecord = {
+      id: nextId('menu'),
+      code,
+      name: input.name,
+      category: input.category,
+      basePriceRp: input.basePriceRp,
+      otherCostRp: input.otherCostRp,
+      packagingCostRp: input.packagingCostRp,
+      packagingIncludedInHpp: input.packagingIncludedInHpp,
+      productionMode: input.productionMode,
+      prepTimeMinutes: input.prepTimeMinutes,
+      isActive: input.isActive,
+      recipes,
+    };
+    b.menus.push(menu);
+    return { ...menu, recipes: menu.recipes.map((r) => ({ ...r })) };
+  }
+
+  async updateMenu(id: string, patch: Partial<CreateMenuInput>): Promise<MenuRecord> {
+    const b = this.bucket;
+    const menu = b.menus.find((m) => m.id === id);
+    if (!menu) throw new StoreNotFoundError('MENU_NOT_FOUND', 'Menu tidak ditemukan.');
+    if (patch.name !== undefined) menu.name = patch.name;
+    if (patch.category !== undefined) menu.category = patch.category;
+    if (patch.basePriceRp !== undefined) menu.basePriceRp = patch.basePriceRp;
+    if (patch.otherCostRp !== undefined) menu.otherCostRp = patch.otherCostRp;
+    if (patch.packagingCostRp !== undefined) menu.packagingCostRp = patch.packagingCostRp;
+    if (patch.packagingIncludedInHpp !== undefined) {
+      menu.packagingIncludedInHpp = patch.packagingIncludedInHpp;
+    }
+    if (patch.productionMode !== undefined) menu.productionMode = patch.productionMode;
+    if (patch.prepTimeMinutes !== undefined) menu.prepTimeMinutes = patch.prepTimeMinutes;
+    if (patch.isActive !== undefined) menu.isActive = patch.isActive;
+    if (patch.recipes !== undefined) {
+      menu.recipes = patch.recipes
+        .map((r) => {
+          const ing = b.ingredients.find((i) => i.code === r.ingredientCode);
+          return ing
+            ? { ingredientId: ing.id, ingredientCode: ing.code, qtyPerServing: r.qtyPerServing }
+            : null;
+        })
+        .filter((x): x is NonNullable<typeof x> => Boolean(x));
+    }
+    return { ...menu, recipes: menu.recipes.map((r) => ({ ...r })) };
+  }
+
+  async deleteMenu(id: string): Promise<void> {
+    const b = this.bucket;
+    if (!b.menus.some((m) => m.id === id)) {
+      throw new StoreNotFoundError('MENU_NOT_FOUND', 'Menu tidak ditemukan.');
+    }
+    b.menus = b.menus.filter((m) => m.id !== id);
+  }
+
   async getActivePreset(): Promise<PresetMode> {
-    return this.activePreset;
+    return this.bucket.activePreset;
   }
 
   async loadPreset(
     mode: PresetMode,
     options?: { clearFeedbackMemory?: boolean }
   ): Promise<{ preset: PresetMode; activeMilkCostRp: number; activeMilkStockMl: number }> {
+    const b = this.bucket;
     const clearFeedback = options?.clearFeedbackMemory ?? false;
-    this.resetToGoldenDataset();
+    loadDatasetIntoBucket(b, generateGoldenDataset(this.state.referenceNow));
     if (clearFeedback) {
-      this.agentRuns.clear();
-      this.approvals.clear();
-      this.approvalsByRun.clear();
+      b.agentRuns.clear();
+      b.approvals.clear();
+      b.approvalsByRun.clear();
     }
 
-    const milk = this.ingredients.find((i) => i.code === 'ING-01')!;
-    const milkBatchA = this.batches.find((b) => b.batchCode === 'MILK-A-101')!;
-    const m01 = this.menus.find((m) => m.code === 'M01')!;
+    const milk = b.ingredients.find((i) => i.code === 'ING-01')!;
+    const milkBatchA = b.batches.find((x) => x.batchCode === 'MILK-A-101')!;
+    const m01 = b.menus.find((m) => m.code === 'M01')!;
 
     if (mode === 'mode_1_cost_spike') {
-      // Milk spikes Rp20 -> Rp24/ml (Rp24.000/L) + active Rp4.800 voucher on Es Kopi Susu Aren
       milk.currentUnitCostRp = 24;
       milkBatchA.remainingQty = 16000;
-      milkBatchA.expiresAt = addDays(this.referenceNow, 3);
+      milkBatchA.expiresAt = addDays(this.state.referenceNow, 3);
       milkBatchA.status = 'AVAILABLE';
-      this.promoRules.push({
+      b.promoRules.push({
         id: nextId('prm'),
         approvalId: null,
         ruleType: 'VOUCHER_FLAT',
@@ -136,16 +468,15 @@ export class InMemoryStoreRepository implements StoreRepository {
         status: 'ACTIVE',
         createdAt: new Date(),
       });
-      this.activePreset = 'mode_1_cost_spike';
+      b.activePreset = 'mode_1_cost_spike';
     } else if (mode === 'mode_2_overstock') {
-      // Dynamic preset per requirements.md v1.3: usable milk stock = actual daily milk usage + 6,000 ml (6.0 L)
       let dailyMilkMl = 0;
       const milkMenus = new Map<string, number>();
-      for (const m of this.menus) {
+      for (const m of b.menus) {
         const rec = m.recipes.find((r) => r.ingredientCode === 'ING-01');
         if (rec) milkMenus.set(m.code, rec.qtyPerServing);
       }
-      for (const o of this.orders) {
+      for (const o of b.orders) {
         for (const it of o.items) {
           const ml = milkMenus.get(it.menuCode);
           if (ml) dailyMilkMl += it.qty * ml;
@@ -154,62 +485,62 @@ export class InMemoryStoreRepository implements StoreRepository {
       const avgDailyMilkMl = Math.round(dailyMilkMl / 60);
       milk.currentUnitCostRp = 20;
       milkBatchA.remainingQty = avgDailyMilkMl + 6000;
-      milkBatchA.expiresAt = addDays(this.referenceNow, 1);
+      milkBatchA.expiresAt = addDays(this.state.referenceNow, 1);
       milkBatchA.status = 'AVAILABLE';
-      this.activePreset = 'mode_2_overstock';
+      b.activePreset = 'mode_2_overstock';
     } else {
       milk.currentUnitCostRp = 20;
       milkBatchA.remainingQty = 16000;
-      milkBatchA.expiresAt = addDays(this.referenceNow, 2);
+      milkBatchA.expiresAt = addDays(this.state.referenceNow, 2);
       milkBatchA.status = 'AVAILABLE';
-      this.activePreset = 'baseline_reset';
+      b.activePreset = 'baseline_reset';
     }
 
     return {
-      preset: this.activePreset,
+      preset: b.activePreset,
       activeMilkCostRp: milk.currentUnitCostRp * 1000,
       activeMilkStockMl: milkBatchA.remainingQty,
     };
   }
 
   async getIngredients(): Promise<IngredientRecord[]> {
-    return this.ingredients.map((i) => ({ ...i }));
+    return this.bucket.ingredients.map((i) => ({ ...i }));
   }
 
   async getBatches(ingredientCode?: string): Promise<BatchRecord[]> {
     const filtered = ingredientCode
-      ? this.batches.filter((b) => b.ingredientCode === ingredientCode)
-      : this.batches;
+      ? this.bucket.batches.filter((b) => b.ingredientCode === ingredientCode)
+      : this.bucket.batches;
     return filtered.map((b) => ({ ...b }));
   }
 
   async getMenus(): Promise<MenuRecord[]> {
-    return this.menus.map((m) => ({
+    return this.bucket.menus.map((m) => ({
       ...m,
       recipes: m.recipes.map((r) => ({ ...r })),
     }));
   }
 
   async getOrders(): Promise<OrderRecord[]> {
-    return this.orders;
+    return this.bucket.orders;
   }
 
   async getPromoRules(statuses?: RuleStatus[]): Promise<PromoRuleRecord[]> {
     const list = statuses
-      ? this.promoRules.filter((r) => statuses.includes(r.status))
-      : this.promoRules;
+      ? this.bucket.promoRules.filter((r) => statuses.includes(r.status))
+      : this.bucket.promoRules;
     return list.map((r) => ({ ...r }));
   }
 
   async getUpsellRules(statuses?: RuleStatus[]): Promise<UpsellRuleRecord[]> {
     const list = statuses
-      ? this.upsellRules.filter((r) => statuses.includes(r.status))
-      : this.upsellRules;
+      ? this.bucket.upsellRules.filter((r) => statuses.includes(r.status))
+      : this.bucket.upsellRules;
     return list.map((r) => ({ ...r }));
   }
 
   async getRecentRejectionReasons(limit = 5): Promise<string[]> {
-    return Array.from(this.approvals.values())
+    return Array.from(this.bucket.approvals.values())
       .filter((a) => a.status === 'REJECTED' && a.rejectionReason)
       .sort(
         (a, b) =>
@@ -241,7 +572,7 @@ export class InMemoryStoreRepository implements StoreRepository {
       finishedAt: null,
       toolLogs: [],
     };
-    this.agentRuns.set(run.id, run);
+    this.bucket.agentRuns.set(run.id, run);
     return { ...run, toolLogs: [] };
   }
 
@@ -249,7 +580,7 @@ export class InMemoryStoreRepository implements StoreRepository {
     runId: string,
     step: Omit<AgentTraceStep, 'stepOrder'> & { rawInput: Record<string, unknown> }
   ): Promise<AgentTraceStep> {
-    const run = this.agentRuns.get(runId);
+    const run = this.bucket.agentRuns.get(runId);
     if (!run) throw new StoreNotFoundError('RUN_NOT_FOUND', `Run ${runId} tidak ditemukan.`);
     const record: AgentTraceStep = {
       stepOrder: run.toolLogs.length + 1,
@@ -279,23 +610,30 @@ export class InMemoryStoreRepository implements StoreRepository {
       finishedAt: Date;
     }>
   ): Promise<AgentRunRecord> {
-    const run = this.agentRuns.get(runId);
+    const run = this.bucket.agentRuns.get(runId);
     if (!run) throw new StoreNotFoundError('RUN_NOT_FOUND', `Run ${runId} tidak ditemukan.`);
     Object.assign(run, patch);
     return { ...run, toolLogs: [...run.toolLogs] };
   }
 
   async getAgentRun(runId: string): Promise<AgentRunRecord | null> {
-    const run = this.agentRuns.get(runId);
+    const run = this.bucket.agentRuns.get(runId);
     return run ? { ...run, toolLogs: [...run.toolLogs] } : null;
   }
 
   async getLatestAgentRun(): Promise<AgentRunRecord | null> {
-    const all = Array.from(this.agentRuns.values()).sort(
+    const all = Array.from(this.bucket.agentRuns.values()).sort(
       (a, b) => b.startedAt.getTime() - a.startedAt.getTime()
     );
     const first = all[0];
     return first ? { ...first, toolLogs: [...first.toolLogs] } : null;
+  }
+
+  async getRecentAgentRuns(limit = 10): Promise<AgentRunRecord[]> {
+    return Array.from(this.bucket.agentRuns.values())
+      .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
+      .slice(0, limit)
+      .map((run) => ({ ...run, toolLogs: [...run.toolLogs] }));
   }
 
   async createStagedApproval(input: {
@@ -306,8 +644,9 @@ export class InMemoryStoreRepository implements StoreRepository {
     targetIngredientCode?: string | null;
     proposedMaxQuota?: number | null;
   }): Promise<ApprovalRecord> {
+    const b = this.bucket;
     const targetIng = input.targetIngredientCode
-      ? this.ingredients.find((i) => i.code === input.targetIngredientCode) ?? null
+      ? b.ingredients.find((i) => i.code === input.targetIngredientCode) ?? null
       : null;
 
     const approval: ApprovalRecord = {
@@ -327,11 +666,10 @@ export class InMemoryStoreRepository implements StoreRepository {
       decidedAt: null,
     };
 
-    // Stage promo & upsell rules in DRAFT_STAGED (NEVER ACTIVE before HITL approval)
     if (input.proposedPayload.promoAction) {
       const p = input.proposedPayload.promoAction;
-      const targetMenu = this.menus.find((m) => m.code === p.targetMenuCode) ?? null;
-      this.promoRules.push({
+      const targetMenu = b.menus.find((m) => m.code === p.targetMenuCode) ?? null;
+      b.promoRules.push({
         id: nextId('prm'),
         approvalId: approval.id,
         ruleType: p.ruleType,
@@ -347,10 +685,10 @@ export class InMemoryStoreRepository implements StoreRepository {
     }
 
     for (const u of input.proposedPayload.upsellActions) {
-      const anchor = this.menus.find((m) => m.code === u.anchorMenuCode);
-      const upsell = this.menus.find((m) => m.code === u.upsellMenuCode);
+      const anchor = b.menus.find((m) => m.code === u.anchorMenuCode);
+      const upsell = b.menus.find((m) => m.code === u.upsellMenuCode);
       if (!anchor || !upsell) continue;
-      this.upsellRules.push({
+      b.upsellRules.push({
         id: nextId('ups'),
         approvalId: approval.id,
         anchorMenuId: anchor.id,
@@ -369,28 +707,36 @@ export class InMemoryStoreRepository implements StoreRepository {
       });
     }
 
-    this.approvals.set(approval.id, approval);
-    this.approvalsByRun.set(input.runId, approval.id);
+    b.approvals.set(approval.id, approval);
+    b.approvalsByRun.set(input.runId, approval.id);
     return { ...approval };
   }
 
   async getApprovalByRunId(runId: string): Promise<ApprovalRecord | null> {
-    const id = this.approvalsByRun.get(runId);
+    const id = this.bucket.approvalsByRun.get(runId);
     if (!id) return null;
-    const apr = this.approvals.get(id);
+    const apr = this.bucket.approvals.get(id);
     return apr ? { ...apr } : null;
   }
 
   async getApprovalById(approvalId: string): Promise<ApprovalRecord | null> {
-    const apr = this.approvals.get(approvalId);
+    const apr = this.bucket.approvals.get(approvalId);
     return apr ? { ...apr } : null;
+  }
+
+  async getApprovedApprovals(limit = 10): Promise<ApprovalRecord[]> {
+    return Array.from(this.bucket.approvals.values())
+      .filter((a) => a.status === 'APPROVED' || a.status === 'MODIFIED_APPROVED')
+      .sort((a, b) => (b.decidedAt?.getTime() ?? 0) - (a.decidedAt?.getTime() ?? 0))
+      .slice(0, limit)
+      .map((a) => ({ ...a }));
   }
 
   async saveEvaluationSnapshot(
     approvalId: string,
     snapshot: Record<string, unknown>
   ): Promise<void> {
-    const apr = this.approvals.get(approvalId);
+    const apr = this.bucket.approvals.get(approvalId);
     if (apr) apr.evaluationSnapshot = snapshot;
   }
 
@@ -401,7 +747,8 @@ export class InMemoryStoreRepository implements StoreRepository {
     modifiedMaxQuota?: number;
     rejectionReason?: string;
   }): Promise<ApprovalRecord> {
-    const run = this.agentRuns.get(input.runId);
+    const b = this.bucket;
+    const run = b.agentRuns.get(input.runId);
     if (!run) {
       throw new StoreNotFoundError('RUN_NOT_FOUND', `Run ${input.runId} tidak ditemukan.`);
     }
@@ -412,7 +759,7 @@ export class InMemoryStoreRepository implements StoreRepository {
         `Approval request untuk run ${input.runId} tidak ditemukan.`
       );
     }
-    const stored = this.approvals.get(apr.id)!;
+    const stored = b.approvals.get(apr.id)!;
     if (stored.status !== 'PENDING_APPROVAL') {
       throw new StoreConflictError(
         'ALREADY_DECIDED',
@@ -426,41 +773,36 @@ export class InMemoryStoreRepository implements StoreRepository {
       stored.decidedAt = new Date();
       run.status = 'COMPLETED_REJECTED';
 
-      // Only mark THIS approval's DRAFT_STAGED rules as REJECTED; active rules stay untouched.
-      for (const p of this.promoRules) {
-        if (p.approvalId === stored.id && p.status === 'DRAFT_STAGED') {
-          p.status = 'REJECTED';
-        }
+      for (const p of b.promoRules) {
+        if (p.approvalId === stored.id && p.status === 'DRAFT_STAGED') p.status = 'REJECTED';
       }
-      for (const u of this.upsellRules) {
-        if (u.approvalId === stored.id && u.status === 'DRAFT_STAGED') {
-          u.status = 'REJECTED';
-        }
+      for (const u of b.upsellRules) {
+        if (u.approvalId === stored.id && u.status === 'DRAFT_STAGED') u.status = 'REJECTED';
       }
       return { ...stored };
     }
 
-    // Physical stock safety check for Mode 2 overstock clearance
     if (
       run.mode === 'MODE_2_OVERSTOCK' &&
       input.physicalStockConfirmed !== undefined
     ) {
-      let dailyMilkMl = 0;
-      const milkMenus = new Map<string, number>();
-      for (const m of this.menus) {
-        const rec = m.recipes.find((r) => r.ingredientCode === 'ING-01');
-        if (rec) milkMenus.set(m.code, rec.qtyPerServing);
+      const targetCode = stored.targetIngredientCode ?? 'ING-01';
+      let dailyQty = 0;
+      const recipeMap = new Map<string, number>();
+      for (const m of b.menus) {
+        const rec = m.recipes.find((r) => r.ingredientCode === targetCode);
+        if (rec) recipeMap.set(m.code, rec.qtyPerServing);
       }
-      for (const o of this.orders) {
+      for (const o of b.orders) {
         for (const it of o.items) {
-          const ml = milkMenus.get(it.menuCode);
-          if (ml) dailyMilkMl += it.qty * ml;
+          const per = recipeMap.get(it.menuCode);
+          if (per) dailyQty += it.qty * per;
         }
       }
-      const targetDailyLiters = dailyMilkMl / 60 / 1000;
+      const targetDailyLarge = dailyQty / 60 / 1000;
       if (
         input.physicalStockConfirmed <= 0 ||
-        input.physicalStockConfirmed <= targetDailyLiters
+        input.physicalStockConfirmed <= targetDailyLarge
       ) {
         throw new StoreConflictError(
           'INSUFFICIENT_PHYSICAL_STOCK',
@@ -469,13 +811,12 @@ export class InMemoryStoreRepository implements StoreRepository {
       }
     }
 
-    // If Mode 1 approves an OFFPEAK_DISCOUNT on a menu, pause its previous all-day voucher
-    const stagedPromos = this.promoRules.filter(
+    const stagedPromos = b.promoRules.filter(
       (p) => p.approvalId === stored.id && p.status === 'DRAFT_STAGED'
     );
     for (const sp of stagedPromos) {
       if (sp.ruleType === 'OFFPEAK_DISCOUNT' && sp.targetMenuCode) {
-        for (const old of this.promoRules) {
+        for (const old of b.promoRules) {
           if (
             old.id !== sp.id &&
             old.status === 'ACTIVE' &&
@@ -489,14 +830,11 @@ export class InMemoryStoreRepository implements StoreRepository {
       sp.status = 'ACTIVE';
     }
 
-    const stagedUpsells = this.upsellRules.filter(
+    const stagedUpsells = b.upsellRules.filter(
       (u) => u.approvalId === stored.id && u.status === 'DRAFT_STAGED'
     );
     for (const su of stagedUpsells) {
-      if (
-        input.decision === 'MODIFY_APPROVE' &&
-        input.modifiedMaxQuota !== undefined
-      ) {
+      if (input.decision === 'MODIFY_APPROVE' && input.modifiedMaxQuota !== undefined) {
         su.maxQuota = input.modifiedMaxQuota;
       }
       su.status = 'ACTIVE';
@@ -506,34 +844,25 @@ export class InMemoryStoreRepository implements StoreRepository {
       input.decision === 'MODIFY_APPROVE' ? 'MODIFIED_APPROVED' : 'APPROVED';
     stored.physicalStockConfirmed = input.physicalStockConfirmed ?? null;
     stored.modifiedMaxQuota =
-      input.decision === 'MODIFY_APPROVE'
-        ? input.modifiedMaxQuota ?? null
-        : null;
+      input.decision === 'MODIFY_APPROVE' ? input.modifiedMaxQuota ?? null : null;
     stored.decidedAt = new Date();
     run.status = 'COMPLETED_APPROVED';
-
     return { ...stored };
   }
 
-  /**
-   * Synchronous critical section prevents quota overselling under Promise.all concurrency
-   * and atomically executes FEFO ingredient auto-deduction.
-   */
   async executeAtomicCheckout(
     input: AtomicCheckoutInput
   ): Promise<AtomicCheckoutOutput> {
+    const b = this.bucket;
     const unitCosts = Object.fromEntries(
-      this.ingredients.map((i) => [i.code, i.currentUnitCostRp])
+      b.ingredients.map((i) => [i.code, i.currentUnitCostRp])
     );
     const commissionRate = SALES_CHANNEL_COMMISSIONS[input.salesChannel];
 
-    // 1. Validate & atomically increment upsell quota BEFORE mutating inventory
     let upsellRule: UpsellRuleRecord | undefined;
     let upsellRemainingQuota: number | null = null;
     if (input.acceptedUpsellRuleId) {
-      upsellRule = this.upsellRules.find(
-        (u) => u.id === input.acceptedUpsellRuleId
-      );
+      upsellRule = b.upsellRules.find((u) => u.id === input.acceptedUpsellRuleId);
       if (
         !upsellRule ||
         upsellRule.status !== 'ACTIVE' ||
@@ -550,14 +879,10 @@ export class InMemoryStoreRepository implements StoreRepository {
       if (upsellRule.usedQuota >= upsellRule.maxQuota) {
         upsellRule.status = 'EXHAUSTED';
       }
-      upsellRemainingQuota = Math.max(
-        0,
-        upsellRule.maxQuota - upsellRule.usedQuota
-      );
+      upsellRemainingQuota = Math.max(0, upsellRule.maxQuota - upsellRule.usedQuota);
     }
 
-    // 2. Build order items + apply active promo rules matching simHour
-    const activePromos = this.promoRules.filter(
+    const activePromos = b.promoRules.filter(
       (p) =>
         p.status === 'ACTIVE' &&
         input.simHour >= p.activeStartHour &&
@@ -578,7 +903,7 @@ export class InMemoryStoreRepository implements StoreRepository {
     };
 
     for (const reqItem of input.items) {
-      const menu = this.menus.find((m) => m.code === reqItem.menuCode);
+      const menu = b.menus.find((m) => m.code === reqItem.menuCode);
       if (!menu) {
         throw new StoreNotFoundError(
           'MENU_NOT_FOUND',
@@ -610,9 +935,7 @@ export class InMemoryStoreRepository implements StoreRepository {
     }
 
     if (upsellRule) {
-      const upsellMenu = this.menus.find(
-        (m) => m.code === upsellRule!.upsellMenuCode
-      );
+      const upsellMenu = b.menus.find((m) => m.code === upsellRule!.upsellMenuCode);
       if (upsellMenu) {
         const { hppRp } = computeMenuHppRp({
           recipes: upsellMenu.recipes.map((r) => ({
@@ -636,16 +959,13 @@ export class InMemoryStoreRepository implements StoreRepository {
       }
     }
 
-    // 3. FEFO auto-deduction strictly ignoring EXPIRED_BLOCKED batches
     const deductedIngredients: { ingredientCode: string; deductedQty: number }[] = [];
     const now = new Date();
     for (const [ingCode, qtyNeeded] of requiredByIngredient.entries()) {
-      const ingBatches = this.batches.filter(
-        (b) => b.ingredientCode === ingCode
-      );
+      const ingBatches = b.batches.filter((x) => x.ingredientCode === ingCode);
       const plan = computeFefoDeductionPlan(ingBatches, qtyNeeded, now);
       for (const step of plan.steps) {
-        const target = this.batches.find((b) => b.id === step.batchId);
+        const target = b.batches.find((x) => x.id === step.batchId);
         if (target) {
           target.remainingQty = step.newRemainingQty;
           target.status = step.newStatus as BatchStatus;
@@ -668,8 +988,8 @@ export class InMemoryStoreRepository implements StoreRepository {
       0
     );
 
-    const receiptId = `KRR-DEMO-${String(this.receiptCounter++).padStart(4, '0')}`;
-    this.orders.push({
+    const receiptId = `ORD-${String(b.receiptCounter++).padStart(4, '0')}`;
+    b.orders.push({
       id: nextId('ord'),
       receiptId,
       salesChannel: input.salesChannel,
@@ -690,19 +1010,18 @@ export class InMemoryStoreRepository implements StoreRepository {
     };
   }
 
-  /** Helper used exclusively by TC-EDGE-06 & unit tests to inject controlled batches */
   replaceBatchesForIngredient(
     ingredientCode: string,
     nextBatches: Omit<BatchRecord, 'verifiedAt'>[]
   ): void {
-    this.batches = this.batches
-      .filter((b) => b.ingredientCode !== ingredientCode)
-      .concat(nextBatches.map((b) => ({ ...b, verifiedAt: null })));
+    const b = this.bucket;
+    b.batches = b.batches
+      .filter((x) => x.ingredientCode !== ingredientCode)
+      .concat(nextBatches.map((x) => ({ ...x, verifiedAt: null })));
   }
 
-  /** Helper used exclusively by TC-EDGE-01 to jump quota to near exhaustion */
   setUpsellUsedQuota(ruleId: string, usedQuota: number): void {
-    const rule = this.upsellRules.find((u) => u.id === ruleId);
+    const rule = this.bucket.upsellRules.find((u) => u.id === ruleId);
     if (rule) {
       rule.usedQuota = usedQuota;
       rule.status = usedQuota >= rule.maxQuota ? 'EXHAUSTED' : 'ACTIVE';

@@ -1,0 +1,569 @@
+import type {
+  AgentMode,
+  AgentRunStatus,
+  ApprovalStatus,
+  BusinessType,
+  MenuCategory,
+  MenuQuadrant,
+} from '@/lib/formatters';
+
+export const TOKEN_STORAGE_KEY = 'nalaris_token';
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export function getStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    else localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const token = getStoredToken();
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers ?? {}),
+    },
+  });
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  const body = (await res.json().catch(() => null)) as
+    | { error?: { code?: string; message?: string } }
+    | null;
+
+  if (!res.ok) {
+    throw new ApiError(
+      res.status,
+      body?.error?.code ?? 'REQUEST_FAILED',
+      body?.error?.message ?? 'Permintaan gagal diproses.'
+    );
+  }
+  return body as T;
+}
+
+export interface UserDto {
+  id: string;
+  email: string;
+  full_name: string;
+  phone: string | null;
+}
+
+export interface StoreDto {
+  id: string;
+  name: string;
+  slug: string;
+  business_type: BusinessType;
+  city: string | null;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: UserDto;
+  store: StoreDto;
+}
+
+export interface AnomalyDto {
+  code: string;
+  severity: 'CRITICAL' | 'WARNING';
+  title: string;
+  summary: string;
+  suggestedMode: AgentMode;
+  suggestedTriggerText: string;
+  metrics: Record<string, number | string>;
+}
+
+export interface InventoryRadarItemDto {
+  code: string;
+  name: string;
+  unit: string;
+  currentUnitCostRp: number;
+  usableQty: number;
+  avgDailyUsage: number;
+  doiDays: number;
+  dteDays: number;
+  status: 'KRITIS' | 'EXPIRED_BLOCKED' | 'AMAN';
+  expiredBlockedCount: number;
+  expiredBlockedQty: number;
+}
+
+export interface MenuMatrixItemDto {
+  code: string;
+  name: string;
+  category: MenuCategory;
+  qtySold: number;
+  ordersWithMenu: number;
+  newCustOrdersWithMenu: number;
+  coPurchaseOrdersWithMenu: number;
+  totalOrders: number;
+  totalNewCustOrders: number;
+  netPriceRp: number;
+  hppRp: number;
+  cmRp: number;
+  cmPct: number;
+  activeVoucherRp: number;
+  mixPct: number;
+  orderPenetrationRate: number;
+  newCustBasketShare: number;
+  coPurchaseRate: number;
+  quadrant: MenuQuadrant;
+  isTrafficDriver: boolean;
+}
+
+export interface OverviewResponse {
+  store: StoreDto | null;
+  kpis: {
+    active_menu_count: number;
+    total_orders_60d: number;
+    critical_inventory_count: number;
+    anomaly_count: number;
+    last_tool_output_tokens: number;
+    token_budget_limit: number;
+  };
+  anomalies: AnomalyDto[];
+  inventory_radar: InventoryRadarItemDto[];
+  menu_matrix: {
+    popThresholdPct: number;
+    weightedAvgCmRp: number;
+    items: MenuMatrixItemDto[];
+  };
+  feedback_memory_count: number;
+  feedback_memory: string[];
+  latest_run_id: string | null;
+  pending_approval_run_id: string | null;
+}
+
+export interface CatalogIngredientDto {
+  id: string;
+  code: string;
+  name: string;
+  unit: 'ml' | 'g' | 'pcs' | 'lbr';
+  current_unit_cost_rp: number;
+  default_shelf_life_days: number;
+  is_critical: boolean;
+  usable_qty: number;
+  batches: {
+    id: string;
+    batch_code: string;
+    remaining_qty: number;
+    expires_at: string;
+    status: string;
+  }[];
+}
+
+export interface CatalogMenuDto {
+  id: string;
+  code: string;
+  name: string;
+  category: MenuCategory;
+  base_price_rp: number;
+  other_cost_rp: number;
+  packaging_cost_rp: number;
+  packaging_included_in_hpp: boolean;
+  production_mode: 'MADE_TO_ORDER' | 'SMALL_BATCH_ON_DEMAND' | 'PRE_BATCHED';
+  is_active: boolean;
+  hpp_rp: number;
+  cm_rp: number;
+  cm_pct: number;
+  recipes: { ingredient_code: string; qty_per_serving: number }[];
+}
+
+export interface CatalogResponse {
+  store: StoreDto | null;
+  ingredients: CatalogIngredientDto[];
+  menus: CatalogMenuDto[];
+}
+
+export interface AgentTraceStepDto {
+  stepOrder: number;
+  toolName: string;
+  traceTitle: string;
+  traceFacts: string[];
+  traceRationale: string;
+  outputTokens: number;
+  durationMs: number;
+  compactOutput: Record<string, unknown>;
+}
+
+export interface RejectedCandidateDto {
+  code: string;
+  name: string;
+  category: MenuCategory;
+  reason: string;
+  explanation: string;
+}
+
+export interface Mode2ProjectionDto {
+  mode: 'MODE_2_OVERSTOCK';
+  horizonLabel: string;
+  isConversionAssumption: true;
+  anchorQtyPerDay: number;
+  baselineCmTotalRp: number;
+  surplusMl: number;
+  wasteBeforeRp: number;
+  beforeNetProfitRp: number;
+  maxQuota: number;
+  promoPriceRp: number;
+  fullHppRp: number;
+  incrementalNewCostRp: number;
+  productionMode: string;
+  scenarios: {
+    key: 'CONSERVATIVE' | 'MODERATE' | 'OPTIMISTIC';
+    label: string;
+    conversionRatePct: number;
+    soldPortions: number;
+    ingredientSavedMl: number;
+    remainingWasteMl: number;
+    remainingWasteRp: number;
+    upsellMarginAboveFullHppRp: number;
+    unusedPreBatchPenaltyRp: number;
+    totalNetProfitRp: number;
+    deltaVsBeforeRp: number;
+    deltaVsBeforePct: number;
+    wasteReductionPct: number;
+  }[];
+}
+
+export interface Mode1ProjectionDto {
+  mode: 'MODE_1_COST_SPIKE';
+  horizonDays: number;
+  isConversionAssumption: true;
+  isTrafficDriver: boolean;
+  recommendedAction: string;
+  beforeDailyCmRp: number;
+  beforeHorizonProfitRp: number;
+  anchorQtyPerDay: number;
+  offpeakAnchorQtyPerDay: number;
+  scenarios: {
+    key: 'CONSERVATIVE' | 'MODERATE' | 'OPTIMISTIC';
+    label: string;
+    conversionRatePct: number;
+    horizonDays: number;
+    projectedNetProfitRp: number;
+    deltaVsBeforeRp: number;
+    deltaVsBeforePct: number;
+  }[];
+}
+
+export interface ProposedPayloadDto {
+  headline: string;
+  businessSummary: string;
+  promoAction?: {
+    ruleType: string;
+    targetMenuCode: string;
+    title: string;
+    discountAmountRp: number;
+    activeStartHour: number;
+    activeEndHour: number;
+  };
+  upsellActions: {
+    anchorMenuCode: string;
+    upsellMenuCode: string;
+    title: string;
+    promoPriceRp: number;
+    maxQuota: number;
+    activeStartHour: number;
+    activeEndHour: number;
+  }[];
+}
+
+export interface AgentRunDetailResponse {
+  run_id: string;
+  parent_run_id: string | null;
+  mode: AgentMode;
+  trigger_type: string;
+  trigger_text: string;
+  status: AgentRunStatus;
+  used_fallback: boolean;
+  summary_text: string | null;
+  tokens: {
+    tool_output_tokens: number;
+    tool_budget_limit: number;
+    llm_input_tokens: number;
+    llm_output_tokens: number;
+  };
+  trace: AgentTraceStepDto[];
+  approval: {
+    id: string;
+    status: ApprovalStatus;
+    proposed_payload: ProposedPayloadDto;
+    rejected_candidates: RejectedCandidateDto[];
+    projection: Mode1ProjectionDto | Mode2ProjectionDto;
+    target_ingredient_code: string | null;
+    physical_stock_confirmed: number | null;
+    proposed_max_quota: number | null;
+    modified_max_quota: number | null;
+    rejection_reason: string | null;
+    decided_at: string | null;
+  } | null;
+}
+
+export interface AgentRunListItemDto {
+  run_id: string;
+  parent_run_id: string | null;
+  mode: AgentMode;
+  trigger_type: string;
+  trigger_text: string;
+  status: AgentRunStatus;
+  used_fallback: boolean;
+  tool_output_tokens: number;
+  started_at: string;
+  approval_id: string | null;
+  approval_status: ApprovalStatus | null;
+  headline: string | null;
+}
+
+export interface StorefrontMenuDto {
+  code: string;
+  name: string;
+  category: MenuCategory;
+  base_price_rp: number;
+  effective_price_rp: number;
+  active_promo_title: string | null;
+  active_discount_rp: number;
+}
+
+export interface StorefrontUpsellDto {
+  id: string;
+  anchor_menu_code: string;
+  upsell_menu_code: string;
+  upsell_menu_name: string;
+  title: string;
+  promo_price_rp: number;
+  max_quota: number;
+  used_quota: number;
+  remaining_quota: number;
+  active_start_hour: number;
+  active_end_hour: number;
+}
+
+export interface PublicStorefrontConfigResponse {
+  store: StoreDto;
+  current_hour: number;
+  menus: StorefrontMenuDto[];
+  active_promos: {
+    id: string;
+    rule_type: string;
+    target_menu_code: string | null;
+    title: string;
+    discount_amount_rp: number;
+    active_start_hour: number;
+    active_end_hour: number;
+  }[];
+  active_upsells: StorefrontUpsellDto[];
+}
+
+export interface CheckoutResponse {
+  receipt_id: string;
+  total_net_rp: number;
+  total_discount_rp: number;
+  upsell_remaining_quota: number | null;
+  deducted_ingredients: { ingredientCode: string; deductedQty: number }[];
+}
+
+export interface EvaluationListItemDto {
+  approval_id: string;
+  run_id: string;
+  status: ApprovalStatus;
+  mode: AgentMode;
+  headline: string;
+  decided_at: string | null;
+  proposed_max_quota: number | null;
+  modified_max_quota: number | null;
+}
+
+export interface EvaluationDetailResponse {
+  approval_id: string;
+  is_simulation: boolean;
+  banner_label: string;
+  mode: AgentMode;
+  horizon_label: string;
+  upsell_conversion_projected_pct: number;
+  upsell_conversion_actual_pct: number;
+  waste_saved_liters: number;
+  waste_saved_rp: number;
+  blended_margin_pct: number;
+  anti_cannibalization_status: 'AMAN' | 'WASPADA';
+  anti_cannibalization_note: string;
+  metrics: {
+    label: string;
+    projected: string;
+    actualSimulated: string;
+    status: 'ON_TRACK' | 'ABOVE_TARGET' | 'WATCH';
+  }[];
+}
+
+export const api = {
+  register: (payload: {
+    full_name?: string;
+    email: string;
+    password: string;
+    phone?: string;
+    store_name: string;
+    business_type: BusinessType;
+    city?: string;
+    include_starter_catalog: boolean;
+  }) =>
+    requestJson<AuthResponse>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  login: (payload: { email: string; password: string }) =>
+    requestJson<AuthResponse>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getMe: () => requestJson<{ user: UserDto | null; store: StoreDto | null }>('/api/auth/me'),
+
+  updateStore: (payload: { name?: string; business_type?: BusinessType; city?: string | null }) =>
+    requestJson<{ store: StoreDto }>('/api/store', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  getCatalog: () => requestJson<CatalogResponse>('/api/catalog'),
+
+  createIngredient: (payload: {
+    name: string;
+    unit: 'ml' | 'g' | 'pcs' | 'lbr';
+    current_unit_cost_rp: number;
+    default_shelf_life_days: number;
+    is_critical?: boolean;
+    initial_stock_qty?: number;
+    initial_dte_days?: number;
+  }) =>
+    requestJson<{ ingredient: unknown }>('/api/catalog/ingredients', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateIngredient: (
+    id: string,
+    payload: { name?: string; current_unit_cost_rp?: number; default_shelf_life_days?: number }
+  ) =>
+    requestJson<{ ingredient: unknown }>(`/api/catalog/ingredients/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteIngredient: (id: string) =>
+    requestJson<void>(`/api/catalog/ingredients/${id}`, { method: 'DELETE' }),
+
+  createBatch: (payload: {
+    ingredient_id: string;
+    remaining_qty: number;
+    expires_at: string;
+  }) =>
+    requestJson<{ batch: unknown }>('/api/catalog/batches', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  createMenu: (payload: {
+    name: string;
+    category: MenuCategory;
+    base_price_rp: number;
+    other_cost_rp?: number;
+    packaging_cost_rp?: number;
+    recipes?: { ingredient_code: string; qty_per_serving: number }[];
+  }) =>
+    requestJson<{ menu: unknown }>('/api/catalog/menus', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteMenu: (id: string) =>
+    requestJson<void>(`/api/catalog/menus/${id}`, { method: 'DELETE' }),
+
+  getOverview: () => requestJson<OverviewResponse>('/api/dashboard/overview'),
+
+  createAgentRun: (payload: {
+    trigger_type: 'FREE_TEXT' | 'WATCHDOG';
+    trigger_text: string;
+    excluded_menu_codes?: string[];
+  }) =>
+    requestJson<{
+      run_id: string;
+      mode: AgentMode;
+      status: AgentRunStatus;
+      poll_after_ms: number;
+    }>('/api/agent/runs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  listAgentRuns: () => requestJson<{ runs: AgentRunListItemDto[] }>('/api/agent/runs'),
+
+  getAgentRun: (runId: string) =>
+    requestJson<AgentRunDetailResponse>(`/api/agent/runs/${runId}`),
+
+  submitDecision: (
+    runId: string,
+    payload: {
+      decision: 'APPROVE' | 'MODIFY_APPROVE' | 'REJECT';
+      physical_stock_confirmed?: number;
+      modified_max_quota?: number;
+      rejection_reason?: string;
+      trigger_replan?: boolean;
+      excluded_menu_codes?: string[];
+    }
+  ) =>
+    requestJson<{
+      approval_id: string;
+      status: ApprovalStatus;
+      proposed_max_quota: number | null;
+      modified_max_quota: number | null;
+      rejection_reason: string | null;
+      replan_run_id: string | null;
+    }>(`/api/agent/runs/${runId}/decision`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  listEvaluations: () =>
+    requestJson<{ evaluations: EvaluationListItemDto[] }>('/api/evaluations'),
+
+  getEvaluation: (approvalId: string) =>
+    requestJson<EvaluationDetailResponse>(`/api/evaluations/${approvalId}`),
+
+  getPublicStorefront: (slug: string) =>
+    requestJson<PublicStorefrontConfigResponse>(`/api/toko/${slug}/config`),
+
+  checkoutPublicStorefront: (
+    slug: string,
+    payload: {
+      items: { menu_code: string; qty: number }[];
+      accepted_upsell_rule_id?: string;
+    }
+  ) =>
+    requestJson<CheckoutResponse>(`/api/toko/${slug}/checkout`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};

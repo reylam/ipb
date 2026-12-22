@@ -7,11 +7,13 @@ import {
   type AgentRunStatus,
   type AgentTraceStep,
   type BatchStatus,
+  type BusinessType,
   type PresetMode,
   type ProjectionResult,
   type RejectedCandidate,
   type RuleStatus,
 } from '@app/shared';
+import { generateStarterCatalog } from '../data/businessTemplates.js';
 import {
   StoreConflictError,
   StoreNotFoundError,
@@ -20,13 +22,19 @@ import {
   type AtomicCheckoutInput,
   type AtomicCheckoutOutput,
   type BatchRecord,
+  type CreateBatchInput,
+  type CreateIngredientInput,
+  type CreateMenuInput,
+  type CreateUserWithStoreInput,
   type IngredientRecord,
   type MenuRecord,
   type OrderRecord,
   type PromoRuleRecord,
   type StagedProposedPayload,
+  type StoreRecord,
   type StoreRepository,
   type UpsellRuleRecord,
+  type UserRecord,
 } from './types.js';
 
 function addDays(base: Date, days: number): Date {
@@ -34,14 +42,21 @@ function addDays(base: Date, days: number): Date {
 }
 
 /**
- * Production PostgreSQL / Supabase repository powered by Prisma ORM.
- * Uses atomic SQL UPDATE for upsell quota concurrency safety and FEFO batch deduction.
+ * Multi-tenant PostgreSQL / Supabase repository powered by Prisma ORM (schema=labaloop).
+ * Strictly scopes every domain query to `this.storeId`.
  */
 export class PrismaStoreRepository implements StoreRepository {
   readonly kind = 'prisma' as const;
+  readonly storeId: string;
   private activePreset: PresetMode = 'baseline_reset';
 
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(private readonly prisma: PrismaClient, storeId = '') {
+    this.storeId = storeId;
+  }
+
+  forStore(storeId: string): StoreRepository {
+    return new PrismaStoreRepository(this.prisma, storeId);
+  }
 
   async ping(): Promise<boolean> {
     try {
@@ -50,6 +65,429 @@ export class PrismaStoreRepository implements StoreRepository {
     } catch {
       return false;
     }
+  }
+
+  async createUserWithStore(
+    input: CreateUserWithStoreInput
+  ): Promise<{ user: UserRecord; store: StoreRecord }> {
+    const emailNorm = input.email.toLowerCase();
+    const existing = await this.prisma.user.findUnique({ where: { email: emailNorm } });
+    if (existing) {
+      throw new StoreConflictError(
+        'EMAIL_EXISTS',
+        'Email sudah terdaftar. Silakan masuk dengan akun Anda.'
+      );
+    }
+
+    const { user, store } = await this.prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          email: emailNorm,
+          passwordHash: input.passwordHash,
+          fullName: input.fullName,
+          phone: input.phone ?? null,
+        },
+      });
+      const createdStore = await tx.store.create({
+        data: {
+          ownerId: createdUser.id,
+          name: input.storeName,
+          slug: input.storeSlug,
+          businessType: input.businessType,
+          city: input.city ?? null,
+        },
+      });
+      return { user: createdUser, store: createdStore };
+    }, { maxWait: 10000, timeout: 20000 });
+
+    if (input.includeStarterCatalog && input.businessType !== 'CUSTOM') {
+      const ds = generateStarterCatalog(input.businessType, new Date(), store.id.slice(-6));
+      if (ds.ingredients.length > 0) {
+        await this.prisma.ingredient.createMany({
+          data: ds.ingredients.map((i) => ({
+            id: i.id,
+            storeId: store.id,
+            code: i.code,
+            name: i.name,
+            unit: i.unit,
+            currentUnitCostRp: i.currentUnitCostRp,
+            defaultShelfLifeDay: i.defaultShelfLifeDay,
+            isCritical: i.isCritical,
+          })),
+        });
+      }
+      if (ds.menus.length > 0) {
+        await this.prisma.menu.createMany({
+          data: ds.menus.map((m) => ({
+            id: m.id,
+            storeId: store.id,
+            code: m.code,
+            name: m.name,
+            category: m.category,
+            basePriceRp: m.basePriceRp,
+            otherCostRp: m.otherCostRp,
+            packagingCostRp: m.packagingCostRp,
+            packagingIncludedInHpp: m.packagingIncludedInHpp,
+            productionMode: m.productionMode,
+            prepTimeMinutes: m.prepTimeMinutes,
+            isActive: m.isActive,
+          })),
+        });
+      }
+      if (ds.recipes.length > 0) {
+        await this.prisma.menuRecipe.createMany({
+          data: ds.recipes.map((r) => ({
+            menuId: r.menuId,
+            ingredientId: r.ingredientId,
+            qtyPerServing: r.qtyPerServing,
+          })),
+        });
+      }
+      if (ds.batches.length > 0) {
+        await this.prisma.ingredientBatch.createMany({
+          data: ds.batches.map((b) => ({
+            id: b.id,
+            ingredientId: b.ingredientId,
+            batchCode: b.batchCode,
+            remainingQty: b.remainingQty,
+            expiresAt: b.expiresAt,
+            status: b.status,
+          })),
+        });
+      }
+      if (ds.orders.length > 0) {
+        // Insert in chunks to stay comfortably within Supabase parameter limits
+        const chunkSize = 400;
+        for (let i = 0; i < ds.orders.length; i += chunkSize) {
+          const slice = ds.orders.slice(i, i + chunkSize);
+          await this.prisma.order.createMany({
+            data: slice.map((o) => ({
+              id: o.id,
+              storeId: store.id,
+              receiptId: o.receiptId,
+              salesChannel: o.salesChannel,
+              channelCommissionRate: o.channelCommissionRate,
+              isNewCustomer: o.isNewCustomer,
+              totalNetRp: o.totalNetRp,
+              totalDiscountRp: o.totalDiscountRp,
+              orderedAt: o.orderedAt,
+            })),
+          });
+          await this.prisma.orderItem.createMany({
+            data: slice.flatMap((o) =>
+              o.items.map((it) => ({
+                id: it.id,
+                orderId: it.orderId,
+                menuId: it.menuId,
+                qty: it.qty,
+                unitPriceRp: it.unitPriceRp,
+                unitDiscountRp: it.unitDiscountRp,
+                unitHppSnapshotRp: it.unitHppSnapshotRp,
+              }))
+            ),
+          });
+        }
+      }
+    }
+
+    return { user, store };
+  }
+
+  async findUserByEmail(
+    email: string
+  ): Promise<(UserRecord & { store: StoreRecord | null }) | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { email: email.toLowerCase() },
+      include: { stores: { orderBy: { createdAt: 'asc' }, take: 1 } },
+    });
+    if (!user) return null;
+    const { stores, ...rest } = user;
+    return { ...rest, store: stores[0] ?? null };
+  }
+
+  async findUserById(
+    userId: string
+  ): Promise<(UserRecord & { store: StoreRecord | null }) | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { stores: { orderBy: { createdAt: 'asc' }, take: 1 } },
+    });
+    if (!user) return null;
+    const { stores, ...rest } = user;
+    return { ...rest, store: stores[0] ?? null };
+  }
+
+  async getStoreById(storeId: string): Promise<StoreRecord | null> {
+    return this.prisma.store.findUnique({ where: { id: storeId } });
+  }
+
+  async getStoreBySlug(slug: string): Promise<StoreRecord | null> {
+    return this.prisma.store.findUnique({ where: { slug } });
+  }
+
+  async updateStore(
+    storeId: string,
+    patch: Partial<{ name: string; businessType: BusinessType; city: string | null }>
+  ): Promise<StoreRecord> {
+    return this.prisma.store.update({
+      where: { id: storeId },
+      data: patch,
+    });
+  }
+
+  async createIngredient(input: CreateIngredientInput): Promise<IngredientRecord> {
+    const existingCount = await this.prisma.ingredient.count({
+      where: { storeId: this.storeId },
+    });
+    const code =
+      input.code?.trim().toUpperCase() ||
+      `ING-${String(existingCount + 1).padStart(2, '0')}`;
+    const dup = await this.prisma.ingredient.findUnique({
+      where: { storeId_code: { storeId: this.storeId, code } },
+    });
+    if (dup) {
+      throw new StoreConflictError('DUPLICATE_CODE', `Kode bahan ${code} sudah dipakai.`);
+    }
+
+    const ing = await this.prisma.ingredient.create({
+      data: {
+        storeId: this.storeId,
+        code,
+        name: input.name,
+        unit: input.unit,
+        currentUnitCostRp: input.currentUnitCostRp,
+        defaultShelfLifeDay: input.defaultShelfLifeDay,
+        isCritical: input.isCritical,
+        priceHistory: {
+          create: {
+            unitCostRp: input.currentUnitCostRp,
+            sourceLabel: 'INITIAL',
+          },
+        },
+      },
+    });
+
+    if (input.initialStockQty && input.initialStockQty > 0) {
+      await this.prisma.ingredientBatch.create({
+        data: {
+          ingredientId: ing.id,
+          batchCode: `${ing.code}-INIT-${Date.now().toString().slice(-4)}`,
+          remainingQty: input.initialStockQty,
+          expiresAt: addDays(
+            new Date(),
+            input.initialDteDays ?? input.defaultShelfLifeDay
+          ),
+          status: 'AVAILABLE',
+        },
+      });
+    }
+
+    return ing;
+  }
+
+  async updateIngredient(
+    id: string,
+    patch: Partial<{
+      name: string;
+      unit: string;
+      currentUnitCostRp: number;
+      defaultShelfLifeDay: number;
+      isCritical: boolean;
+    }>
+  ): Promise<IngredientRecord> {
+    const existing = await this.prisma.ingredient.findFirst({
+      where: { id, storeId: this.storeId },
+    });
+    if (!existing) {
+      throw new StoreNotFoundError('INGREDIENT_NOT_FOUND', 'Bahan tidak ditemukan.');
+    }
+    const updated = await this.prisma.ingredient.update({
+      where: { id },
+      data: patch,
+    });
+    if (
+      patch.currentUnitCostRp !== undefined &&
+      patch.currentUnitCostRp !== existing.currentUnitCostRp
+    ) {
+      await this.prisma.ingredientPriceHistory.create({
+        data: {
+          ingredientId: id,
+          unitCostRp: patch.currentUnitCostRp,
+          sourceLabel: 'OWNER_UPDATE',
+        },
+      });
+    }
+    return updated;
+  }
+
+  async deleteIngredient(id: string): Promise<void> {
+    const existing = await this.prisma.ingredient.findFirst({
+      where: { id, storeId: this.storeId },
+    });
+    if (!existing) {
+      throw new StoreNotFoundError('INGREDIENT_NOT_FOUND', 'Bahan tidak ditemukan.');
+    }
+    await this.prisma.ingredient.delete({ where: { id } });
+  }
+
+  async createBatch(input: CreateBatchInput): Promise<BatchRecord> {
+    const ing = await this.prisma.ingredient.findFirst({
+      where: { id: input.ingredientId, storeId: this.storeId },
+    });
+    if (!ing) {
+      throw new StoreNotFoundError('INGREDIENT_NOT_FOUND', 'Bahan tidak ditemukan.');
+    }
+    const row = await this.prisma.ingredientBatch.create({
+      data: {
+        ingredientId: ing.id,
+        batchCode:
+          input.batchCode?.trim() ||
+          `${ing.code}-${Date.now().toString().slice(-5)}`,
+        remainingQty: input.remainingQty,
+        expiresAt: input.expiresAt,
+        status: input.expiresAt.getTime() > Date.now() ? 'AVAILABLE' : 'EXPIRED_BLOCKED',
+      },
+      include: { ingredient: { select: { code: true } } },
+    });
+    return {
+      id: row.id,
+      ingredientId: row.ingredientId,
+      ingredientCode: row.ingredient.code,
+      batchCode: row.batchCode,
+      remainingQty: row.remainingQty,
+      expiresAt: row.expiresAt,
+      status: row.status,
+      verifiedAt: row.verifiedAt,
+    };
+  }
+
+  async createMenu(input: CreateMenuInput): Promise<MenuRecord> {
+    const existingCount = await this.prisma.menu.count({
+      where: { storeId: this.storeId },
+    });
+    const code =
+      input.code?.trim().toUpperCase() ||
+      `M${String(existingCount + 1).padStart(2, '0')}`;
+    const dup = await this.prisma.menu.findUnique({
+      where: { storeId_code: { storeId: this.storeId, code } },
+    });
+    if (dup) {
+      throw new StoreConflictError('DUPLICATE_CODE', `Kode menu ${code} sudah dipakai.`);
+    }
+
+    const storeIngs = await this.prisma.ingredient.findMany({
+      where: { storeId: this.storeId },
+    });
+    const ingByCode = new Map(storeIngs.map((i) => [i.code, i]));
+
+    const menu = await this.prisma.menu.create({
+      data: {
+        storeId: this.storeId,
+        code,
+        name: input.name,
+        category: input.category,
+        basePriceRp: input.basePriceRp,
+        otherCostRp: input.otherCostRp,
+        packagingCostRp: input.packagingCostRp,
+        packagingIncludedInHpp: input.packagingIncludedInHpp,
+        productionMode: input.productionMode,
+        prepTimeMinutes: input.prepTimeMinutes,
+        isActive: input.isActive,
+        recipes: {
+          create: input.recipes
+            .map((r) => {
+              const ing = ingByCode.get(r.ingredientCode);
+              return ing
+                ? { ingredientId: ing.id, qtyPerServing: r.qtyPerServing }
+                : null;
+            })
+            .filter((x): x is NonNullable<typeof x> => Boolean(x)),
+        },
+      },
+      include: { recipes: { include: { ingredient: { select: { code: true } } } } },
+    });
+
+    return {
+      id: menu.id,
+      code: menu.code,
+      name: menu.name,
+      category: menu.category,
+      basePriceRp: menu.basePriceRp,
+      otherCostRp: menu.otherCostRp,
+      packagingCostRp: menu.packagingCostRp,
+      packagingIncludedInHpp: menu.packagingIncludedInHpp,
+      productionMode: menu.productionMode,
+      prepTimeMinutes: menu.prepTimeMinutes,
+      isActive: menu.isActive,
+      recipes: menu.recipes.map((r) => ({
+        ingredientId: r.ingredientId,
+        ingredientCode: r.ingredient.code,
+        qtyPerServing: r.qtyPerServing,
+      })),
+    };
+  }
+
+  async updateMenu(id: string, patch: Partial<CreateMenuInput>): Promise<MenuRecord> {
+    const existing = await this.prisma.menu.findFirst({
+      where: { id, storeId: this.storeId },
+    });
+    if (!existing) {
+      throw new StoreNotFoundError('MENU_NOT_FOUND', 'Menu tidak ditemukan.');
+    }
+
+    const { recipes, code: _code, ...data } = patch;
+    if (recipes !== undefined) {
+      const storeIngs = await this.prisma.ingredient.findMany({
+        where: { storeId: this.storeId },
+      });
+      const ingByCode = new Map(storeIngs.map((i) => [i.code, i]));
+      await this.prisma.menuRecipe.deleteMany({ where: { menuId: id } });
+      await this.prisma.menuRecipe.createMany({
+        data: recipes
+          .map((r) => {
+            const ing = ingByCode.get(r.ingredientCode);
+            return ing
+              ? { menuId: id, ingredientId: ing.id, qtyPerServing: r.qtyPerServing }
+              : null;
+          })
+          .filter((x): x is NonNullable<typeof x> => Boolean(x)),
+      });
+    }
+
+    const menu = await this.prisma.menu.update({
+      where: { id },
+      data,
+      include: { recipes: { include: { ingredient: { select: { code: true } } } } },
+    });
+
+    return {
+      id: menu.id,
+      code: menu.code,
+      name: menu.name,
+      category: menu.category,
+      basePriceRp: menu.basePriceRp,
+      otherCostRp: menu.otherCostRp,
+      packagingCostRp: menu.packagingCostRp,
+      packagingIncludedInHpp: menu.packagingIncludedInHpp,
+      productionMode: menu.productionMode,
+      prepTimeMinutes: menu.prepTimeMinutes,
+      isActive: menu.isActive,
+      recipes: menu.recipes.map((r) => ({
+        ingredientId: r.ingredientId,
+        ingredientCode: r.ingredient.code,
+        qtyPerServing: r.qtyPerServing,
+      })),
+    };
+  }
+
+  async deleteMenu(id: string): Promise<void> {
+    const existing = await this.prisma.menu.findFirst({
+      where: { id, storeId: this.storeId },
+    });
+    if (!existing) {
+      throw new StoreNotFoundError('MENU_NOT_FOUND', 'Menu tidak ditemukan.');
+    }
+    await this.prisma.menu.delete({ where: { id } });
   }
 
   async getActivePreset(): Promise<PresetMode> {
@@ -61,27 +499,29 @@ export class PrismaStoreRepository implements StoreRepository {
     options?: { clearFeedbackMemory?: boolean }
   ): Promise<{ preset: PresetMode; activeMilkCostRp: number; activeMilkStockMl: number }> {
     const now = new Date();
-    const milk = await this.prisma.ingredient.findUniqueOrThrow({
-      where: { code: 'ING-01' },
+    const milk = await this.prisma.ingredient.findFirst({
+      where: { storeId: this.storeId, code: 'ING-01' },
     });
-    const m01 = await this.prisma.menu.findUniqueOrThrow({
-      where: { code: 'M01' },
+    const m01 = await this.prisma.menu.findFirst({
+      where: { storeId: this.storeId, code: 'M01' },
     });
+    if (!milk || !m01) {
+      return { preset: mode, activeMilkCostRp: 0, activeMilkStockMl: 0 };
+    }
 
     await this.prisma.$transaction(async (tx) => {
       if (options?.clearFeedbackMemory) {
-        await tx.promoRule.deleteMany({});
-        await tx.upsellRule.deleteMany({});
-        await tx.approvalRequest.deleteMany({});
-        await tx.agentToolLog.deleteMany({});
-        await tx.agentRun.deleteMany({});
+        await tx.promoRule.deleteMany({ where: { storeId: this.storeId } });
+        await tx.upsellRule.deleteMany({ where: { storeId: this.storeId } });
+        await tx.approvalRequest.deleteMany({ where: { storeId: this.storeId } });
+        await tx.agentRun.deleteMany({ where: { storeId: this.storeId } });
       } else {
         await tx.promoRule.updateMany({
-          where: { status: 'ACTIVE' },
+          where: { storeId: this.storeId, status: 'ACTIVE' },
           data: { status: 'PAUSED' },
         });
         await tx.upsellRule.updateMany({
-          where: { status: 'ACTIVE' },
+          where: { storeId: this.storeId, status: 'ACTIVE' },
           data: { status: 'PAUSED' },
         });
       }
@@ -91,33 +531,12 @@ export class PrismaStoreRepository implements StoreRepository {
           where: { id: milk.id },
           data: { currentUnitCostRp: 24 },
         });
-        await tx.ingredientPriceHistory.create({
-          data: {
-            ingredientId: milk.id,
-            unitCostRp: 24,
-            sourceLabel: 'PRESET_MODE_1',
-          },
-        });
-        await tx.ingredientBatch.upsert({
-          where: { batchCode: 'MILK-A-101' },
-          update: {
-            remainingQty: 16000,
-            expiresAt: addDays(now, 3),
-            status: 'AVAILABLE',
-          },
-          create: {
-            ingredientId: milk.id,
-            batchCode: 'MILK-A-101',
-            remainingQty: 16000,
-            expiresAt: addDays(now, 3),
-            status: 'AVAILABLE',
-          },
-        });
         await tx.promoRule.create({
           data: {
+            storeId: this.storeId,
             ruleType: 'VOUCHER_FLAT',
             targetMenuId: m01.id,
-            title: 'Voucher All-Day Es Kopi Susu Aren',
+            title: `Voucher ${m01.name}`,
             discountAmountRp: 4800,
             activeStartHour: 0,
             activeEndHour: 24,
@@ -125,77 +544,52 @@ export class PrismaStoreRepository implements StoreRepository {
           },
         });
       } else if (mode === 'mode_2_overstock') {
-        // Dynamic preset per requirements.md v1.3: usable milk stock = daily milk usage + 6,000 ml (6.0 L)
-        const usageRows = await tx.$queryRaw<{ avg_daily_ml: number }[]>`
-          SELECT COALESCE(ROUND(SUM(oi.qty * mr.qty_per_serving) / 60.0), 16000)::int AS avg_daily_ml
-          FROM order_items oi
-          JOIN menu_recipes mr ON mr.menu_id = oi.menu_id
-          WHERE mr.ingredient_id = ${milk.id}
-        `;
-        const targetMilkStockMl = (usageRows[0]?.avg_daily_ml ?? 16000) + 6000;
         await tx.ingredient.update({
           where: { id: milk.id },
           data: { currentUnitCostRp: 20 },
         });
-        await tx.ingredientBatch.upsert({
-          where: { batchCode: 'MILK-A-101' },
-          update: {
-            remainingQty: targetMilkStockMl,
-            expiresAt: addDays(now, 1),
-            status: 'AVAILABLE',
-          },
-          create: {
-            ingredientId: milk.id,
-            batchCode: 'MILK-A-101',
-            remainingQty: targetMilkStockMl,
-            expiresAt: addDays(now, 1),
-            status: 'AVAILABLE',
-          },
+        const usageRows = await tx.$queryRaw<{ avg_daily_ml: number }[]>`
+          SELECT COALESCE(ROUND(SUM(oi.qty * mr.qty_per_serving) / 60.0), 16000)::int AS avg_daily_ml
+          FROM labaloop.order_items oi
+          JOIN labaloop.menu_recipes mr ON mr.menu_id = oi.menu_id
+          WHERE mr.ingredient_id = ${milk.id}
+        `;
+        const targetMilkStockMl = (usageRows[0]?.avg_daily_ml ?? 16000) + 6000;
+        await tx.ingredientBatch.updateMany({
+          where: { ingredientId: milk.id, status: 'AVAILABLE' },
+          data: { remainingQty: targetMilkStockMl, expiresAt: addDays(now, 1) },
         });
       } else {
         await tx.ingredient.update({
           where: { id: milk.id },
           data: { currentUnitCostRp: 20 },
         });
-        await tx.ingredientBatch.upsert({
-          where: { batchCode: 'MILK-A-101' },
-          update: {
-            remainingQty: 16000,
-            expiresAt: addDays(now, 2),
-            status: 'AVAILABLE',
-          },
-          create: {
-            ingredientId: milk.id,
-            batchCode: 'MILK-A-101',
-            remainingQty: 16000,
-            expiresAt: addDays(now, 2),
-            status: 'AVAILABLE',
-          },
-        });
       }
-    });
+    }, { maxWait: 10000, timeout: 20000 });
 
     this.activePreset = mode;
     return {
       preset: mode,
       activeMilkCostRp: mode === 'mode_1_cost_spike' ? 24000 : 20000,
-      activeMilkStockMl:
-        (
-          await this.prisma.ingredientBatch.findUnique({
-            where: { batchCode: 'MILK-A-101' },
-            select: { remainingQty: true },
-          })
-        )?.remainingQty ?? 16000,
+      activeMilkStockMl: 0,
     };
   }
 
   async getIngredients(): Promise<IngredientRecord[]> {
-    return this.prisma.ingredient.findMany({ orderBy: { code: 'asc' } });
+    return this.prisma.ingredient.findMany({
+      where: { storeId: this.storeId },
+      orderBy: { code: 'asc' },
+    });
   }
 
   async getBatches(ingredientCode?: string): Promise<BatchRecord[]> {
     const rows = await this.prisma.ingredientBatch.findMany({
-      where: ingredientCode ? { ingredient: { code: ingredientCode } } : undefined,
+      where: {
+        ingredient: {
+          storeId: this.storeId,
+          ...(ingredientCode ? { code: ingredientCode } : {}),
+        },
+      },
       include: { ingredient: { select: { code: true } } },
       orderBy: { expiresAt: 'asc' },
     });
@@ -213,6 +607,7 @@ export class PrismaStoreRepository implements StoreRepository {
 
   async getMenus(): Promise<MenuRecord[]> {
     const rows = await this.prisma.menu.findMany({
+      where: { storeId: this.storeId },
       include: {
         recipes: { include: { ingredient: { select: { code: true } } } },
       },
@@ -240,6 +635,7 @@ export class PrismaStoreRepository implements StoreRepository {
 
   async getOrders(): Promise<OrderRecord[]> {
     const rows = await this.prisma.order.findMany({
+      where: { storeId: this.storeId },
       include: { items: { include: { menu: { select: { code: true } } } } },
       orderBy: { orderedAt: 'desc' },
     });
@@ -265,7 +661,10 @@ export class PrismaStoreRepository implements StoreRepository {
 
   async getPromoRules(statuses?: RuleStatus[]): Promise<PromoRuleRecord[]> {
     const rows = await this.prisma.promoRule.findMany({
-      where: statuses ? { status: { in: statuses } } : undefined,
+      where: {
+        storeId: this.storeId,
+        ...(statuses ? { status: { in: statuses } } : {}),
+      },
       include: { targetMenu: { select: { code: true } } },
       orderBy: { createdAt: 'desc' },
     });
@@ -286,7 +685,10 @@ export class PrismaStoreRepository implements StoreRepository {
 
   async getUpsellRules(statuses?: RuleStatus[]): Promise<UpsellRuleRecord[]> {
     const rows = await this.prisma.upsellRule.findMany({
-      where: statuses ? { status: { in: statuses } } : undefined,
+      where: {
+        storeId: this.storeId,
+        ...(statuses ? { status: { in: statuses } } : {}),
+      },
       include: {
         anchorMenu: { select: { code: true } },
         upsellMenu: { select: { code: true, name: true } },
@@ -314,14 +716,16 @@ export class PrismaStoreRepository implements StoreRepository {
 
   async getRecentRejectionReasons(limit = 5): Promise<string[]> {
     const rows = await this.prisma.approvalRequest.findMany({
-      where: { status: 'REJECTED', rejectionReason: { not: null } },
+      where: {
+        storeId: this.storeId,
+        status: 'REJECTED',
+        rejectionReason: { not: null },
+      },
       orderBy: { decidedAt: 'desc' },
       take: limit,
       select: { rejectionReason: true },
     });
-    return rows
-      .map((r) => r.rejectionReason)
-      .filter((r): r is string => Boolean(r));
+    return rows.map((r) => r.rejectionReason).filter((r): r is string => Boolean(r));
   }
 
   async createAgentRun(input: {
@@ -332,6 +736,7 @@ export class PrismaStoreRepository implements StoreRepository {
   }): Promise<AgentRunRecord> {
     const row = await this.prisma.agentRun.create({
       data: {
+        storeId: this.storeId,
         parentRunId: input.parentRunId ?? null,
         mode: input.mode,
         triggerType: input.triggerType,
@@ -339,7 +744,7 @@ export class PrismaStoreRepository implements StoreRepository {
         status: 'RUNNING',
       },
     });
-    return { ...row, summaryText: null, toolLogs: [] };
+    return { ...row, toolLogs: [] };
   }
 
   async appendToolLog(
@@ -390,16 +795,15 @@ export class PrismaStoreRepository implements StoreRepository {
       finishedAt: Date;
     }>
   ): Promise<AgentRunRecord> {
-    const { summaryText: _ignored, ...dbPatch } = patch;
-    await this.prisma.agentRun.update({ where: { id: runId }, data: dbPatch });
+    await this.prisma.agentRun.update({ where: { id: runId }, data: patch });
     const refreshed = await this.getAgentRun(runId);
     if (!refreshed) throw new StoreNotFoundError('RUN_NOT_FOUND', runId);
-    return { ...refreshed, summaryText: patch.summaryText ?? null };
+    return refreshed;
   }
 
   async getAgentRun(runId: string): Promise<AgentRunRecord | null> {
-    const row = await this.prisma.agentRun.findUnique({
-      where: { id: runId },
+    const row = await this.prisma.agentRun.findFirst({
+      where: { id: runId, storeId: this.storeId },
       include: { toolLogs: { orderBy: { stepOrder: 'asc' } } },
     });
     if (!row) return null;
@@ -414,7 +818,7 @@ export class PrismaStoreRepository implements StoreRepository {
       toolOutputTokens: row.toolOutputTokens,
       llmInputTokens: row.llmInputTokens,
       llmOutputTokens: row.llmOutputTokens,
-      summaryText: null,
+      summaryText: row.summaryText,
       startedAt: row.startedAt,
       finishedAt: row.finishedAt,
       toolLogs: row.toolLogs.map((t) => ({
@@ -432,9 +836,44 @@ export class PrismaStoreRepository implements StoreRepository {
 
   async getLatestAgentRun(): Promise<AgentRunRecord | null> {
     const row = await this.prisma.agentRun.findFirst({
+      where: { storeId: this.storeId },
       orderBy: { startedAt: 'desc' },
     });
     return row ? this.getAgentRun(row.id) : null;
+  }
+
+  async getRecentAgentRuns(limit = 10): Promise<AgentRunRecord[]> {
+    const rows = await this.prisma.agentRun.findMany({
+      where: { storeId: this.storeId },
+      orderBy: { startedAt: 'desc' },
+      take: limit,
+      include: { toolLogs: { orderBy: { stepOrder: 'asc' } } },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      parentRunId: row.parentRunId,
+      mode: row.mode,
+      triggerType: row.triggerType,
+      triggerText: row.triggerText,
+      status: row.status,
+      usedFallback: row.usedFallback,
+      toolOutputTokens: row.toolOutputTokens,
+      llmInputTokens: row.llmInputTokens,
+      llmOutputTokens: row.llmOutputTokens,
+      summaryText: row.summaryText,
+      startedAt: row.startedAt,
+      finishedAt: row.finishedAt,
+      toolLogs: row.toolLogs.map((t) => ({
+        stepOrder: t.stepOrder,
+        toolName: t.toolName,
+        traceTitle: t.traceTitle,
+        traceFacts: t.traceFactsJson as string[],
+        traceRationale: t.traceRationale,
+        outputTokens: t.outputTokens,
+        durationMs: t.durationMs,
+        compactOutput: t.compactOutputJson as Record<string, unknown>,
+      })),
+    }));
   }
 
   async createStagedApproval(input: {
@@ -446,13 +885,14 @@ export class PrismaStoreRepository implements StoreRepository {
     proposedMaxQuota?: number | null;
   }): Promise<ApprovalRecord> {
     const targetIng = input.targetIngredientCode
-      ? await this.prisma.ingredient.findUnique({
-          where: { code: input.targetIngredientCode },
+      ? await this.prisma.ingredient.findFirst({
+          where: { storeId: this.storeId, code: input.targetIngredientCode },
         })
       : null;
 
     const approval = await this.prisma.approvalRequest.create({
       data: {
+        storeId: this.storeId,
         runId: input.runId,
         status: 'PENDING_APPROVAL',
         proposedPayloadJson: input.proposedPayload as unknown as object,
@@ -465,11 +905,12 @@ export class PrismaStoreRepository implements StoreRepository {
 
     if (input.proposedPayload.promoAction) {
       const p = input.proposedPayload.promoAction;
-      const targetMenu = await this.prisma.menu.findUnique({
-        where: { code: p.targetMenuCode },
+      const targetMenu = await this.prisma.menu.findFirst({
+        where: { storeId: this.storeId, code: p.targetMenuCode },
       });
       await this.prisma.promoRule.create({
         data: {
+          storeId: this.storeId,
           approvalId: approval.id,
           ruleType: p.ruleType,
           targetMenuId: targetMenu?.id ?? null,
@@ -483,15 +924,16 @@ export class PrismaStoreRepository implements StoreRepository {
     }
 
     for (const u of input.proposedPayload.upsellActions) {
-      const anchor = await this.prisma.menu.findUnique({
-        where: { code: u.anchorMenuCode },
+      const anchor = await this.prisma.menu.findFirst({
+        where: { storeId: this.storeId, code: u.anchorMenuCode },
       });
-      const upsell = await this.prisma.menu.findUnique({
-        where: { code: u.upsellMenuCode },
+      const upsell = await this.prisma.menu.findFirst({
+        where: { storeId: this.storeId, code: u.upsellMenuCode },
       });
       if (!anchor || !upsell) continue;
       await this.prisma.upsellRule.create({
         data: {
+          storeId: this.storeId,
           approvalId: approval.id,
           anchorMenuId: anchor.id,
           upsellMenuId: upsell.id,
@@ -559,19 +1001,32 @@ export class PrismaStoreRepository implements StoreRepository {
   }
 
   async getApprovalByRunId(runId: string): Promise<ApprovalRecord | null> {
-    const row = await this.prisma.approvalRequest.findUnique({
-      where: { runId },
+    const row = await this.prisma.approvalRequest.findFirst({
+      where: { runId, storeId: this.storeId },
       include: { targetIngredient: { select: { code: true } } },
     });
     return row ? this.mapApproval(row) : null;
   }
 
   async getApprovalById(approvalId: string): Promise<ApprovalRecord | null> {
-    const row = await this.prisma.approvalRequest.findUnique({
-      where: { id: approvalId },
+    const row = await this.prisma.approvalRequest.findFirst({
+      where: { id: approvalId, storeId: this.storeId },
       include: { targetIngredient: { select: { code: true } } },
     });
     return row ? this.mapApproval(row) : null;
+  }
+
+  async getApprovedApprovals(limit = 10): Promise<ApprovalRecord[]> {
+    const rows = await this.prisma.approvalRequest.findMany({
+      where: {
+        storeId: this.storeId,
+        status: { in: ['APPROVED', 'MODIFIED_APPROVED'] },
+      },
+      include: { targetIngredient: { select: { code: true } } },
+      orderBy: { decidedAt: 'desc' },
+      take: limit,
+    });
+    return rows.map((row) => this.mapApproval(row));
   }
 
   async saveEvaluationSnapshot(
@@ -591,12 +1046,12 @@ export class PrismaStoreRepository implements StoreRepository {
     modifiedMaxQuota?: number;
     rejectionReason?: string;
   }): Promise<ApprovalRecord> {
-    const run = await this.prisma.agentRun.findUnique({
-      where: { id: input.runId },
+    const run = await this.prisma.agentRun.findFirst({
+      where: { id: input.runId, storeId: this.storeId },
     });
     if (!run) throw new StoreNotFoundError('RUN_NOT_FOUND', input.runId);
-    const existing = await this.prisma.approvalRequest.findUnique({
-      where: { runId: input.runId },
+    const existing = await this.prisma.approvalRequest.findFirst({
+      where: { runId: input.runId, storeId: this.storeId },
       include: { targetIngredient: { select: { code: true } } },
     });
     if (!existing) throw new StoreNotFoundError('APPROVAL_NOT_FOUND', input.runId);
@@ -630,19 +1085,31 @@ export class PrismaStoreRepository implements StoreRepository {
           },
           include: { targetIngredient: { select: { code: true } } },
         });
-      });
+      }, { maxWait: 10000, timeout: 20000 });
       return this.mapApproval(updated);
     }
 
     if (
       run.mode === 'MODE_2_OVERSTOCK' &&
       input.physicalStockConfirmed !== undefined &&
-      input.physicalStockConfirmed <= 16.0
+      existing.targetIngredientId
     ) {
-      throw new StoreConflictError(
-        'INSUFFICIENT_PHYSICAL_STOCK',
-        'Stok fisik tidak mencukupi untuk promo overstock (DOI <= DTE).'
-      );
+      const usageRows = await this.prisma.$queryRaw<{ avg_daily: number }[]>`
+        SELECT COALESCE(SUM(oi.qty * mr.qty_per_serving) / 30.0, 0)::float AS avg_daily
+        FROM labaloop.order_items oi
+        JOIN labaloop.menu_recipes mr ON mr.menu_id = oi.menu_id
+        WHERE mr.ingredient_id = ${existing.targetIngredientId}
+      `;
+      const targetDailyLarge = (usageRows[0]?.avg_daily ?? 0) / 1000;
+      if (
+        input.physicalStockConfirmed <= 0 ||
+        (targetDailyLarge > 0 && input.physicalStockConfirmed <= targetDailyLarge)
+      ) {
+        throw new StoreConflictError(
+          'INSUFFICIENT_PHYSICAL_STOCK',
+          'Stok fisik tidak mencukupi untuk promo overstock (DOI <= DTE).'
+        );
+      }
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -653,6 +1120,7 @@ export class PrismaStoreRepository implements StoreRepository {
         if (sp.ruleType === 'OFFPEAK_DISCOUNT' && sp.targetMenuId) {
           await tx.promoRule.updateMany({
             where: {
+              storeId: this.storeId,
               id: { not: sp.id },
               status: 'ACTIVE',
               targetMenuId: sp.targetMenuId,
@@ -686,9 +1154,7 @@ export class PrismaStoreRepository implements StoreRepository {
         where: { id: existing.id },
         data: {
           status:
-            input.decision === 'MODIFY_APPROVE'
-              ? 'MODIFIED_APPROVED'
-              : 'APPROVED',
+            input.decision === 'MODIFY_APPROVE' ? 'MODIFIED_APPROVED' : 'APPROVED',
           physicalStockConfirmed: input.physicalStockConfirmed ?? null,
           modifiedMaxQuota:
             input.decision === 'MODIFY_APPROVE'
@@ -698,7 +1164,7 @@ export class PrismaStoreRepository implements StoreRepository {
         },
         include: { targetIngredient: { select: { code: true } } },
       });
-    });
+    }, { maxWait: 10000, timeout: 20000 });
 
     return this.mapApproval(updated);
   }
@@ -716,13 +1182,13 @@ export class PrismaStoreRepository implements StoreRepository {
       } | null = null;
 
       if (input.acceptedUpsellRuleId) {
-        // Atomic conditional UPDATE prevents overselling under concurrent requests
         const updatedRows = await tx.$queryRaw<
           { id: string; upsell_menu_id: string; promo_price_rp: number; used_quota: number; max_quota: number }[]
         >`
-          UPDATE upsell_rules
+          UPDATE labaloop.upsell_rules
           SET used_quota = used_quota + 1
           WHERE id = ${input.acceptedUpsellRuleId}
+            AND store_id = ${this.storeId}
             AND status = 'ACTIVE'
             AND active_start_hour <= ${input.simHour}
             AND active_end_hour > ${input.simHour}
@@ -750,17 +1216,33 @@ export class PrismaStoreRepository implements StoreRepository {
         };
       }
 
-      const ingredients = await tx.ingredient.findMany();
+      const itemCodes = Array.from(new Set(input.items.map((it) => it.menuCode)));
+      const [ingredients, activePromos, matchedMenus, upsellMenu] = await Promise.all([
+        tx.ingredient.findMany({ where: { storeId: this.storeId } }),
+        tx.promoRule.findMany({
+          where: {
+            storeId: this.storeId,
+            status: 'ACTIVE',
+            activeStartHour: { lte: input.simHour },
+            activeEndHour: { gt: input.simHour },
+          },
+        }),
+        tx.menu.findMany({
+          where: { storeId: this.storeId, code: { in: itemCodes } },
+          include: { recipes: { include: { ingredient: true } } },
+        }),
+        acceptedRule
+          ? tx.menu.findFirst({
+              where: { id: acceptedRule.upsellMenuId, storeId: this.storeId },
+              include: { recipes: { include: { ingredient: true } } },
+            })
+          : Promise.resolve(null),
+      ]);
+
       const unitCosts = Object.fromEntries(
         ingredients.map((i) => [i.code, i.currentUnitCostRp])
       );
-      const activePromos = await tx.promoRule.findMany({
-        where: {
-          status: 'ACTIVE',
-          activeStartHour: { lte: input.simHour },
-          activeEndHour: { gt: input.simHour },
-        },
-      });
+      const menuByCode = new Map(matchedMenus.map((m) => [m.code, m]));
 
       const orderItemsData: {
         menuId: string;
@@ -772,13 +1254,8 @@ export class PrismaStoreRepository implements StoreRepository {
       const requiredByIng = new Map<string, number>();
 
       for (const reqItem of input.items) {
-        const menu = await tx.menu.findUnique({
-          where: { code: reqItem.menuCode },
-          include: { recipes: { include: { ingredient: true } } },
-        });
-        if (!menu) {
-          throw new StoreNotFoundError('MENU_NOT_FOUND', reqItem.menuCode);
-        }
+        const menu = menuByCode.get(reqItem.menuCode);
+        if (!menu) throw new StoreNotFoundError('MENU_NOT_FOUND', reqItem.menuCode);
         const promo = activePromos.find((p) => p.targetMenuId === menu.id);
         const { hppRp } = computeMenuHppRp({
           recipes: menu.recipes.map((r) => ({
@@ -806,57 +1283,61 @@ export class PrismaStoreRepository implements StoreRepository {
         }
       }
 
-      if (acceptedRule) {
-        const upsellMenu = await tx.menu.findUnique({
-          where: { id: acceptedRule.upsellMenuId },
-          include: { recipes: { include: { ingredient: true } } },
+      if (acceptedRule && upsellMenu) {
+        const { hppRp } = computeMenuHppRp({
+          recipes: upsellMenu.recipes.map((r) => ({
+            ingredientCode: r.ingredient.code,
+            qtyPerServing: r.qtyPerServing,
+          })),
+          ingredientUnitCosts: unitCosts,
+          otherCostRp: upsellMenu.otherCostRp,
+          packagingCostRp: upsellMenu.packagingCostRp,
+          packagingIncludedInHpp: upsellMenu.packagingIncludedInHpp,
         });
-        if (upsellMenu) {
-          const { hppRp } = computeMenuHppRp({
-            recipes: upsellMenu.recipes.map((r) => ({
-              ingredientCode: r.ingredient.code,
-              qtyPerServing: r.qtyPerServing,
-            })),
-            ingredientUnitCosts: unitCosts,
-            otherCostRp: upsellMenu.otherCostRp,
-            packagingCostRp: upsellMenu.packagingCostRp,
-            packagingIncludedInHpp: upsellMenu.packagingIncludedInHpp,
-          });
-          orderItemsData.push({
-            menuId: upsellMenu.id,
-            qty: 1,
-            unitPriceRp: acceptedRule.promoPriceRp,
-            unitDiscountRp: 0,
-            unitHppSnapshotRp: hppRp,
-          });
-          for (const r of upsellMenu.recipes) {
-            requiredByIng.set(
-              r.ingredient.code,
-              (requiredByIng.get(r.ingredient.code) ?? 0) + r.qtyPerServing
-            );
-          }
+        orderItemsData.push({
+          menuId: upsellMenu.id,
+          qty: 1,
+          unitPriceRp: acceptedRule.promoPriceRp,
+          unitDiscountRp: 0,
+          unitHppSnapshotRp: hppRp,
+        });
+        for (const r of upsellMenu.recipes) {
+          requiredByIng.set(
+            r.ingredient.code,
+            (requiredByIng.get(r.ingredient.code) ?? 0) + r.qtyPerServing
+          );
         }
       }
 
+      const neededCodes = Array.from(requiredByIng.keys());
+      const allBatches =
+        neededCodes.length > 0
+          ? await tx.ingredientBatch.findMany({
+              where: {
+                ingredient: { storeId: this.storeId, code: { in: neededCodes } },
+                status: 'AVAILABLE',
+                expiresAt: { gt: now },
+              },
+              include: { ingredient: { select: { code: true } } },
+              orderBy: { expiresAt: 'asc' },
+            })
+          : [];
+
       const deductedIngredients: { ingredientCode: string; deductedQty: number }[] = [];
+      const batchUpdates: Promise<unknown>[] = [];
       for (const [ingCode, qtyNeeded] of requiredByIng.entries()) {
-        const batches = await tx.ingredientBatch.findMany({
-          where: {
-            ingredient: { code: ingCode },
-            status: 'AVAILABLE',
-            expiresAt: { gt: now },
-          },
-          orderBy: { expiresAt: 'asc' },
-        });
+        const batches = allBatches.filter((b) => b.ingredient.code === ingCode);
         const plan = computeFefoDeductionPlan(batches, qtyNeeded, now);
         for (const step of plan.steps) {
-          await tx.ingredientBatch.update({
-            where: { id: step.batchId },
-            data: {
-              remainingQty: step.newRemainingQty,
-              status: step.newStatus as BatchStatus,
-            },
-          });
+          batchUpdates.push(
+            tx.ingredientBatch.update({
+              where: { id: step.batchId },
+              data: {
+                remainingQty: step.newRemainingQty,
+                status: step.newStatus as BatchStatus,
+              },
+            })
+          );
         }
         if (plan.totalDeducted > 0) {
           deductedIngredients.push({
@@ -864,6 +1345,9 @@ export class PrismaStoreRepository implements StoreRepository {
             deductedQty: plan.totalDeducted,
           });
         }
+      }
+      if (batchUpdates.length > 0) {
+        await Promise.all(batchUpdates);
       }
 
       const totalDiscountRp = orderItemsData.reduce(
@@ -875,10 +1359,11 @@ export class PrismaStoreRepository implements StoreRepository {
           acc + Math.max(0, it.unitPriceRp - it.unitDiscountRp) * it.qty,
         0
       );
-      const receiptId = `KRR-LIVE-${Date.now()}`;
+      const receiptId = `ORD-LIVE-${Date.now()}`;
 
       await tx.order.create({
         data: {
+          storeId: this.storeId,
           receiptId,
           salesChannel: input.salesChannel,
           channelCommissionRate: SALES_CHANNEL_COMMISSIONS[input.salesChannel],
@@ -897,6 +1382,6 @@ export class PrismaStoreRepository implements StoreRepository {
         upsellRemainingQuota,
         deductedIngredients,
       };
-    });
+    }, { maxWait: 10000, timeout: 20000 });
   }
 }

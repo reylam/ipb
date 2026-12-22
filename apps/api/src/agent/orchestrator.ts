@@ -96,16 +96,22 @@ export function detectModeFromTrigger(
   return 'MODE_1_COST_SPIKE';
 }
 
-function extractSpikedTarget(triggerText: string): {
+function extractSpikedTarget(
+  triggerText: string,
+  ingredients: { code: string; name: string }[],
+  menus: { code: string; name: string; recipes: { ingredientCode: string }[] }[]
+): {
   ingredientCode: string;
   newUnitCostRp?: number;
   anchorMenuCode: string;
 } {
-  const lower = triggerText.toLowerCase();
+  // Ignore "(Re-plan: ...)" notes so excluded menu names never hijack anchor detection
+  const primaryText = triggerText.split(/\(re-plan:/i)[0] ?? triggerText;
+  const lower = primaryText.toLowerCase();
   if (lower.includes('kentang') || lower.includes('french fries') || lower.includes('m11')) {
     return { ingredientCode: 'ING-10', anchorMenuCode: 'M11' };
   }
-  const priceMatch = triggerText.match(/(?:rp\.?\s*)?([\d.,]+)\s*(?:rb|ribu|k)?/i);
+  const priceMatch = primaryText.match(/(?:rp\.?\s*)?([\d.,]+)\s*(?:rb|ribu|k)?/i);
   let parsedCost: number | undefined;
   if (priceMatch?.[1]) {
     const rawNum = Number(priceMatch[1].replace(/[.,]/g, ''));
@@ -115,10 +121,26 @@ function extractSpikedTarget(triggerText: string): {
         : rawNum;
     }
   }
+
+  // Dynamic match against the store's actual catalog (prefer full name, then first word)
+  const matchedIng =
+    ingredients.find((i) => lower.includes(i.name.toLowerCase()) || lower.includes(i.code.toLowerCase())) ??
+    ingredients.find((i) => {
+      const firstWord = i.name.toLowerCase().split(' ')[0];
+      return Boolean(firstWord && firstWord.length >= 3 && lower.includes(firstWord));
+    });
+  const ingredientCode = matchedIng?.code ?? ingredients[0]?.code ?? 'ING-01';
+  const menuUsingIng = menus.find((m) =>
+    m.recipes.some((r) => r.ingredientCode === ingredientCode)
+  );
+  const matchedMenu = menus.find((m) => lower.includes(m.name.toLowerCase()));
+  const anchorMenuCode =
+    matchedMenu?.code ?? menuUsingIng?.code ?? menus[0]?.code ?? 'M01';
+
   return {
-    ingredientCode: 'ING-01',
+    ingredientCode,
     newUnitCostRp: parsedCost && parsedCost >= 1000 ? parsedCost : undefined,
-    anchorMenuCode: 'M01',
+    anchorMenuCode,
   };
 }
 
@@ -292,13 +314,27 @@ async function executeDeterministicFallback(params: {
   }
 
   if (mode === 'MODE_2_OVERSTOCK') {
+    const primaryText = (run.triggerText.split(/\(re-plan:/i)[0] ?? run.triggerText).toLowerCase();
+    const storeIngs = await repo.getIngredients();
+    const namedIng =
+      storeIngs.find((i) => primaryText.includes(i.name.toLowerCase()) || primaryText.includes(i.code.toLowerCase())) ??
+      storeIngs.find((i) => {
+        const w = i.name.toLowerCase().split(' ')[0];
+        return Boolean(w && w.length >= 3 && primaryText.includes(w));
+      });
+
     const radar = await executeSingleTool(
       repo,
       run.id,
       'scan_inventory_radar',
-      { ingredient_code: 'ING-01', only_overstock: true },
+      {
+        ...(namedIng ? { ingredient_code: namedIng.code } : {}),
+        only_overstock: true,
+      },
       cache
     );
+    const overstockCode = String(radar.compactOutput.ingredient ?? 'ING-01');
+    const overstockName = String(radar.compactOutput.name ?? 'Bahan Kritis');
     const surplusMl = Number(radar.compactOutput.surplus_qty ?? 6000);
     const dteDays = Number(radar.compactOutput.dte_days ?? 1);
     const anchorCode =
@@ -327,7 +363,7 @@ async function executeDeterministicFallback(params: {
       {
         mode: 'MODE_2_OVERSTOCK',
         anchor_menu_code: anchorCode,
-        overstock_ingredient_code: 'ING-01',
+        overstock_ingredient_code: overstockCode,
         surplus_qty: surplusMl,
         dte_days: dteDays,
         excluded_menu_codes: combinedExclusions,
@@ -357,21 +393,25 @@ async function executeDeterministicFallback(params: {
         ? ` Menghormati preferensi pemilik: mengecualikan ${combinedExclusions.join(', ')}.`
         : '';
 
+    const surplusLabel = overstockCode && cache.lastRadar?.unitCostRpPerMl !== undefined
+      ? `${(surplusMl / 1000).toFixed(1)} L/kg`
+      : `${surplusMl}`;
+
     await executeSingleTool(
       repo,
       run.id,
       'stage_store_actions',
       {
         headline: best
-          ? `Clearance Susu Segar: Tambah Rp${best.promoPriceRp.toLocaleString('id-ID')} dapat ${best.name}`
-          : 'Tidak ada kandidat upsell valid untuk overstock',
-        business_summary: `Surplus ${(surplusMl / 1000).toFixed(1)} L susu segar (DTE ${dteDays} hari). ${upsellRes.traceFacts[0]}.${memoryHint} Tingkat konversi 10%/20%/40% adalah asumsi simulasi.`,
+          ? `Clearance ${overstockName}: Tambah Rp${best.promoPriceRp.toLocaleString('id-ID')} dapat ${best.name}`
+          : `Tidak ada kandidat upsell valid untuk overstock ${overstockName}`,
+        business_summary: `Surplus ${surplusLabel} ${overstockName} (DTE ${dteDays} hari). ${upsellRes.traceFacts[0]}.${memoryHint} Tingkat konversi 10%/20%/40% adalah asumsi simulasi.`,
         upsell_actions: best
           ? [
               {
                 anchor_menu_code: anchorCode,
                 upsell_menu_code: best.code,
-                title: `Beli Es Kopi Susu Aren, tambah Rp${best.promoPriceRp.toLocaleString('id-ID')} dapat ${best.name}`,
+                title: `Promo hemat: tambah Rp${best.promoPriceRp.toLocaleString('id-ID')} dapat ${best.name}`,
                 promo_price_rp: best.promoPriceRp,
                 max_quota: best.maxQuota,
                 active_start_hour: best.activeStartHour,
@@ -383,11 +423,18 @@ async function executeDeterministicFallback(params: {
       cache
     );
 
-    return `Draf Overstock Clearance siap ditinjau di gerbang HITL. Surplus susu ${(surplusMl / 1000).toFixed(1)} L (DTE ${dteDays} hari).`;
+    return `Draf Overstock Clearance untuk ${overstockName} siap ditinjau di gerbang HITL.`;
   }
 
   // MODE 1: Cost-Spike & Margin Leak
-  const target = extractSpikedTarget(run.triggerText);
+  const [storeIngredients, storeMenus] = await Promise.all([
+    repo.getIngredients(),
+    repo.getMenus(),
+  ]);
+  if (storeMenus.length === 0) {
+    return 'Toko belum memiliki menu. Tambahkan bahan baku dan menu terlebih dahulu di halaman Katalog & Stok.';
+  }
+  const target = extractSpikedTarget(run.triggerText, storeIngredients, storeMenus);
   const roles = await executeSingleTool(
     repo,
     run.id,

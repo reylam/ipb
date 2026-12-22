@@ -3,8 +3,17 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum BusinessType {
+  COFFEE_SHOP
+  BAKERY_PASTRY
+  FAST_CASUAL
+  BEVERAGE_BAR
+  CUSTOM
 }
 
 enum MenuCategory {
@@ -69,19 +78,57 @@ enum ApprovalStatus {
   REJECTED
 }
 
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  fullName     String   @map("full_name")
+  phone        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  stores       Store[]
+
+  @@map("users")
+}
+
+model Store {
+  id               String            @id @default(cuid())
+  ownerId          String            @map("owner_id")
+  name             String
+  slug             String            @unique
+  businessType     BusinessType      @default(COFFEE_SHOP) @map("business_type")
+  city             String?
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+  owner            User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  ingredients      Ingredient[]
+  menus            Menu[]
+  orders           Order[]
+  promoRules       PromoRule[]
+  upsellRules      UpsellRule[]
+  agentRuns        AgentRun[]
+  approvalRequests ApprovalRequest[]
+
+  @@index([ownerId])
+  @@map("stores")
+}
+
 model Ingredient {
   id                  String                   @id @default(cuid())
-  code                String                   @unique
+  storeId             String                   @map("store_id")
+  code                String
   name                String
   unit                String
   currentUnitCostRp   Int                      @map("current_unit_cost_rp")
   defaultShelfLifeDay Int                      @map("default_shelf_life_days")
   isCritical          Boolean                  @default(true) @map("is_critical")
+  store               Store                    @relation(fields: [storeId], references: [id], onDelete: Cascade)
   priceHistory        IngredientPriceHistory[]
   batches             IngredientBatch[]
   recipes             MenuRecipe[]
   approvalChecks      ApprovalRequest[]
 
+  @@unique([storeId, code])
+  @@index([storeId])
   @@map("ingredients")
 }
 
@@ -100,20 +147,22 @@ model IngredientPriceHistory {
 model IngredientBatch {
   id           String      @id @default(cuid())
   ingredientId String      @map("ingredient_id")
-  batchCode    String      @unique @map("batch_code")
+  batchCode    String      @map("batch_code")
   remainingQty Float       @map("remaining_qty")
   expiresAt    DateTime    @map("expires_at")
   status       BatchStatus @default(AVAILABLE)
   verifiedAt   DateTime?   @map("verified_at")
   ingredient   Ingredient  @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
 
+  @@unique([ingredientId, batchCode])
   @@index([ingredientId, status, expiresAt])
   @@map("ingredient_batches")
 }
 
 model Menu {
   id                     String         @id @default(cuid())
-  code                   String         @unique
+  storeId                String         @map("store_id")
+  code                   String
   name                   String
   category               MenuCategory
   basePriceRp            Int            @map("base_price_rp")
@@ -123,12 +172,15 @@ model Menu {
   productionMode         ProductionMode @default(MADE_TO_ORDER) @map("production_mode")
   prepTimeMinutes        Int            @default(3) @map("prep_time_minutes")
   isActive               Boolean        @default(true) @map("is_active")
+  store                  Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
   recipes                MenuRecipe[]
   orderItems             OrderItem[]
   promoRules             PromoRule[]
   anchorUpsellRules      UpsellRule[]   @relation("AnchorMenu")
   targetUpsellRules      UpsellRule[]   @relation("UpsellMenu")
 
+  @@unique([storeId, code])
+  @@index([storeId])
   @@map("menus")
 }
 
@@ -137,7 +189,7 @@ model MenuRecipe {
   ingredientId  String     @map("ingredient_id")
   qtyPerServing Float      @map("qty_per_serving")
   menu          Menu       @relation(fields: [menuId], references: [id], onDelete: Cascade)
-  ingredient    Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  ingredient    Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
 
   @@id([menuId, ingredientId])
   @@index([ingredientId])
@@ -146,16 +198,19 @@ model MenuRecipe {
 
 model Order {
   id                    String       @id @default(cuid())
-  receiptId             String       @unique @map("receipt_id")
+  storeId               String       @map("store_id")
+  receiptId             String       @map("receipt_id")
   salesChannel          SalesChannel @default(DIRECT_WEB) @map("sales_channel")
   channelCommissionRate Float        @default(0) @map("channel_commission_rate")
   isNewCustomer         Boolean      @default(false) @map("is_new_customer")
   totalNetRp            Int          @map("total_net_rp")
   totalDiscountRp       Int          @default(0) @map("total_discount_rp")
   orderedAt             DateTime     @map("ordered_at")
+  store                 Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
   items                 OrderItem[]
 
-  @@index([orderedAt, isNewCustomer])
+  @@unique([storeId, receiptId])
+  @@index([storeId, orderedAt, isNewCustomer])
   @@index([salesChannel, orderedAt])
   @@map("orders")
 }
@@ -169,7 +224,7 @@ model OrderItem {
   unitDiscountRp    Int    @default(0) @map("unit_discount_rp")
   unitHppSnapshotRp Int    @map("unit_hpp_snapshot_rp")
   order             Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  menu              Menu   @relation(fields: [menuId], references: [id], onDelete: Restrict)
+  menu              Menu   @relation(fields: [menuId], references: [id], onDelete: Cascade)
 
   @@index([orderId, menuId])
   @@index([menuId])
@@ -178,6 +233,7 @@ model OrderItem {
 
 model PromoRule {
   id               String           @id @default(cuid())
+  storeId          String           @map("store_id")
   approvalId       String?          @map("approval_id")
   ruleType         PromoRuleType    @map("rule_type")
   targetMenuId     String?          @map("target_menu_id")
@@ -187,15 +243,17 @@ model PromoRule {
   activeEndHour    Int              @default(24) @map("active_end_hour")
   status           RuleStatus       @default(DRAFT_STAGED)
   createdAt        DateTime         @default(now()) @map("created_at")
-  targetMenu       Menu?            @relation(fields: [targetMenuId], references: [id])
-  approval         ApprovalRequest? @relation(fields: [approvalId], references: [id])
+  store            Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  targetMenu       Menu?            @relation(fields: [targetMenuId], references: [id], onDelete: SetNull)
+  approval         ApprovalRequest? @relation(fields: [approvalId], references: [id], onDelete: SetNull)
 
-  @@index([status, activeStartHour, activeEndHour])
+  @@index([storeId, status, activeStartHour, activeEndHour])
   @@map("promo_rules")
 }
 
 model UpsellRule {
   id              String           @id @default(cuid())
+  storeId         String           @map("store_id")
   approvalId      String?          @map("approval_id")
   anchorMenuId    String           @map("anchor_menu_id")
   upsellMenuId    String           @map("upsell_menu_id")
@@ -207,16 +265,18 @@ model UpsellRule {
   activeEndHour   Int              @default(24) @map("active_end_hour")
   status          RuleStatus       @default(DRAFT_STAGED)
   createdAt       DateTime         @default(now()) @map("created_at")
-  anchorMenu      Menu             @relation("AnchorMenu", fields: [anchorMenuId], references: [id])
-  upsellMenu      Menu             @relation("UpsellMenu", fields: [upsellMenuId], references: [id])
-  approval        ApprovalRequest? @relation(fields: [approvalId], references: [id])
+  store           Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  anchorMenu      Menu             @relation("AnchorMenu", fields: [anchorMenuId], references: [id], onDelete: Cascade)
+  upsellMenu      Menu             @relation("UpsellMenu", fields: [upsellMenuId], references: [id], onDelete: Cascade)
+  approval        ApprovalRequest? @relation(fields: [approvalId], references: [id], onDelete: SetNull)
 
-  @@index([status, anchorMenuId])
+  @@index([storeId, status, anchorMenuId])
   @@map("upsell_rules")
 }
 
 model AgentRun {
   id               String           @id @default(cuid())
+  storeId          String           @map("store_id")
   parentRunId      String?          @map("parent_run_id")
   mode             AgentMode
   triggerType      String           @map("trigger_type")
@@ -226,14 +286,16 @@ model AgentRun {
   toolOutputTokens Int              @default(0) @map("tool_output_tokens")
   llmInputTokens   Int              @default(0) @map("llm_input_tokens")
   llmOutputTokens  Int              @default(0) @map("llm_output_tokens")
+  summaryText      String?          @map("summary_text")
   startedAt        DateTime         @default(now()) @map("started_at")
   finishedAt       DateTime?        @map("finished_at")
-  parentRun        AgentRun?        @relation("ReplanTree", fields: [parentRunId], references: [id])
+  store            Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  parentRun        AgentRun?        @relation("ReplanTree", fields: [parentRunId], references: [id], onDelete: SetNull)
   childRuns        AgentRun[]       @relation("ReplanTree")
   toolLogs         AgentToolLog[]
   approval         ApprovalRequest?
 
-  @@index([status, startedAt(sort: Desc)])
+  @@index([storeId, status, startedAt(sort: Desc)])
   @@map("agent_runs")
 }
 
@@ -258,6 +320,7 @@ model AgentToolLog {
 
 model ApprovalRequest {
   id                     String         @id @default(cuid())
+  storeId                String         @map("store_id")
   runId                  String         @unique @map("run_id")
   status                 ApprovalStatus @default(PENDING_APPROVAL)
   proposedPayloadJson    Json           @map("proposed_payload_json")
@@ -270,12 +333,13 @@ model ApprovalRequest {
   rejectionReason        String?        @map("rejection_reason")
   evaluationSnapshotJson Json?          @map("evaluation_snapshot_json")
   decidedAt              DateTime?      @map("decided_at")
+  store                  Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
   run                    AgentRun       @relation(fields: [runId], references: [id], onDelete: Cascade)
-  targetIngredient       Ingredient?    @relation(fields: [targetIngredientId], references: [id])
+  targetIngredient       Ingredient?    @relation(fields: [targetIngredientId], references: [id], onDelete: SetNull)
   promoRules             PromoRule[]
   upsellRules            UpsellRule[]
 
-  @@index([status])
-  @@index([status, decidedAt(sort: Desc)])
+  @@index([storeId, status])
+  @@index([storeId, status, decidedAt(sort: Desc)])
   @@map("approval_requests")
 }

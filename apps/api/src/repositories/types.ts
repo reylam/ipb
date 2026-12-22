@@ -4,6 +4,7 @@ import type {
   AgentTraceStep,
   ApprovalStatus,
   BatchStatus,
+  BusinessType,
   MenuCategory,
   PresetMode,
   ProductionMode,
@@ -13,6 +14,26 @@ import type {
   RuleStatus,
   SalesChannel,
 } from '@app/shared';
+
+export interface UserRecord {
+  id: string;
+  email: string;
+  passwordHash: string;
+  fullName: string;
+  phone: string | null;
+  createdAt: Date;
+}
+
+export interface StoreRecord {
+  id: string;
+  ownerId: string;
+  name: string;
+  slug: string;
+  businessType: BusinessType;
+  city: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
 export interface IngredientRecord {
   id: string;
@@ -177,9 +198,91 @@ export interface AtomicCheckoutOutput {
   deductedIngredients: { ingredientCode: string; deductedQty: number }[];
 }
 
+export interface CreateUserWithStoreInput {
+  email: string;
+  passwordHash: string;
+  fullName: string;
+  phone?: string;
+  storeName: string;
+  storeSlug: string;
+  businessType: BusinessType;
+  city?: string;
+  includeStarterCatalog: boolean;
+}
+
+export interface CreateIngredientInput {
+  code?: string;
+  name: string;
+  unit: string;
+  currentUnitCostRp: number;
+  defaultShelfLifeDay: number;
+  isCritical: boolean;
+  initialStockQty?: number;
+  initialDteDays?: number;
+}
+
+export interface CreateBatchInput {
+  ingredientId: string;
+  batchCode?: string;
+  remainingQty: number;
+  expiresAt: Date;
+}
+
+export interface CreateMenuInput {
+  code?: string;
+  name: string;
+  category: MenuCategory;
+  basePriceRp: number;
+  otherCostRp: number;
+  packagingCostRp: number;
+  packagingIncludedInHpp: boolean;
+  productionMode: ProductionMode;
+  prepTimeMinutes: number;
+  isActive: boolean;
+  recipes: { ingredientCode: string; qtyPerServing: number }[];
+}
+
 export interface StoreRepository {
   readonly kind: 'in_memory' | 'prisma';
+  readonly storeId: string;
   ping(): Promise<boolean>;
+  forStore(storeId: string): StoreRepository;
+
+  // Auth & multi-tenant store management
+  createUserWithStore(
+    input: CreateUserWithStoreInput
+  ): Promise<{ user: UserRecord; store: StoreRecord }>;
+  findUserByEmail(email: string): Promise<(UserRecord & { store: StoreRecord | null }) | null>;
+  findUserById(userId: string): Promise<(UserRecord & { store: StoreRecord | null }) | null>;
+  getStoreById(storeId: string): Promise<StoreRecord | null>;
+  getStoreBySlug(slug: string): Promise<StoreRecord | null>;
+  updateStore(
+    storeId: string,
+    patch: Partial<{ name: string; businessType: BusinessType; city: string | null }>
+  ): Promise<StoreRecord>;
+
+  // Catalog CRUD (scoped to this.storeId)
+  createIngredient(input: CreateIngredientInput): Promise<IngredientRecord>;
+  updateIngredient(
+    id: string,
+    patch: Partial<{
+      name: string;
+      unit: string;
+      currentUnitCostRp: number;
+      defaultShelfLifeDay: number;
+      isCritical: boolean;
+    }>
+  ): Promise<IngredientRecord>;
+  deleteIngredient(id: string): Promise<void>;
+  createBatch(input: CreateBatchInput): Promise<BatchRecord>;
+  createMenu(input: CreateMenuInput): Promise<MenuRecord>;
+  updateMenu(
+    id: string,
+    patch: Partial<CreateMenuInput>
+  ): Promise<MenuRecord>;
+  deleteMenu(id: string): Promise<void>;
+
+  // Existing domain operations (scoped to this.storeId)
   getActivePreset(): Promise<PresetMode>;
   loadPreset(
     mode: PresetMode,
@@ -219,6 +322,7 @@ export interface StoreRepository {
   ): Promise<AgentRunRecord>;
   getAgentRun(runId: string): Promise<AgentRunRecord | null>;
   getLatestAgentRun(): Promise<AgentRunRecord | null>;
+  getRecentAgentRuns(limit?: number): Promise<AgentRunRecord[]>;
   createStagedApproval(input: {
     runId: string;
     proposedPayload: StagedProposedPayload;
@@ -229,6 +333,7 @@ export interface StoreRepository {
   }): Promise<ApprovalRecord>;
   getApprovalByRunId(runId: string): Promise<ApprovalRecord | null>;
   getApprovalById(approvalId: string): Promise<ApprovalRecord | null>;
+  getApprovedApprovals(limit?: number): Promise<ApprovalRecord[]>;
   saveEvaluationSnapshot(
     approvalId: string,
     snapshot: Record<string, unknown>
