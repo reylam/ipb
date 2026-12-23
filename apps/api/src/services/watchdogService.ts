@@ -4,23 +4,39 @@ import {
   round2,
   type AnomalyItem,
 } from '@app/shared';
-import type { StoreRepository } from '../repositories/types.js';
+import type {
+  BatchRecord,
+  IngredientRecord,
+  MenuRecord,
+  OrderRecord,
+  PromoRuleRecord,
+  StoreRepository,
+} from '../repositories/types.js';
+
+export interface WatchdogPrefetchedData {
+  ingredients?: IngredientRecord[];
+  batches?: BatchRecord[];
+  menus?: MenuRecord[];
+  orders?: OrderRecord[];
+  activePromos?: PromoRuleRecord[];
+}
 
 /**
  * Proactive Anomaly Watchdog: scans live inventory batches and menu CM margins
  * whenever the owner opens Dashboard Overview, without waiting for manual prompts.
  */
 export async function detectStoreAnomalies(
-  repo: StoreRepository
+  repo: StoreRepository,
+  prefetched?: WatchdogPrefetchedData
 ): Promise<AnomalyItem[]> {
   const anomalies: AnomalyItem[] = [];
   const now = new Date();
   const [ingredients, batches, menus, orders, activePromos] = await Promise.all([
-    repo.getIngredients(),
-    repo.getBatches(),
-    repo.getMenus(),
-    repo.getOrders(),
-    repo.getPromoRules(['ACTIVE']),
+    prefetched?.ingredients ?? repo.getIngredients(),
+    prefetched?.batches ?? repo.getBatches(),
+    prefetched?.menus ?? repo.getMenus(),
+    prefetched?.orders ?? repo.getOrders(),
+    prefetched?.activePromos ?? repo.getPromoRules(['ACTIVE']),
   ]);
 
   const unitCosts = Object.fromEntries(

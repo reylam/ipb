@@ -12,7 +12,22 @@ import {
   type StatisticalAnomalyResult,
   type WhatIfSimulationResult,
 } from '@app/shared';
-import type { StoreRepository } from '../repositories/types.js';
+import type {
+  BatchRecord,
+  IngredientRecord,
+  MenuRecord,
+  OrderRecord,
+  PromoRuleRecord,
+  StoreRepository,
+} from '../repositories/types.js';
+
+export interface StorePrefetchedData {
+  ingredients?: IngredientRecord[];
+  batches?: BatchRecord[];
+  menus?: MenuRecord[];
+  orders?: OrderRecord[];
+  activePromos?: PromoRuleRecord[];
+}
 
 export interface LocalMlTelemetrySummary {
   computeMs: number;
@@ -23,14 +38,15 @@ export interface LocalMlTelemetrySummary {
 }
 
 export async function runLocalMlTelemetry(
-  repo: StoreRepository
+  repo: StoreRepository,
+  prefetched?: StorePrefetchedData
 ): Promise<LocalMlTelemetrySummary> {
   const start = Date.now();
   const [ingredients, batches, menus, orders] = await Promise.all([
-    repo.getIngredients(),
-    repo.getBatches(),
-    repo.getMenus(),
-    repo.getOrders(),
+    prefetched?.ingredients ?? repo.getIngredients(),
+    prefetched?.batches ?? repo.getBatches(),
+    prefetched?.menus ?? repo.getMenus(),
+    prefetched?.orders ?? repo.getOrders(),
   ]);
 
   const now = Date.now();
@@ -139,7 +155,8 @@ export function invalidateWhatIfBaselineCache(storeId?: string): void {
 }
 
 export async function getWhatIfBaselinesForStore(
-  repo: StoreRepository
+  repo: StoreRepository,
+  prefetched?: StorePrefetchedData
 ): Promise<WhatIfMenuBaseline[]> {
   const now = Date.now();
   const cached = whatIfBaselineCache.get(repo.storeId);
@@ -148,10 +165,10 @@ export async function getWhatIfBaselinesForStore(
   }
 
   const [ingredients, menus, orders, activePromos] = await Promise.all([
-    repo.getIngredients(),
-    repo.getMenus(),
-    repo.getOrders(),
-    repo.getPromoRules(['ACTIVE']),
+    prefetched?.ingredients ?? repo.getIngredients(),
+    prefetched?.menus ?? repo.getMenus(),
+    prefetched?.orders ?? repo.getOrders(),
+    prefetched?.activePromos ?? repo.getPromoRules(['ACTIVE']),
   ]);
 
   const costByCode = Object.fromEntries(ingredients.map((i) => [i.code, i.currentUnitCostRp]));

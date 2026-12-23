@@ -9,6 +9,7 @@ import {
 import { createApp } from '../src/app.js';
 import { runCriticAuditAndRevise } from '../src/agent/criticAgent.js';
 import { InMemoryStoreRepository } from '../src/repositories/inMemoryRepository.js';
+import { buildSafeDatabaseUrl } from '../src/repositories/index.js';
 import {
   getWhatIfBaselinesForStore,
   invalidateWhatIfBaselineCache,
@@ -275,5 +276,46 @@ describe('Local ML Engine, Multi-Agent Critic & Live Operations Control Center',
     });
     expect(getOrdersCalls).toBe(2);
     expect(afterInvalidation!.simulated.hppRp).toBeGreaterThan(coldRes!.simulated.hppRp);
+  });
+
+  it('buildSafeDatabaseUrl enforces safe Supabase pool limits and heavy endpoints query orders only once', async () => {
+    // Normal: Session Pooler (:5432) gets connection_limit=5 & pool_timeout=20
+    const sessionUrl = buildSafeDatabaseUrl(
+      'postgresql://user:pass@aws-0-eu-west-1.pooler.supabase.com:5432/postgres'
+    );
+    const parsedSession = new URL(sessionUrl);
+    expect(parsedSession.searchParams.get('connection_limit')).toBe('5');
+    expect(parsedSession.searchParams.get('pool_timeout')).toBe('20');
+    expect(parsedSession.searchParams.get('pgbouncer')).toBeNull();
+
+    // Edge case 1: Transaction Pooler (:6543) enables pgbouncer=true and respects explicit connection_limit
+    const txUrl = buildSafeDatabaseUrl(
+      'postgresql://user:pass@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?connection_limit=3'
+    );
+    const parsedTx = new URL(txUrl);
+    expect(parsedTx.searchParams.get('connection_limit')).toBe('3');
+    expect(parsedTx.searchParams.get('pool_timeout')).toBe('20');
+    expect(parsedTx.searchParams.get('pgbouncer')).toBe('true');
+
+    // Edge case 2: Malformed URL does not throw and returns raw value safely
+    expect(buildSafeDatabaseUrl('not-a-valid-url')).toBe('not-a-valid-url');
+
+    // Query deduplication check: both /api/operations/live and /api/dashboard/overview call getOrders() once
+    const repo = new InMemoryStoreRepository();
+    invalidateWhatIfBaselineCache(repo.storeId);
+    let getOrdersCalls = 0;
+    const origGetOrders = repo.getOrders.bind(repo);
+    repo.getOrders = async () => {
+      getOrdersCalls += 1;
+      return origGetOrders();
+    };
+    const app = createApp({ repo, orchestratorOptions: { geminiClient: null } });
+
+    await request(app).get('/api/operations/live').expect(200);
+    expect(getOrdersCalls).toBe(1);
+
+    getOrdersCalls = 0;
+    await request(app).get('/api/dashboard/overview').expect(200);
+    expect(getOrdersCalls).toBe(1);
   });
 });

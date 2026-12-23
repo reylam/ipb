@@ -835,13 +835,20 @@ export function createApp({
   // Live Operations Control Center (Recent Orders, Active/Paused Rules & Local ML Telemetry)
   app.get('/api/operations/live', authMiddleware, async (req: AuthedRequest, res: Response) => {
     const storeRepo = getStoreRepo(req);
-    const [orders, promos, upsells, menus, mlTelemetry, whatIfBaselines] = await Promise.all([
+    const [ingredients, batches, menus, orders, promos, upsells] = await Promise.all([
+      storeRepo.getIngredients(),
+      storeRepo.getBatches(),
+      storeRepo.getMenus(),
       storeRepo.getOrders(),
       storeRepo.getPromoRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
       storeRepo.getUpsellRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
-      storeRepo.getMenus(),
-      runLocalMlTelemetry(storeRepo),
-      getWhatIfBaselinesForStore(storeRepo),
+    ]);
+
+    const activePromos = promos.filter((p) => p.status === 'ACTIVE');
+    const prefetched = { ingredients, batches, menus, orders, activePromos };
+    const [mlTelemetry, whatIfBaselines] = await Promise.all([
+      runLocalMlTelemetry(storeRepo, prefetched),
+      getWhatIfBaselinesForStore(storeRepo, prefetched),
     ]);
 
     const menuNames = Object.fromEntries(menus.map((m) => [m.code, m.name]));
@@ -997,7 +1004,6 @@ export function createApp({
       orders,
       activePromos,
       activeUpsells,
-      anomalies,
       latestRun,
       recentRuns,
       rejectionMemory,
@@ -1010,11 +1016,18 @@ export function createApp({
       storeRepo.getOrders(),
       storeRepo.getPromoRules(['ACTIVE']),
       storeRepo.getUpsellRules(['ACTIVE']),
-      detectStoreAnomalies(storeRepo),
       storeRepo.getLatestAgentRun(),
       storeRepo.getRecentAgentRuns(10),
       storeRepo.getRecentRejectionReasons(5),
     ]);
+
+    const anomalies = await detectStoreAnomalies(storeRepo, {
+      ingredients,
+      batches,
+      menus,
+      orders,
+      activePromos,
+    });
 
     const pendingApprovalRun = recentRuns.find(
       (r) => r.status === 'PENDING_APPROVAL'
