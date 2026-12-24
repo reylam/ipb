@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Activity,
   AlertTriangle,
   ArrowRight,
   BarChart3,
@@ -58,7 +57,7 @@ export default function EvaluationsPage() {
   const listQuery = useQuery({
     queryKey: ['evaluations', store?.id],
     queryFn: api.listEvaluations,
-    staleTime: 10_000,
+    staleTime: 60_000,
   });
 
   const evaluations = listQuery.data?.evaluations ?? [];
@@ -77,13 +76,14 @@ export default function EvaluationsPage() {
     queryKey: ['evaluation', selectedId],
     queryFn: () => api.getEvaluation(selectedId),
     enabled: Boolean(selectedId),
-    staleTime: 10_000,
+    staleTime: 60_000,
+    placeholderData: (prev) => prev,
   });
 
   const opsQuery = useQuery({
     queryKey: ['operations-live', store?.id],
     queryFn: api.getLiveOperations,
-    staleTime: 10_000,
+    staleTime: 60_000,
   });
 
   const report = detailQuery.data ?? null;

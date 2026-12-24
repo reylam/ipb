@@ -38,7 +38,7 @@ export default function OwnerLayout() {
   const overviewQuery = useQuery({
     queryKey: ['overview', store?.id],
     queryFn: api.getOverview,
-    staleTime: 30_000,
+    staleTime: 60_000,
     enabled: Boolean(store),
   });
 

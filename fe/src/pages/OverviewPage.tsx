@@ -101,13 +101,14 @@ export default function OverviewPage() {
   const overviewQuery = useQuery({
     queryKey: ['overview', store?.id],
     queryFn: api.getOverview,
-    staleTime: 10_000,
+    staleTime: 60_000,
   });
 
   const trendsQuery = useQuery({
     queryKey: ['rnd-trends', store?.id],
     queryFn: api.getRndTrends,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
+    enabled: overviewQuery.data?.kpis.active_menu_count === 0,
   });
 
   const runMutation = useMutation({

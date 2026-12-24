@@ -809,6 +809,17 @@ export class InMemoryStoreRepository implements StoreRepository {
     return apr ? { ...apr } : null;
   }
 
+  async getApprovalsByRunIds(runIds: string[]): Promise<Record<string, ApprovalRecord>> {
+    const result: Record<string, ApprovalRecord> = {};
+    for (const runId of runIds) {
+      const id = this.bucket.approvalsByRun.get(runId);
+      if (!id) continue;
+      const apr = this.bucket.approvals.get(id);
+      if (apr) result[runId] = { ...apr };
+    }
+    return result;
+  }
+
   async getApprovalById(approvalId: string): Promise<ApprovalRecord | null> {
     const apr = this.bucket.approvals.get(approvalId);
     return apr ? { ...apr } : null;

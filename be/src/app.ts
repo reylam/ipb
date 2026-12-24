@@ -1019,6 +1019,7 @@ export function createApp({
     ]);
 
     const latestRun = recentRuns[0] ?? null;
+
     const anomalies = await detectStoreAnomalies(storeRepo, {
       ingredients,
       batches,
@@ -1188,29 +1189,28 @@ export function createApp({
     });
   });
 
-  // 3b. List recent agent runs
+  // 3b. List recent agent runs (batched approvals to eliminate N+1 queries)
   app.get('/api/agent/runs', authMiddleware, async (req: AuthedRequest, res: Response) => {
     const storeRepo = getStoreRepo(req);
     const runs = await storeRepo.getRecentAgentRuns(12);
-    const enriched = await Promise.all(
-      runs.map(async (r) => {
-        const apr = await storeRepo.getApprovalByRunId(r.id);
-        return {
-          run_id: r.id,
-          parent_run_id: r.parentRunId,
-          mode: r.mode,
-          trigger_type: r.triggerType,
-          trigger_text: r.triggerText,
-          status: r.status,
-          used_fallback: r.usedFallback,
-          tool_output_tokens: r.toolOutputTokens,
-          started_at: r.startedAt,
-          approval_id: apr?.id ?? null,
-          approval_status: apr?.status ?? null,
-          headline: apr?.proposedPayload.headline ?? null,
-        };
-      })
-    );
+    const approvalsByRun = await storeRepo.getApprovalsByRunIds(runs.map((r) => r.id));
+    const enriched = runs.map((r) => {
+      const apr = approvalsByRun[r.id] ?? null;
+      return {
+        run_id: r.id,
+        parent_run_id: r.parentRunId,
+        mode: r.mode,
+        trigger_type: r.triggerType,
+        trigger_text: r.triggerText,
+        status: r.status,
+        used_fallback: r.usedFallback,
+        tool_output_tokens: r.toolOutputTokens,
+        started_at: r.startedAt,
+        approval_id: apr?.id ?? null,
+        approval_status: apr?.status ?? null,
+        headline: apr?.proposedPayload.headline ?? null,
+      };
+    });
     res.json({ runs: enriched });
   });
 
@@ -1246,16 +1246,18 @@ export function createApp({
     });
   });
 
-  // 5. Polling Agent Trace + HITL Proposal
+  // 5. Polling Agent Trace + HITL Proposal (parallelized)
   app.get('/api/agent/runs/:runId', authMiddleware, async (req: AuthedRequest, res: Response) => {
     const storeRepo = getStoreRepo(req);
     const runId = String(req.params.runId ?? '');
-    const run = await storeRepo.getAgentRun(runId);
+    const [run, approval] = await Promise.all([
+      storeRepo.getAgentRun(runId),
+      storeRepo.getApprovalByRunId(runId),
+    ]);
     if (!run) {
       sendError(res, 404, 'RUN_NOT_FOUND', 'Siklus agen tidak ditemukan.');
       return;
     }
-    const approval = await storeRepo.getApprovalByRunId(run.id);
 
     res.json({
       run_id: run.id,
@@ -1595,14 +1597,24 @@ export function createApp({
         ? req.query.approvalId.trim()
         : null;
 
-    const [store, orders, promos, upsells, approvedList, mlTelemetry] = await Promise.all([
-      storeRepo.getStoreById(storeRepo.storeId),
-      storeRepo.getOrders(),
-      storeRepo.getPromoRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
-      storeRepo.getUpsellRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
-      storeRepo.getApprovedApprovals(10),
-      runLocalMlTelemetry(storeRepo),
-    ]);
+    const [store, ingredients, batches, menus, orders, promos, upsells, approvedList] =
+      await Promise.all([
+        storeRepo.getStoreById(storeRepo.storeId),
+        storeRepo.getIngredients(),
+        storeRepo.getBatches(),
+        storeRepo.getMenus(),
+        storeRepo.getOrders(),
+        storeRepo.getPromoRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
+        storeRepo.getUpsellRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
+        storeRepo.getApprovedApprovals(10),
+      ]);
+
+    const mlTelemetry = await runLocalMlTelemetry(storeRepo, {
+      ingredients,
+      batches,
+      menus,
+      orders,
+    });
 
     const approval = requestedApprovalId
       ? (await storeRepo.getApprovalById(requestedApprovalId)) ?? approvedList[0] ?? null

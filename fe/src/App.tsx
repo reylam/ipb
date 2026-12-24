@@ -22,9 +22,10 @@ const StorefrontPage = lazy(() => import('@/pages/StorefrontPage'));
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      staleTime: 60_000,
+      gcTime: 10 * 60_000,
       retry: 1,
       refetchOnWindowFocus: false,
-      staleTime: 20_000,
     },
   },
 });

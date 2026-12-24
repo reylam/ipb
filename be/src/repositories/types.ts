@@ -377,6 +377,7 @@ export interface StoreRepository {
     proposedMaxQuota?: number | null;
   }): Promise<ApprovalRecord>;
   getApprovalByRunId(runId: string): Promise<ApprovalRecord | null>;
+  getApprovalsByRunIds(runIds: string[]): Promise<Record<string, ApprovalRecord>>;
   getApprovalById(approvalId: string): Promise<ApprovalRecord | null>;
   getApprovedApprovals(limit?: number): Promise<ApprovalRecord[]>;
   saveEvaluationSnapshot(

@@ -155,13 +155,13 @@ export default function AgentHitlPage() {
   const runsQuery = useQuery({
     queryKey: ['agent-runs', store?.id],
     queryFn: api.listAgentRuns,
-    staleTime: 5_000,
+    staleTime: 60_000,
   });
 
   const overviewQuery = useQuery({
     queryKey: ['overview', store?.id],
     queryFn: api.getOverview,
-    staleTime: 15_000,
+    staleTime: 60_000,
   });
 
   const activeRunId = routeRunId ?? runsQuery.data?.runs[0]?.run_id ?? '';
@@ -170,6 +170,8 @@ export default function AgentHitlPage() {
     queryKey: ['agent-run', activeRunId],
     queryFn: () => api.getAgentRun(activeRunId),
     enabled: Boolean(activeRunId),
+    staleTime: 60_000,
+    placeholderData: (prev) => prev,
     refetchInterval: (query) =>
       query.state.data?.status === 'RUNNING' ? 800 : false,
   });
@@ -203,6 +205,7 @@ export default function AgentHitlPage() {
     onSuccess: async (res, vars) => {
       setRejectModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ['overview'] });
+      await queryClient.invalidateQueries({ queryKey: ['operations-live'] });
       await queryClient.invalidateQueries({ queryKey: ['agent-runs'] });
       await queryClient.invalidateQueries({ queryKey: ['agent-run', activeRunId] });
       await queryClient.invalidateQueries({ queryKey: ['evaluations'] });

@@ -9,7 +9,7 @@ import {
 import { createApp } from '../src/app.js';
 import { runCriticAuditAndRevise } from '../src/agent/criticAgent.js';
 import { InMemoryStoreRepository } from '../src/repositories/inMemoryRepository.js';
-import { buildSafeDatabaseUrl } from '../src/repositories/index.js';
+import { buildSafeDatabaseUrl, CachedStoreRepository } from '../src/repositories/index.js';
 import {
   getWhatIfBaselinesForStore,
   invalidateWhatIfBaselineCache,
@@ -313,5 +313,129 @@ describe('Local ML Engine, Multi-Agent Critic & Live Operations Control Center',
     getOrdersCalls = 0;
     await request(app).get('/api/dashboard/overview').expect(200);
     expect(getOrdersCalls).toBe(1);
+  });
+
+  it('CachedStoreRepository deduplicates concurrent reads, invalidates on mutation, isolates tenants, and eliminates N+1 on /api/agent/runs', async () => {
+    const raw = new InMemoryStoreRepository();
+    const tenantA = await raw.createUserWithStore({
+      email: 'a@example.com',
+      passwordHash: 'hash',
+      fullName: 'Owner A',
+      storeName: 'Kafe A',
+      storeSlug: 'kafe-a',
+      businessType: 'COFFEE_SHOP',
+    });
+    const tenantB = await raw.createUserWithStore({
+      email: 'b@example.com',
+      passwordHash: 'hash',
+      fullName: 'Owner B',
+      storeName: 'Kafe B',
+      storeSlug: 'kafe-b',
+      businessType: 'COFFEE_SHOP',
+    });
+
+    let ordersReadA = 0;
+    let ordersReadB = 0;
+    let ingredientsReadA = 0;
+    let ingredientsReadB = 0;
+    let approvalSingleCalls = 0;
+    let approvalBatchCalls = 0;
+
+    const origRootSingle = raw.getApprovalByRunId.bind(raw);
+    const origRootBatch = raw.getApprovalsByRunIds.bind(raw);
+    raw.getApprovalByRunId = async (runId) => {
+      approvalSingleCalls += 1;
+      return origRootSingle(runId);
+    };
+    raw.getApprovalsByRunIds = async (runIds) => {
+      approvalBatchCalls += 1;
+      return origRootBatch(runIds);
+    };
+
+    const origForStore = raw.forStore.bind(raw);
+    raw.forStore = (sid: string) => {
+      const scoped = origForStore(sid);
+      const origOrders = scoped.getOrders.bind(scoped);
+      const origIngs = scoped.getIngredients.bind(scoped);
+      const origSingle = scoped.getApprovalByRunId.bind(scoped);
+      const origBatch = scoped.getApprovalsByRunIds.bind(scoped);
+      scoped.getOrders = async () => {
+        if (sid === tenantA.store.id) ordersReadA += 1;
+        if (sid === tenantB.store.id) ordersReadB += 1;
+        return origOrders();
+      };
+      scoped.getIngredients = async () => {
+        if (sid === tenantA.store.id) ingredientsReadA += 1;
+        if (sid === tenantB.store.id) ingredientsReadB += 1;
+        return origIngs();
+      };
+      scoped.getApprovalByRunId = async (runId) => {
+        approvalSingleCalls += 1;
+        return origSingle(runId);
+      };
+      scoped.getApprovalsByRunIds = async (runIds) => {
+        approvalBatchCalls += 1;
+        return origBatch(runIds);
+      };
+      return scoped;
+    };
+
+    const cached = new CachedStoreRepository(raw, { ttlMs: 60_000 });
+    const repoA = cached.forStore(tenantA.store.id);
+    const repoB = cached.forStore(tenantB.store.id);
+
+    // Normal: 3 parallel getOrders() on tenant A trigger only 1 underlying DB query (in-flight dedup)
+    await Promise.all([repoA.getOrders(), repoA.getOrders(), repoA.getOrders()]);
+    expect(ordersReadA).toBe(1);
+    // Repeated read hits TTL cache
+    await repoA.getOrders();
+    expect(ordersReadA).toBe(1);
+
+    // Seed ingredients for both tenants & verify multi-tenant cache isolation
+    await repoA.createIngredient({
+      name: 'Susu A',
+      unit: 'ml',
+      currentUnitCostRp: 20,
+      defaultShelfLifeDay: 5,
+      isCritical: true,
+    });
+    await repoB.createIngredient({
+      name: 'Susu B',
+      unit: 'ml',
+      currentUnitCostRp: 25,
+      defaultShelfLifeDay: 5,
+      isCritical: true,
+    });
+    const listA1 = await repoA.getIngredients();
+    const listB1 = await repoB.getIngredients();
+    expect(ingredientsReadA).toBe(1);
+    expect(ingredientsReadB).toBe(1);
+
+    // Edge case 1: mutation on tenant A invalidates A only (tenant B stays cached)
+    await repoA.updateIngredient(listA1[0]!.id, { currentUnitCostRp: 30 });
+    const listA2 = await repoA.getIngredients();
+    const listB2 = await repoB.getIngredients();
+    expect(listA2[0]!.currentUnitCostRp).toBe(30);
+    expect(listB2[0]!.currentUnitCostRp).toBe(listB1[0]!.currentUnitCostRp);
+    expect(ingredientsReadA).toBe(2);
+    expect(ingredientsReadB).toBe(1);
+
+    // Edge case 2: GET /api/agent/runs uses batch getApprovalsByRunIds (0 single N+1 lookups)
+    const app = createApp({ repo: cached, orchestratorOptions: { geminiClient: null } });
+    await request(app)
+      .post('/api/agent/runs')
+      .send({ trigger_type: 'PRESET_MODE_1', trigger_text: 'Harga susu naik jadi Rp24.000/L' })
+      .expect(202);
+    await request(app)
+      .post('/api/agent/runs')
+      .send({ trigger_type: 'PRESET_MODE_2', trigger_text: 'Susu segar kelebihan 6 liter' })
+      .expect(202);
+
+    approvalSingleCalls = 0;
+    approvalBatchCalls = 0;
+    const runsRes = await request(app).get('/api/agent/runs').expect(200);
+    expect(runsRes.body.runs.length).toBeGreaterThanOrEqual(2);
+    expect(approvalSingleCalls).toBe(0);
+    expect(approvalBatchCalls).toBe(1);
   });
 });

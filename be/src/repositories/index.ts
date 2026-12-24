@@ -1,9 +1,11 @@
 import { PrismaClient } from '@prisma/client';
+import { CachedStoreRepository } from './cachedRepository.js';
 import { InMemoryStoreRepository } from './inMemoryRepository.js';
 import { PrismaStoreRepository } from './prismaRepository.js';
 import type { StoreRepository } from './types.js';
 
 export * from './types.js';
+export { CachedStoreRepository } from './cachedRepository.js';
 export { InMemoryStoreRepository } from './inMemoryRepository.js';
 export { PrismaStoreRepository } from './prismaRepository.js';
 
@@ -46,7 +48,7 @@ export function createStoreRepository(): StoreRepository {
       globalForPrisma.__nalarisPrisma ??
       new PrismaClient({ datasources: { db: { url: safeUrl } } });
     globalForPrisma.__nalarisPrisma = prisma;
-    return new PrismaStoreRepository(prisma);
+    return new CachedStoreRepository(new PrismaStoreRepository(prisma));
   }
   return new InMemoryStoreRepository();
 }

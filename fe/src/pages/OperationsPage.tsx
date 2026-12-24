@@ -62,13 +62,13 @@ export default function OperationsPage() {
   const opsQuery = useQuery({
     queryKey: ['operations-live', store?.id],
     queryFn: api.getLiveOperations,
-    staleTime: 10_000,
+    staleTime: 60_000,
   });
 
   const catalogQuery = useQuery({
     queryKey: ['catalog', store?.id],
     queryFn: api.getCatalog,
-    staleTime: 30_000,
+    staleTime: 60_000,
   });
 
   const menus = catalogQuery.data?.menus ?? [];

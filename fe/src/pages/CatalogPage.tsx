@@ -84,12 +84,13 @@ export default function CatalogPage() {
   const catalogQuery = useQuery({
     queryKey: ['catalog', store?.id],
     queryFn: api.getCatalog,
-    staleTime: 10_000,
+    staleTime: 60_000,
   });
 
   const invalidateAll = async () => {
     await queryClient.invalidateQueries({ queryKey: ['catalog'] });
     await queryClient.invalidateQueries({ queryKey: ['overview'] });
+    await queryClient.invalidateQueries({ queryKey: ['operations-live'] });
   };
 
   const addIngMutation = useMutation({

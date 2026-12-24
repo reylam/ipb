@@ -763,15 +763,37 @@ export class PrismaStoreRepository implements StoreRepository {
 
   async getOrders(): Promise<OrderRecord[]> {
     return cachedStoreRead(this.storeId, 'orders', async () => {
-      const [menus, rows] = await Promise.all([
-        this.getMenus(),
+      const [menuRows, rows] = await Promise.all([
+        this.prisma.menu.findMany({
+          where: { storeId: this.storeId },
+          select: { id: true, code: true },
+        }),
         this.prisma.order.findMany({
           where: { storeId: this.storeId },
-          include: { items: true },
+          select: {
+            id: true,
+            receiptId: true,
+            salesChannel: true,
+            channelCommissionRate: true,
+            isNewCustomer: true,
+            totalNetRp: true,
+            totalDiscountRp: true,
+            orderedAt: true,
+            items: {
+              select: {
+                menuId: true,
+                qty: true,
+                unitPriceRp: true,
+                unitDiscountRp: true,
+                unitHppSnapshotRp: true,
+              },
+            },
+          },
           orderBy: { orderedAt: 'desc' },
         }),
       ]);
-      const codeByMenuId = new Map(menus.map((m) => [m.id, m.code]));
+
+      const menuCodeById = new Map(menuRows.map((m) => [m.id, m.code]));
       return rows.map((o) => ({
         id: o.id,
         receiptId: o.receiptId,
@@ -783,7 +805,7 @@ export class PrismaStoreRepository implements StoreRepository {
         orderedAt: o.orderedAt,
         items: o.items.map((it) => ({
           menuId: it.menuId,
-          menuCode: codeByMenuId.get(it.menuId) ?? it.menuId,
+          menuCode: menuCodeById.get(it.menuId) ?? it.menuId,
           qty: it.qty,
           unitPriceRp: it.unitPriceRp,
           unitDiscountRp: it.unitDiscountRp,
@@ -1205,6 +1227,19 @@ export class PrismaStoreRepository implements StoreRepository {
       include: { targetIngredient: { select: { code: true } } },
     });
     return row ? this.mapApproval(row) : null;
+  }
+
+  async getApprovalsByRunIds(runIds: string[]): Promise<Record<string, ApprovalRecord>> {
+    if (runIds.length === 0) return {};
+    const rows = await this.prisma.approvalRequest.findMany({
+      where: { storeId: this.storeId, runId: { in: runIds } },
+      include: { targetIngredient: { select: { code: true } } },
+    });
+    const map: Record<string, ApprovalRecord> = {};
+    for (const row of rows) {
+      map[row.runId] = this.mapApproval(row);
+    }
+    return map;
   }
 
   async getApprovalById(approvalId: string): Promise<ApprovalRecord | null> {
