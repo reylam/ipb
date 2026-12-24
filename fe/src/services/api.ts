@@ -193,10 +193,48 @@ export interface CatalogMenuDto {
   recipes: { ingredient_code: string; qty_per_serving: number }[];
 }
 
+export type WasteReasonCode =
+  | 'OVER_ORDERING'
+  | 'LOW_TRAFFIC'
+  | 'STORAGE_ISSUE'
+  | 'SUPPLIER_DEFECT'
+  | 'OVER_PREP';
+
+export interface WasteSummaryDto {
+  total_waste_rp: number;
+  expired_batch_count: number;
+  top_reason: WasteReasonCode | null;
+  top_reason_label: string | null;
+  prevention_tip: string;
+  by_reason: {
+    reason: WasteReasonCode;
+    label: string;
+    batch_count: number;
+    total_waste_rp: number;
+    share_pct: number;
+  }[];
+  items: {
+    batch_id: string;
+    batch_code: string;
+    ingredient_id: string;
+    ingredient_code: string;
+    ingredient_name: string;
+    unit: string;
+    qty: number;
+    waste_value_rp: number;
+    expires_at: string;
+    reason: WasteReasonCode;
+    reason_label: string;
+    note: string | null;
+    confirmed_by_owner: boolean;
+  }[];
+}
+
 export interface CatalogResponse {
   store: StoreDto | null;
   ingredients: CatalogIngredientDto[];
   menus: CatalogMenuDto[];
+  waste_summary?: WasteSummaryDto;
 }
 
 export interface AgentTraceStepDto {
@@ -246,6 +284,23 @@ export interface Mode2ProjectionDto {
     deltaVsBeforeRp: number;
     deltaVsBeforePct: number;
     wasteReductionPct: number;
+  }[];
+  stockProtection?: {
+    ingredientCode: string;
+    ingredientName: string;
+    unit: string;
+    totalUsableQty: number;
+    reservedForPriorityMenusQty: number;
+    safeClearanceSurplusQty: number;
+    protectedMenuNames: string[];
+  };
+  channelSafety?: {
+    channel: 'DIRECT_WEB' | 'GOFOOD' | 'GRABFOOD' | 'SHOPEEFOOD';
+    commissionRatePct: number;
+    netPriceRp: number;
+    netMarginFullHppRp: number;
+    netMarginIncrementalRp: number;
+    status: 'SAFE' | 'CLEARANCE_ONLY' | 'LOSS_RISK';
   }[];
 }
 
@@ -705,6 +760,18 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  logBatchWaste: (
+    batchId: string,
+    payload: { reason: WasteReasonCode; note?: string }
+  ) =>
+    requestJson<{ batch_id: string; waste_summary: WasteSummaryDto }>(
+      `/api/catalog/batches/${batchId}/waste`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
+
   createMenu: (payload: {
     name: string;
     category: MenuCategory;
@@ -808,7 +875,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  listAgentRuns: () => requestJson<{ runs: AgentRunListItemDto[] }>('/api/agent/runs'),
+  listAgentRuns: () =>
+    requestJson<{
+      runs: AgentRunListItemDto[];
+      latest_run_detail?: AgentRunDetailResponse | null;
+    }>('/api/agent/runs'),
 
   getAgentRun: (runId: string) =>
     requestJson<AgentRunDetailResponse>(`/api/agent/runs/${runId}`),

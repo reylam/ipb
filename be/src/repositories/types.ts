@@ -273,6 +273,21 @@ export interface CreateMenuInput {
   recipes: { ingredientCode: string; qtyPerServing: number }[];
 }
 
+export interface MenuOrderStatSummary {
+  menuCode: string;
+  qtySold: number;
+  ordersWithMenu: number;
+  newCustOrdersWithMenu: number;
+  coPurchaseOrdersWithMenu: number;
+}
+
+export interface OrderAnalyticsSummary {
+  totalOrders: number;
+  totalNewCustOrders: number;
+  daySpan: number;
+  byMenu: Record<string, MenuOrderStatSummary>;
+}
+
 export interface StoreRepository {
   readonly kind: 'in_memory' | 'prisma';
   readonly storeId: string;
@@ -332,6 +347,7 @@ export interface StoreRepository {
   getBatches(ingredientCode?: string): Promise<BatchRecord[]>;
   getMenus(): Promise<MenuRecord[]>;
   getOrders(): Promise<OrderRecord[]>;
+  getOrderAnalyticsSummary(): Promise<OrderAnalyticsSummary>;
   getPromoRules(statuses?: RuleStatus[]): Promise<PromoRuleRecord[]>;
   getUpsellRules(statuses?: RuleStatus[]): Promise<UpsellRuleRecord[]>;
   updateRuleStatus(

@@ -39,11 +39,14 @@ import {
   APPROVAL_STATUS_META,
   formatHourRange,
   formatPct,
+  formatQty,
   formatRp,
+  formatSalesChannel,
   formatSignedRp,
   REJECTION_REASON_LABELS,
   RUN_STATUS_META,
 } from '@/lib/formatters';
+import { evaluateChannelPromoSafetyLocal } from '@/lib/whatIfEngine';
 import { cn } from '@/lib/utils';
 import {
   api,
@@ -165,11 +168,18 @@ export default function AgentHitlPage() {
   });
 
   const activeRunId = routeRunId ?? runsQuery.data?.runs[0]?.run_id ?? '';
+  const preloadedLatest =
+    !routeRunId &&
+    runsQuery.data?.latest_run_detail &&
+    runsQuery.data.latest_run_detail.run_id === activeRunId
+      ? runsQuery.data.latest_run_detail
+      : undefined;
 
   const runQuery = useQuery({
     queryKey: ['agent-run', activeRunId],
     queryFn: () => api.getAgentRun(activeRunId),
-    enabled: Boolean(activeRunId),
+    enabled: Boolean(activeRunId) && !preloadedLatest,
+    initialData: preloadedLatest,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
     refetchInterval: (query) =>
@@ -535,6 +545,54 @@ export default function AgentHitlPage() {
                   </div>
                 </div>
               )}
+              {projection?.mode === 'MODE_2_OVERSTOCK' && (() => {
+                const channelSafety =
+                  projection.channelSafety ??
+                  evaluateChannelPromoSafetyLocal({
+                    promoPriceRp: projection.promoPriceRp,
+                    fullHppRp: projection.fullHppRp,
+                    incrementalNewCostRp: projection.incrementalNewCostRp,
+                  });
+                return (
+                  <div className="mt-3 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                      Channel Margin Safety (at {formatRp(projection.promoPriceRp)})
+                    </p>
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {channelSafety.map((ch) => (
+                        <div
+                          key={ch.channel}
+                          className={cn(
+                            'rounded-lg border px-2.5 py-2 text-[11px] tabular-nums',
+                            ch.status === 'SAFE'
+                              ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                              : ch.status === 'CLEARANCE_ONLY'
+                                ? 'border-amber-200 bg-amber-50/70 text-amber-900'
+                                : 'border-rose-200 bg-rose-50/70 text-rose-900'
+                          )}
+                        >
+                          <p className="font-semibold">
+                            {formatSalesChannel(ch.channel)}{' '}
+                            <span className="font-normal opacity-75">
+                              {ch.commissionRatePct}%
+                            </span>
+                          </p>
+                          <p className="mt-0.5 text-[10.5px]">
+                            Net {formatRp(ch.netPriceRp)}
+                          </p>
+                          <p className="mt-0.5 text-[10px] font-semibold">
+                            {ch.status === 'SAFE'
+                              ? 'Safe'
+                              : ch.status === 'CLEARANCE_ONLY'
+                                ? 'Clearance Only'
+                                : 'Loss Risk · Avoid'}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
               {approval.proposed_payload.purchaseOrderDraft && (
                 <div className="mt-3 rounded-xl border border-[#9EC1EB]/70 bg-[#F4F7FC] p-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -769,6 +827,51 @@ export default function AgentHitlPage() {
                   <h3 className="text-[14px] font-medium text-[#041319]">
                     4. Physical Stock Check &amp; Quota
                   </h3>
+
+                  {projection?.mode === 'MODE_2_OVERSTOCK' && projection.stockProtection && (
+                    <div className="space-y-2 rounded-xl border border-[#C7DCFA] bg-[#EEF5FF]/70 p-3">
+                      <p className="text-[11px] font-semibold text-[#043FA5]">
+                        Protected Shared Stock · {projection.stockProtection.ingredientName}
+                      </p>
+                      <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+                        <div className="rounded-lg bg-white px-2 py-1.5">
+                          <p className="text-[10px] text-slate-500">Total Usable</p>
+                          <p className="text-xs font-semibold text-slate-900">
+                            {formatQty(
+                              projection.stockProtection.totalUsableQty,
+                              projection.stockProtection.unit
+                            )}
+                          </p>
+                        </div>
+                        <div className="rounded-lg bg-white px-2 py-1.5">
+                          <p className="text-[10px] text-slate-500">Locked</p>
+                          <p className="text-xs font-semibold text-[#043FA5]">
+                            {formatQty(
+                              projection.stockProtection.reservedForPriorityMenusQty,
+                              projection.stockProtection.unit
+                            )}
+                          </p>
+                        </div>
+                        <div className="rounded-lg bg-white px-2 py-1.5">
+                          <p className="text-[10px] text-slate-500">Safe Surplus</p>
+                          <p className="text-xs font-semibold text-emerald-700">
+                            {formatQty(
+                              projection.stockProtection.safeClearanceSurplusQty,
+                              projection.stockProtection.unit
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                      {projection.stockProtection.protectedMenuNames.length > 0 && (
+                        <p className="text-[10.5px] text-slate-600">
+                          Reserved for:{' '}
+                          <span className="font-medium text-slate-800">
+                            {projection.stockProtection.protectedMenuNames.join(', ')}
+                          </span>
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {isMode2StockCheck && (
                     <div>

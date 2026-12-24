@@ -29,6 +29,7 @@ import {
   type CreateUserWithStoreInput,
   type IngredientRecord,
   type MenuRecord,
+  type OrderAnalyticsSummary,
   type OrderRecord,
   type PromoRuleRecord,
   type StagedProposedPayload,
@@ -42,41 +43,18 @@ function addDays(base: Date, days: number): Date {
   return new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
 }
 
-const READ_CACHE_TTL_MS = 20_000;
-const readCache = new Map<string, { expiresAt: number; value: unknown }>();
-const inFlightReads = new Map<string, Promise<unknown>>();
-
-function cachedStoreRead<T>(storeId: string, key: string, loader: () => Promise<T>): Promise<T> {
-  if (!storeId) return loader();
-  const fullKey = `${storeId}:${key}`;
-  const now = Date.now();
-  const hit = readCache.get(fullKey);
-  if (hit && hit.expiresAt > now) {
-    return Promise.resolve(hit.value as T);
-  }
-  const inflight = inFlightReads.get(fullKey);
-  if (inflight) {
-    return inflight as Promise<T>;
-  }
-  const promise = loader()
-    .then((val) => {
-      readCache.set(fullKey, { expiresAt: Date.now() + READ_CACHE_TTL_MS, value: val });
-      return val;
-    })
-    .finally(() => {
-      inFlightReads.delete(fullKey);
-    });
-  inFlightReads.set(fullKey, promise);
-  return promise;
+// Caching is centralized in CachedStoreRepository (be/src/repositories/cachedRepository.ts)
+// to avoid redundant multi-layer TTL drift.
+function cachedStoreRead<T>(_storeId: string, _key: string, loader: () => Promise<T>): Promise<T> {
+  return loader();
 }
 
-function invalidateStoreReadCache(storeId: string) {
-  if (!storeId) return;
-  const prefix = `${storeId}:`;
-  for (const k of readCache.keys()) {
-    if (k.startsWith(prefix)) readCache.delete(k);
-  }
+function invalidateStoreReadCache(_storeId: string) {
+  // Handled centrally by CachedStoreRepository.
 }
+
+const runStepOrder = new Map<string, number>();
+const pendingToolTokens = new Map<string, number>();
 
 /**
  * Multi-tenant PostgreSQL / Supabase repository powered by Prisma ORM (schema=labaloop).
@@ -815,6 +793,81 @@ export class PrismaStoreRepository implements StoreRepository {
     });
   }
 
+  async getOrderAnalyticsSummary(): Promise<OrderAnalyticsSummary> {
+    const [totalsRows, menuRows] = await Promise.all([
+      this.prisma.$queryRaw<
+        {
+          total_orders: bigint | number;
+          total_new_cust: bigint | number;
+          day_span: number | null;
+        }[]
+      >`
+        SELECT
+          COUNT(*)::bigint AS total_orders,
+          COUNT(*) FILTER (WHERE is_new_customer = true)::bigint AS total_new_cust,
+          CASE
+            WHEN COUNT(*) > 0 THEN GREATEST(
+              1,
+              LEAST(60, ROUND(EXTRACT(EPOCH FROM (MAX(ordered_at) - MIN(ordered_at))) / 86400.0))
+            )::int
+            ELSE 60
+          END AS day_span
+        FROM orders
+        WHERE store_id = ${this.storeId}
+      `,
+      this.prisma.$queryRaw<
+        {
+          menu_code: string;
+          qty_sold: bigint | number;
+          orders_with_menu: bigint | number;
+          new_cust_orders: bigint | number;
+          co_purchase_orders: bigint | number;
+        }[]
+      >`
+        WITH order_menu_counts AS (
+          SELECT
+            oi.order_id,
+            COUNT(DISTINCT oi.menu_id) AS distinct_menus
+          FROM order_items oi
+          INNER JOIN orders o ON o.id = oi.order_id
+          WHERE o.store_id = ${this.storeId}
+          GROUP BY oi.order_id
+        )
+        SELECT
+          m.code AS menu_code,
+          SUM(oi.qty)::bigint AS qty_sold,
+          COUNT(DISTINCT o.id)::bigint AS orders_with_menu,
+          COUNT(DISTINCT o.id) FILTER (WHERE o.is_new_customer = true)::bigint AS new_cust_orders,
+          COUNT(DISTINCT o.id) FILTER (WHERE omc.distinct_menus > 1)::bigint AS co_purchase_orders
+        FROM order_items oi
+        INNER JOIN orders o ON o.id = oi.order_id
+        INNER JOIN menus m ON m.id = oi.menu_id
+        INNER JOIN order_menu_counts omc ON omc.order_id = oi.order_id
+        WHERE o.store_id = ${this.storeId}
+        GROUP BY m.code
+      `,
+    ]);
+
+    const totals = totalsRows[0];
+    const byMenu: OrderAnalyticsSummary['byMenu'] = {};
+    for (const r of menuRows) {
+      byMenu[r.menu_code] = {
+        menuCode: r.menu_code,
+        qtySold: Number(r.qty_sold),
+        ordersWithMenu: Number(r.orders_with_menu),
+        newCustOrdersWithMenu: Number(r.new_cust_orders),
+        coPurchaseOrdersWithMenu: Number(r.co_purchase_orders),
+      };
+    }
+
+    return {
+      totalOrders: Number(totals?.total_orders ?? 0),
+      totalNewCustOrders: Number(totals?.total_new_cust ?? 0),
+      daySpan: Number(totals?.day_span ?? 60),
+      byMenu,
+    };
+  }
+
   async getPromoRules(statuses?: RuleStatus[]): Promise<PromoRuleRecord[]> {
     const rows = await this.prisma.promoRule.findMany({
       where: {
@@ -972,11 +1025,17 @@ export class PrismaStoreRepository implements StoreRepository {
     runId: string,
     step: Omit<AgentTraceStep, 'stepOrder'> & { rawInput: Record<string, unknown> }
   ): Promise<AgentTraceStep> {
-    const count = await this.prisma.agentToolLog.count({ where: { runId } });
+    const nextOrder = (runStepOrder.get(runId) ?? 0) + 1;
+    runStepOrder.set(runId, nextOrder);
+    pendingToolTokens.set(
+      runId,
+      (pendingToolTokens.get(runId) ?? 0) + step.outputTokens
+    );
+
     const row = await this.prisma.agentToolLog.create({
       data: {
         runId,
-        stepOrder: count + 1,
+        stepOrder: nextOrder,
         toolName: step.toolName,
         traceTitle: step.traceTitle,
         traceFactsJson: step.traceFacts,
@@ -987,10 +1046,7 @@ export class PrismaStoreRepository implements StoreRepository {
         durationMs: step.durationMs,
       },
     });
-    await this.prisma.agentRun.update({
-      where: { id: runId },
-      data: { toolOutputTokens: { increment: step.outputTokens } },
-    });
+
     return {
       stepOrder: row.stepOrder,
       toolName: row.toolName,
@@ -1016,10 +1072,47 @@ export class PrismaStoreRepository implements StoreRepository {
       finishedAt: Date;
     }>
   ): Promise<AgentRunRecord> {
-    await this.prisma.agentRun.update({ where: { id: runId }, data: patch });
-    const refreshed = await this.getAgentRun(runId);
-    if (!refreshed) throw new StoreNotFoundError('RUN_NOT_FOUND', runId);
-    return refreshed;
+    const accumulatedTokens = pendingToolTokens.get(runId) ?? 0;
+    const data: Record<string, unknown> = { ...patch };
+    if (patch.toolOutputTokens === undefined && accumulatedTokens > 0) {
+      data.toolOutputTokens = { increment: accumulatedTokens };
+    }
+    const row = await this.prisma.agentRun.update({
+      where: { id: runId },
+      data,
+      include: { toolLogs: { orderBy: { stepOrder: 'asc' } } },
+    });
+    if (patch.finishedAt) {
+      runStepOrder.delete(runId);
+      pendingToolTokens.delete(runId);
+    } else if (accumulatedTokens > 0 && patch.toolOutputTokens === undefined) {
+      pendingToolTokens.delete(runId);
+    }
+    return {
+      id: row.id,
+      parentRunId: row.parentRunId,
+      mode: row.mode,
+      triggerType: row.triggerType,
+      triggerText: row.triggerText,
+      status: row.status,
+      usedFallback: row.usedFallback,
+      toolOutputTokens: row.toolOutputTokens,
+      llmInputTokens: row.llmInputTokens,
+      llmOutputTokens: row.llmOutputTokens,
+      summaryText: row.summaryText,
+      startedAt: row.startedAt,
+      finishedAt: row.finishedAt,
+      toolLogs: row.toolLogs.map((t) => ({
+        stepOrder: t.stepOrder,
+        toolName: t.toolName,
+        traceTitle: t.traceTitle,
+        traceFacts: t.traceFactsJson as string[],
+        traceRationale: t.traceRationale,
+        outputTokens: t.outputTokens,
+        durationMs: t.durationMs,
+        compactOutput: t.compactOutputJson as Record<string, unknown>,
+      })),
+    };
   }
 
   async getAgentRun(runId: string): Promise<AgentRunRecord | null> {
@@ -1068,7 +1161,6 @@ export class PrismaStoreRepository implements StoreRepository {
       where: { storeId: this.storeId },
       orderBy: { startedAt: 'desc' },
       take: limit,
-      include: { toolLogs: { orderBy: { stepOrder: 'asc' } } },
     });
     return rows.map((row) => ({
       id: row.id,
@@ -1084,16 +1176,7 @@ export class PrismaStoreRepository implements StoreRepository {
       summaryText: row.summaryText,
       startedAt: row.startedAt,
       finishedAt: row.finishedAt,
-      toolLogs: row.toolLogs.map((t) => ({
-        stepOrder: t.stepOrder,
-        toolName: t.toolName,
-        traceTitle: t.traceTitle,
-        traceFacts: t.traceFactsJson as string[],
-        traceRationale: t.traceRationale,
-        outputTokens: t.outputTokens,
-        durationMs: t.durationMs,
-        compactOutput: t.compactOutputJson as Record<string, unknown>,
-      })),
+      toolLogs: [],
     }));
   }
 

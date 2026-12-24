@@ -1,13 +1,13 @@
 # Software Architecture & System Design Document
-## `[Nama Produk Terpilih]` — *Autonomous Merchandising, Inventory & Profit Strategist Agent*
+## NALARIS, *Autonomous Merchandising, Inventory & Profit Strategist Agent*
 
 | Atribut | Nilai |
 |---|---|
-| **Versi Dokumen** | `v1.2 — Final Locked (Watchdog & FEFO Auto-Deduction)` |
-| **Tanggal** | 21 Desember 2026 |
-| **Kompetisi** | Tech League 2026 (GDG on Campus IPB University) — Cabang *Software Development* |
-| **Acuan Sinkronisasi** | [requirements.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/requirements.md) (`v1.3`), [test-plan.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/test-plan.md) (`v1.1`) |
-| **Status** | Terkunci untuk implementasi (*nama produk menyusul diskusi tim*) |
+| **Versi Dokumen** | `v2.1 (Sync with Split be/ + fe/, Caching & 6 Guardrails)` |
+| **Tanggal** | 24 Desember 2026 |
+| **Kompetisi** | Tech League 2026 (GDG on Campus IPB University), Cabang *Software Development* |
+| **Acuan Sinkronisasi** | [requirements.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/requirements.md) (`v2.1`), [test-plan.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/test-plan.md) (`v2.1`) |
+| **Status** | Terkunci & Tersinkronisasi dengan Implementasi Aktual |
 
 ---
 
@@ -1126,3 +1126,33 @@ Hasil audit (`score 0–100`, `verdict: PASS | REVISED_AND_PASS`, daftar revisi)
 - **Agen R&D Produk & Tren Pasar:** `GET /api/rnd/trends`, `POST /api/rnd/ideate`, dan `POST /api/rnd/apply` (HITL 1-klik membuat bahan baru & resep menu langsung ke Supabase).
 - **Live Operations & Outbound Webhook:** `GET /api/operations/live`, `PATCH /api/operations/rules/:kind/:id` (Pause/Resume aturan promo & upsell live), `POST /api/analytics/what-if`, serta pengiriman **Webhook HTTPS eksternal** (SSRF-guarded, kompatibel Discord/Slack/n8n) pasca-Approve.
 - **Deployment Produksi:** 1-Project Monorepo Vercel ([vercel.json](../vercel.json) + [api/index.mjs](../api/index.mjs)) menyajikan SPA React (`apps/web/dist`) dan Serverless API (`/api/*`) pada satu origin.
+
+---
+
+## 10. Pembaruan Arsitektur v2.1 (Struktur `be/` + `fe/`, Performa & Guardrail Baru)
+
+### 10.1 Pemisahan Standalone `be/` & `fe/` (Update Rey `5d1fa00`)
+- **`be/` (`nalaris-be`):** Express 5, Prisma 6, Zod, PDFKit, Gemini `@google/genai`, Vitest, dan modul bersama di `be/src/shared/` (menggantikan `apps/api` dan `packages/shared`).
+- **`fe/` (`nalaris-fe`):** React 18, Vite 6, Tailwind CSS 3.4, TanStack React Query (`staleTime: 60_000`, `gcTime: 10 menit`), *route-level code splitting* (`React.lazy` + `<Suspense>`), redesain UI bersih, serta sticky Catalog tabs & Add Menu form (menggantikan `apps/web`).
+
+### 10.2 Arsitektur Pool, Caching & Optimasi Latensi Database
+- **Safe Supabase Connection Pool (`be/src/repositories/index.ts`):** `buildSafeDatabaseUrl()` otomatis menyetel `connection_limit=5`, `pool_timeout=20`, dan `pgbouncer=true` pada port `6543` agar aman terhadap batas `pool_size: 15` Session Pooler. Dilengkapi *graceful shutdown* (`SIGINT`/`SIGTERM` memanggil `$disconnect()`).
+- **Centralized Multi-Tenant Cache (`be/src/repositories/cachedRepository.ts`):** `CachedStoreRepository` membungkus `PrismaStoreRepository` dengan cache TTL 60 detik per `storeId`, *in-flight request deduplication*, dan invalidasi otomatis per-resource saat mutasi (katalog, order, checkout, run agen, log tool, keputusan HITL, preset).
+- **SQL Aggregation untuk Cold-Start Dashboard (`getOrderAnalyticsSummary`):** Menggantikan penarikan ~14.400 baris mentah (`orders` + `order_items`) di `GET /api/dashboard/overview` dengan 2 query `$queryRaw` paralel (1 baris total + ~12 baris agregat per menu).
+- **Eliminasi N+1 & Waterfall di `AI Strategist`:**
+  - `getRecentAgentRuns()` tidak lagi menyertakan `toolLogs` berat.
+  - `getApprovalsByRunIds()` memuat seluruh approval dalam 1 query batch.
+  - `GET /api/agent/runs` mengembalikan `latest_run_detail` langsung dalam 1 ronde HTTP; `AgentHitlPage.tsx` memakainya sebagai `initialData`.
+  - `GET /api/agent/runs/:runId` menjalankan `getAgentRun` dan `getApprovalByRunId` secara paralel.
+- **Optimasi Penulisan Log `Full Audit`:** `appendToolLog()` menggunakan penghitung `stepOrder` dan akumulasi `pendingToolTokens` di memori per `runId`, lalu memperbarui `toolOutputTokens` sekaligus mengembalikan `toolLogs` pada 1 panggilan `updateAgentRun()` (memangkas ~15 sampai 16 query sekuensial ke DB).
+- **Lean `getOrders()` & Client-Side What-If:** `getOrders()` memakai `select` ramping dengan peta `menuId -> menuCode` tanpa JOIN `Menu` di `order_items`. Simulator What-If dieksekusi instan (`< 1 ms`) di `fe/src/lib/whatIfEngine.ts` memakai `what_if_baselines` dari `GET /api/operations/live`.
+
+### 10.3 Model Guardrail, Keamanan Kanal, & Analisis Waste
+- **Normalisasi Model & Penanganan Error Tool (`be/src/agent/orchestrator.ts`):** `resolveGeminiModel()` otomatis memetakan alias deprecated (`gemini-1.5-*`, `gemini-2.0-*`, `gemini-2.5-*`) ke `gemini-4-hydrogen`; setiap eksekusi tool dibungkus `try/catch` terisolasi agar error teknis hanya tercatat di log server.
+- **6 Guardrail Keras Critic Agent (`be/src/agent/criticAgent.ts`):** Menambahkan Check #6 **`SHARED_INGREDIENT_PROTECTION`** yang memotong kuota promo atau menghapus upsell agar cadangan bahan menu prioritas tidak pernah tergerus (`stockProtection` di `Mode2ProjectionResult`).
+- **Keamanan Margin Lintas Kanal (`evaluateChannelPromoSafety`):** Mengevaluasi `DIRECT_WEB` (0%), `SHOPEEFOOD` (15%), `GOFOOD` (20%), dan `GRABFOOD` (20%) ke status `SAFE`, `CLEARANCE_ONLY`, atau `LOSS_RISK`, dengan mirror lokal identik `evaluateChannelPromoSafetyLocal()`.
+- **Analisis Waste Kedaluwarsa (`be/src/services/wasteAnalyticsService.ts`):**
+  - `GET /api/catalog` mengembalikan `waste_summary` (`total_waste_rp`, `expired_batch_count`, `top_reason`, `prevention_tip`, `by_reason`, `items`).
+  - `PATCH /api/catalog/batches/:id/waste` mencatat penyebab waste (`400` invalid reason, `404` batch tidak ada, `409` batch aktif belum kedaluwarsa).
+  - *Catatan:* log alasan waste disimpan di memori server per `storeId:batchId` agar tidak mengubah skema Supabase bersama sebelum migrasi DB.
+- **Pure F&B Economics Helpers (`be/src/shared/economics.ts`):** `computeEffectiveUsageWithYield`, `computeInventoryVariance`, `computeFoodSafetyCutoff`, dan `calibrateConversionRate` (unit-tested, siap dihubungkan ke UI bila dibutuhkan).

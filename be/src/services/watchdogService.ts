@@ -4,7 +4,10 @@ import {
   round2,
   type AnomalyItem,
 } from '../shared/index.js';
-import type { StoreRepository } from '../repositories/types.js';
+import type {
+  OrderAnalyticsSummary,
+  StoreRepository,
+} from '../repositories/types.js';
 
 /**
  * Proactive Anomaly Watchdog: scans live inventory batches and menu CM margins
@@ -16,25 +19,24 @@ export async function detectStoreAnomalies(
     ingredients: Awaited<ReturnType<StoreRepository['getIngredients']>>;
     batches: Awaited<ReturnType<StoreRepository['getBatches']>>;
     menus: Awaited<ReturnType<StoreRepository['getMenus']>>;
-    orders: Awaited<ReturnType<StoreRepository['getOrders']>>;
+    orders?: Awaited<ReturnType<StoreRepository['getOrders']>>;
+    orderSummary?: OrderAnalyticsSummary;
     activePromos: Awaited<ReturnType<StoreRepository['getPromoRules']>>;
   }
 ): Promise<AnomalyItem[]> {
   const anomalies: AnomalyItem[] = [];
   const now = new Date();
-  const [ingredients, batches, menus, orders, activePromos] = prefetched
+  const [ingredients, batches, menus, activePromos] = prefetched
     ? [
         prefetched.ingredients,
         prefetched.batches,
         prefetched.menus,
-        prefetched.orders,
         prefetched.activePromos,
       ]
     : await Promise.all([
         repo.getIngredients(),
         repo.getBatches(),
         repo.getMenus(),
-        repo.getOrders(),
         repo.getPromoRules(['ACTIVE']),
       ]);
 
@@ -45,35 +47,52 @@ export async function detectStoreAnomalies(
   const ordersByMenu = new Map<string, number>();
   const newCustByMenu = new Map<string, number>();
   const coPurchaseByMenu = new Map<string, number>();
+  let totalOrders = 0;
+  let totalNewCust = 0;
+  let daySpan = 60;
 
-  for (const o of orders) {
-    const distinct = new Set(o.items.map((it) => it.menuCode));
-    for (const it of o.items) {
-      qtyByMenu.set(it.menuCode, (qtyByMenu.get(it.menuCode) ?? 0) + it.qty);
+  if (prefetched?.orderSummary) {
+    totalOrders = prefetched.orderSummary.totalOrders;
+    totalNewCust = prefetched.orderSummary.totalNewCustOrders;
+    daySpan = prefetched.orderSummary.daySpan;
+    for (const [code, stat] of Object.entries(prefetched.orderSummary.byMenu)) {
+      qtyByMenu.set(code, stat.qtySold);
+      ordersByMenu.set(code, stat.ordersWithMenu);
+      newCustByMenu.set(code, stat.newCustOrdersWithMenu);
+      coPurchaseByMenu.set(code, stat.coPurchaseOrdersWithMenu);
     }
-    for (const c of distinct) {
-      ordersByMenu.set(c, (ordersByMenu.get(c) ?? 0) + 1);
-      if (o.isNewCustomer) newCustByMenu.set(c, (newCustByMenu.get(c) ?? 0) + 1);
-      if (distinct.size > 1) {
-        coPurchaseByMenu.set(c, (coPurchaseByMenu.get(c) ?? 0) + 1);
+  } else {
+    const orders = prefetched?.orders ?? (await repo.getOrders());
+    totalOrders = orders.length;
+    totalNewCust = orders.filter((o) => o.isNewCustomer).length;
+    for (const o of orders) {
+      const distinct = new Set(o.items.map((it) => it.menuCode));
+      for (const it of o.items) {
+        qtyByMenu.set(it.menuCode, (qtyByMenu.get(it.menuCode) ?? 0) + it.qty);
+      }
+      for (const c of distinct) {
+        ordersByMenu.set(c, (ordersByMenu.get(c) ?? 0) + 1);
+        if (o.isNewCustomer) newCustByMenu.set(c, (newCustByMenu.get(c) ?? 0) + 1);
+        if (distinct.size > 1) {
+          coPurchaseByMenu.set(c, (coPurchaseByMenu.get(c) ?? 0) + 1);
+        }
       }
     }
+    daySpan =
+      orders.length > 0
+        ? Math.max(
+            1,
+            Math.min(
+              60,
+              Math.round(
+                (Math.max(...orders.map((o) => o.orderedAt.getTime())) -
+                  Math.min(...orders.map((o) => o.orderedAt.getTime()))) /
+                  (24 * 60 * 60 * 1000)
+              ) || 1
+            )
+          )
+        : 60;
   }
-
-  // 1. Check EVERY critical ingredient for overstock (DOI > DTE)
-  const daySpan = orders.length > 0
-    ? Math.max(
-        1,
-        Math.min(
-          60,
-          Math.round(
-            (Math.max(...orders.map((o) => o.orderedAt.getTime())) -
-              Math.min(...orders.map((o) => o.orderedAt.getTime()))) /
-              (24 * 60 * 60 * 1000)
-          ) || 1
-        )
-      )
-    : 60;
 
   for (const ing of ingredients.filter((i) => i.isCritical)) {
     const ingBatches = batches.filter((b) => b.ingredientCode === ing.code);
@@ -121,8 +140,6 @@ export async function detectStoreAnomalies(
   }
 
   // 2. Check Traffic Driver margin leaks (CM% < 15%)
-  const totalOrders = orders.length;
-  const totalNewCust = orders.filter((o) => o.isNewCustomer).length;
   const classified = classifyMenusKasavanaSmith(
     menus.map((m) => {
       const voucher = activePromos.find(

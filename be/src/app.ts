@@ -12,6 +12,7 @@ import {
   decisionSchema,
   fetchIngredientSheetSchema,
   importOrdersCsvSchema,
+  logBatchWasteSchema,
   loginSchema,
   presetLoadBodySchema,
   presetModeSchema,
@@ -59,6 +60,10 @@ import {
   runWhatIfForMenu,
 } from './services/localMlService.js';
 import { detectStoreAnomalies } from './services/watchdogService.js';
+import {
+  buildWasteAnalyticsSummary,
+  setBatchWasteReason,
+} from './services/wasteAnalyticsService.js';
 
 export interface AppDependencies {
   repo: StoreRepository;
@@ -395,6 +400,12 @@ export function createApp({
           })),
         };
       }),
+      waste_summary: buildWasteAnalyticsSummary({
+        storeId: storeRepo.storeId,
+        ingredients,
+        batches,
+        now,
+      }),
     });
   });
 
@@ -521,6 +532,65 @@ export function createApp({
         }
         throw err;
       }
+    }
+  );
+
+  // Record root-cause reason for expired/blocked waste batch (zero food-safety bypass)
+  app.patch(
+    '/api/catalog/batches/:id/waste',
+    authMiddleware,
+    async (req: AuthedRequest, res: Response) => {
+      const parsed = logBatchWasteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        sendError(
+          res,
+          400,
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message ?? 'Alasan waste tidak valid.'
+        );
+        return;
+      }
+      const storeRepo = getStoreRepo(req);
+      const batchId = String(req.params.id ?? '');
+      const now = new Date();
+      const [ingredients, batches] = await Promise.all([
+        storeRepo.getIngredients(),
+        storeRepo.getBatches(),
+      ]);
+      const batch = batches.find((b) => b.id === batchId);
+      if (!batch) {
+        sendError(res, 404, 'BATCH_NOT_FOUND', 'Batch stok tidak ditemukan.');
+        return;
+      }
+      const isExpired =
+        batch.status === 'EXPIRED_BLOCKED' || batch.expiresAt.getTime() <= now.getTime();
+      if (!isExpired) {
+        sendError(
+          res,
+          409,
+          'BATCH_NOT_EXPIRED',
+          'Batch ini belum kedaluwarsa dan masih layak pakai.'
+        );
+        return;
+      }
+
+      const logged = setBatchWasteReason(
+        storeRepo.storeId,
+        batch.id,
+        parsed.data.reason,
+        parsed.data.note
+      );
+      const waste_summary = buildWasteAnalyticsSummary({
+        storeId: storeRepo.storeId,
+        ingredients,
+        batches,
+        now,
+      });
+      res.json({
+        batch_id: batch.id,
+        logged,
+        waste_summary,
+      });
     }
   );
 
@@ -1000,7 +1070,7 @@ export function createApp({
       ingredients,
       batches,
       menus,
-      orders,
+      orderSummary,
       activePromos,
       activeUpsells,
       recentRuns,
@@ -1011,7 +1081,7 @@ export function createApp({
       storeRepo.getIngredients(),
       storeRepo.getBatches(),
       storeRepo.getMenus(),
-      storeRepo.getOrders(),
+      storeRepo.getOrderAnalyticsSummary(),
       storeRepo.getPromoRules(['ACTIVE']),
       storeRepo.getUpsellRules(['ACTIVE']),
       storeRepo.getRecentAgentRuns(10),
@@ -1024,7 +1094,7 @@ export function createApp({
       ingredients,
       batches,
       menus,
-      orders,
+      orderSummary,
       activePromos,
     });
 
@@ -1040,22 +1110,15 @@ export function createApp({
     const ordersByMenu = new Map<string, number>();
     const newCustByMenu = new Map<string, number>();
     const coPurchaseByMenu = new Map<string, number>();
-    for (const o of orders) {
-      const distinct = new Set(o.items.map((it) => it.menuCode));
-      for (const it of o.items) {
-        qtyByMenu.set(it.menuCode, (qtyByMenu.get(it.menuCode) ?? 0) + it.qty);
-      }
-      for (const c of distinct) {
-        ordersByMenu.set(c, (ordersByMenu.get(c) ?? 0) + 1);
-        if (o.isNewCustomer) newCustByMenu.set(c, (newCustByMenu.get(c) ?? 0) + 1);
-        if (distinct.size > 1) {
-          coPurchaseByMenu.set(c, (coPurchaseByMenu.get(c) ?? 0) + 1);
-        }
-      }
+    for (const [code, stat] of Object.entries(orderSummary.byMenu)) {
+      qtyByMenu.set(code, stat.qtySold);
+      ordersByMenu.set(code, stat.ordersWithMenu);
+      newCustByMenu.set(code, stat.newCustOrdersWithMenu);
+      coPurchaseByMenu.set(code, stat.coPurchaseOrdersWithMenu);
     }
 
-    const totalOrders = orders.length;
-    const totalNewCust = orders.filter((o) => o.isNewCustomer).length;
+    const totalOrders = orderSummary.totalOrders;
+    const totalNewCust = orderSummary.totalNewCustOrders;
 
     const menuMatrix = classifyMenusKasavanaSmith(
       menus.map((m) => {
@@ -1094,19 +1157,7 @@ export function createApp({
       })
     );
 
-    const daySpan = orders.length > 0
-      ? Math.max(
-          1,
-          Math.min(
-            60,
-            Math.round(
-              (Math.max(...orders.map((o) => o.orderedAt.getTime())) -
-                Math.min(...orders.map((o) => o.orderedAt.getTime()))) /
-                (24 * 60 * 60 * 1000)
-            ) || 1
-          )
-        )
-      : 60;
+    const daySpan = orderSummary.daySpan;
 
     const inventoryRadar = ingredients.map((ing) => {
       const ingBatches = batches.filter((b) => b.ingredientCode === ing.code);
@@ -1189,11 +1240,51 @@ export function createApp({
     });
   });
 
-  // 3b. List recent agent runs (batched approvals to eliminate N+1 queries)
+  const serializeAgentRunDetail = (
+    run: NonNullable<Awaited<ReturnType<StoreRepository['getAgentRun']>>>,
+    approval: Awaited<ReturnType<StoreRepository['getApprovalByRunId']>>
+  ) => ({
+    run_id: run.id,
+    parent_run_id: run.parentRunId,
+    mode: run.mode,
+    trigger_type: run.triggerType,
+    trigger_text: run.triggerText,
+    status: run.status,
+    used_fallback: run.usedFallback,
+    summary_text: run.summaryText,
+    tokens: {
+      tool_output_tokens: run.toolOutputTokens,
+      tool_budget_limit: 2500,
+      llm_input_tokens: run.llmInputTokens,
+      llm_output_tokens: run.llmOutputTokens,
+    },
+    trace: run.toolLogs,
+    approval: approval
+      ? {
+          id: approval.id,
+          status: approval.status,
+          proposed_payload: approval.proposedPayload,
+          rejected_candidates: approval.rejectedCandidates,
+          projection: approval.projection,
+          target_ingredient_code: approval.targetIngredientCode,
+          physical_stock_confirmed: approval.physicalStockConfirmed,
+          proposed_max_quota: approval.proposedMaxQuota,
+          modified_max_quota: approval.modifiedMaxQuota,
+          rejection_reason: approval.rejectionReason,
+          decided_at: approval.decidedAt,
+        }
+      : null,
+  });
+
+  // 3b. List recent agent runs (batched approvals + latest_run_detail to eliminate N+1 & client waterfall)
   app.get('/api/agent/runs', authMiddleware, async (req: AuthedRequest, res: Response) => {
     const storeRepo = getStoreRepo(req);
     const runs = await storeRepo.getRecentAgentRuns(12);
-    const approvalsByRun = await storeRepo.getApprovalsByRunIds(runs.map((r) => r.id));
+    const latestRunId = runs[0]?.id ?? null;
+    const [approvalsByRun, latestRunDetailRaw] = await Promise.all([
+      storeRepo.getApprovalsByRunIds(runs.map((r) => r.id)),
+      latestRunId ? storeRepo.getAgentRun(latestRunId) : Promise.resolve(null),
+    ]);
     const enriched = runs.map((r) => {
       const apr = approvalsByRun[r.id] ?? null;
       return {
@@ -1211,7 +1302,13 @@ export function createApp({
         headline: apr?.proposedPayload.headline ?? null,
       };
     });
-    res.json({ runs: enriched });
+    const latest_run_detail = latestRunDetailRaw
+      ? serializeAgentRunDetail(
+          latestRunDetailRaw,
+          approvalsByRun[latestRunDetailRaw.id] ?? null
+        )
+      : null;
+    res.json({ runs: enriched, latest_run_detail });
   });
 
   // 4. Trigger Agent Investigation
@@ -1259,38 +1356,7 @@ export function createApp({
       return;
     }
 
-    res.json({
-      run_id: run.id,
-      parent_run_id: run.parentRunId,
-      mode: run.mode,
-      trigger_type: run.triggerType,
-      trigger_text: run.triggerText,
-      status: run.status,
-      used_fallback: run.usedFallback,
-      summary_text: run.summaryText,
-      tokens: {
-        tool_output_tokens: run.toolOutputTokens,
-        tool_budget_limit: 2500,
-        llm_input_tokens: run.llmInputTokens,
-        llm_output_tokens: run.llmOutputTokens,
-      },
-      trace: run.toolLogs,
-      approval: approval
-        ? {
-            id: approval.id,
-            status: approval.status,
-            proposed_payload: approval.proposedPayload,
-            rejected_candidates: approval.rejectedCandidates,
-            projection: approval.projection,
-            target_ingredient_code: approval.targetIngredientCode,
-            physical_stock_confirmed: approval.physicalStockConfirmed,
-            proposed_max_quota: approval.proposedMaxQuota,
-            modified_max_quota: approval.modifiedMaxQuota,
-            rejection_reason: approval.rejectionReason,
-            decided_at: approval.decidedAt,
-          }
-        : null,
-    });
+    res.json(serializeAgentRunDetail(run, approval));
   });
 
   // 6. Human-in-the-Loop Decision Gate

@@ -1,13 +1,13 @@
 # Test Plan, Verification Strategy & Demo Readiness
-## `[Nama Produk Terpilih]` — *Autonomous Merchandising, Inventory & Profit Strategist Agent*
+## NALARIS, *Autonomous Merchandising, Inventory & Profit Strategist Agent*
 
 | Atribut | Nilai |
 |---|---|
-| **Versi Dokumen** | `v1.1 — Final Locked` |
-| **Tanggal** | 21 Desember 2026 |
-| **Kompetisi** | Tech League 2026 (GDG on Campus IPB University) — Cabang *Software Development* |
-| **Acuan Sinkronisasi** | [requirements.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/requirements.md) (`v1.3`), [design.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/design.md) (`v1.2`) |
-| **Status** | Terkunci untuk implementasi (*nama produk menyusul diskusi tim*) |
+| **Versi Dokumen** | `v2.1 (Sync with 9 Test Files, 43 Tests Passing)` |
+| **Tanggal** | 24 Desember 2026 |
+| **Kompetisi** | Tech League 2026 (GDG on Campus IPB University), Cabang *Software Development* |
+| **Acuan Sinkronisasi** | [requirements.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/requirements.md) (`v2.1`), [design.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/design.md) (`v2.1`) |
+| **Status** | Terkunci & Terverifikasi Hijau (`43/43` tests passing) |
 
 ---
 
@@ -262,3 +262,29 @@ WHERE expires_at <= NOW() AND status = 'AVAILABLE';
 - [ ] **Video cadangan *offline* sudah diunduh di laptop presenter** (Guidebook hal. 22: batas pemulihan kendala hanya **2 menit** sebelum wajib beralih ke video cadangan).
 - [ ] Kesiapan Q&A (*Penguasaan Teknis 25%*): setiap anggota tim mampu menjelaskan bagian kode, rumus ekonomi (`Rp430.000 → Rp542.000`, Kasavana-Smith `5,83%`, *pricing floor* darurat), peran Gemini vs *deterministic tools*, *Cross-Run Feedback Memory*, dan mekanisme kuota atomik.
 - [ ] *Live deployment* dijaga aktif minimal s.d. **19 Januari 2027 23.59 WIB** (akhir Voting Juara Favorit) dan diimbau tetap aktif sampai **Awarding 30 Januari 2027**.
+
+---
+
+## 8. Status Verifikasi *Test Suite* Aktual (`v2.1` per 24 Desember 2026)
+
+Seluruh pengujian otomatis kini berada di folder `be/tests/` (Vitest + Supertest) dan lulus **100% (`9 file`, `43 tests`)**:
+
+| File Test | Jumlah Test | Cakupan Utama |
+| --- | :---: | --- |
+| `be/tests/goldenDataset.test.ts` | 7 | Integritas Golden Dataset 60 hari & pola jam ramai/sepi |
+| `be/tests/economics.test.ts` | 5 | Golden Benchmark `Rp430.000 -> Rp542.000`, voucher Mode 1 (`CM 3,95%`), Kasavana-Smith `5,83%`, pricing floor & FEFO |
+| `be/tests/agentAndApi.test.ts` | 12 | Watchdog, percabangan Mode 1/2, anti-kanibalisasi, HITL Approve/Modify/Reject, kuota atomik, token audit `<= 2.500`, `resolveGeminiModel()`, isolasi error tool, CSV POS & SSRF-safe webhook |
+| `be/tests/authAndCatalog.test.ts` | 2 | Multi-tenant auth, isolasi toko, template usaha, Google Sheets import, R&D ideation & apply |
+| `be/tests/mlAndOperations.test.ts` | 6 | 4 model Local ML, Critic Agent, What-If baseline cache & paritas client-side, `buildSafeDatabaseUrl()`, `CachedStoreRepository`, agregasi `getOrderAnalyticsSummary()` (`getOrders()` 0x di Dashboard), eliminasi N+1 & `latest_run_detail` di `/api/agent/runs` |
+| `be/tests/wasteAnalytics.test.ts` | 2 | Deteksi batch kedaluwarsa, pengecualian dari `usable_qty`, log alasan waste, guardrail `400`/`404`/`409`, toko kosong |
+| `be/tests/ingredientProtection.test.ts` | 2 | `stockProtection` Mode 2, pemotongan kuota berlebih (100 -> 40), penghapusan upsell saat surplus aman = 0 |
+| `be/tests/channelSafety.test.ts` | 3 | Evaluasi 4 kanal (`SAFE`, `CLEARANCE_ONLY`, `LOSS_RISK`), paritas client-side, integrasi `GET /api/agent/runs/:runId` |
+| `be/tests/fbEconomicsExtensions.test.ts` | 4 | Pure helpers: `computeEffectiveUsageWithYield`, `computeInventoryVariance`, `computeFoodSafetyCutoff`, `calibrateConversionRate` |
+
+Perintah verifikasi resmi untuk struktur `be/` dan `fe/`:
+```powershell
+npm --prefix be run typecheck
+npm --prefix be test
+npm --prefix fe run typecheck
+npm --prefix fe run build
+```

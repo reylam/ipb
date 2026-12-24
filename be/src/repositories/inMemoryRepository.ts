@@ -594,6 +594,78 @@ export class InMemoryStoreRepository implements StoreRepository {
     return this.bucket.orders;
   }
 
+  async getOrderAnalyticsSummary(): Promise<{
+    totalOrders: number;
+    totalNewCustOrders: number;
+    daySpan: number;
+    byMenu: Record<
+      string,
+      {
+        menuCode: string;
+        qtySold: number;
+        ordersWithMenu: number;
+        newCustOrdersWithMenu: number;
+        coPurchaseOrdersWithMenu: number;
+      }
+    >;
+  }> {
+    const orders = this.bucket.orders;
+    const totalOrders = orders.length;
+    let totalNewCustOrders = 0;
+    let minMs = Infinity;
+    let maxMs = -Infinity;
+    const byMenu: Record<
+      string,
+      {
+        menuCode: string;
+        qtySold: number;
+        ordersWithMenu: number;
+        newCustOrdersWithMenu: number;
+        coPurchaseOrdersWithMenu: number;
+      }
+    > = {};
+
+    const ensure = (code: string) => {
+      if (!byMenu[code]) {
+        byMenu[code] = {
+          menuCode: code,
+          qtySold: 0,
+          ordersWithMenu: 0,
+          newCustOrdersWithMenu: 0,
+          coPurchaseOrdersWithMenu: 0,
+        };
+      }
+      return byMenu[code]!;
+    };
+
+    for (const o of orders) {
+      if (o.isNewCustomer) totalNewCustOrders += 1;
+      const ms = o.orderedAt.getTime();
+      if (ms < minMs) minMs = ms;
+      if (ms > maxMs) maxMs = ms;
+      const distinct = new Set(o.items.map((it) => it.menuCode));
+      for (const it of o.items) {
+        ensure(it.menuCode).qtySold += it.qty;
+      }
+      for (const code of distinct) {
+        const entry = ensure(code);
+        entry.ordersWithMenu += 1;
+        if (o.isNewCustomer) entry.newCustOrdersWithMenu += 1;
+        if (distinct.size > 1) entry.coPurchaseOrdersWithMenu += 1;
+      }
+    }
+
+    const daySpan =
+      totalOrders > 0
+        ? Math.max(
+            1,
+            Math.min(60, Math.round((maxMs - minMs) / (24 * 60 * 60 * 1000)) || 1)
+          )
+        : 60;
+
+    return { totalOrders, totalNewCustOrders, daySpan, byMenu };
+  }
+
   async getPromoRules(statuses?: RuleStatus[]): Promise<PromoRuleRecord[]> {
     const list = statuses
       ? this.bucket.promoRules.filter((r) => statuses.includes(r.status))

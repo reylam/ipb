@@ -295,3 +295,16 @@ export const whatIfSimulationSchema = z.object({
     .default('DIRECT_WEB'),
   voucher_rp: z.number().int().min(0).max(100000).optional().default(0),
 });
+
+export const wasteReasonSchema = z.enum([
+  'OVER_ORDERING',
+  'LOW_TRAFFIC',
+  'STORAGE_ISSUE',
+  'SUPPLIER_DEFECT',
+  'OVER_PREP',
+]);
+
+export const logBatchWasteSchema = z.object({
+  reason: wasteReasonSchema,
+  note: z.string().trim().max(240).optional(),
+});

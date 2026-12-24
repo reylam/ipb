@@ -117,3 +117,52 @@ export function simulateWhatIfMarginLocal(
     sensitivityCurve: curve,
   };
 }
+
+export type ChannelMarginStatus = 'SAFE' | 'CLEARANCE_ONLY' | 'LOSS_RISK';
+
+export interface ChannelPromoSafetyItemLocal {
+  channel: SalesChannelKey;
+  commissionRatePct: number;
+  netPriceRp: number;
+  netMarginFullHppRp: number;
+  netMarginIncrementalRp: number;
+  status: ChannelMarginStatus;
+}
+
+const CHANNEL_SAFETY_ORDER: SalesChannelKey[] = [
+  'DIRECT_WEB',
+  'SHOPEEFOOD',
+  'GOFOOD',
+  'GRABFOOD',
+];
+
+/**
+ * Exact client-side mirror of evaluateChannelPromoSafety from be/src/shared/economics.ts.
+ * Used as fallback for historical runs stored before channelSafety was attached server-side.
+ */
+export function evaluateChannelPromoSafetyLocal(params: {
+  promoPriceRp: number;
+  fullHppRp: number;
+  incrementalNewCostRp: number;
+}): ChannelPromoSafetyItemLocal[] {
+  return CHANNEL_SAFETY_ORDER.map((channel) => {
+    const rate = SALES_CHANNEL_COMMISSIONS[channel] ?? 0;
+    const netPriceRp = Math.round(params.promoPriceRp * (1 - rate));
+    const netMarginFullHppRp = netPriceRp - params.fullHppRp;
+    const netMarginIncrementalRp = netPriceRp - params.incrementalNewCostRp;
+    const status: ChannelMarginStatus =
+      netPriceRp > params.fullHppRp
+        ? 'SAFE'
+        : netPriceRp > params.incrementalNewCostRp
+          ? 'CLEARANCE_ONLY'
+          : 'LOSS_RISK';
+    return {
+      channel,
+      commissionRatePct: round2(rate * 100),
+      netPriceRp,
+      netMarginFullHppRp,
+      netMarginIncrementalRp,
+      status,
+    };
+  });
+}

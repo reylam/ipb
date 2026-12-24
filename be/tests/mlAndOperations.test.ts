@@ -311,8 +311,18 @@ describe('Local ML Engine, Multi-Agent Critic & Live Operations Control Center',
     expect(getOrdersCalls).toBe(1);
 
     getOrdersCalls = 0;
-    await request(app).get('/api/dashboard/overview').expect(200);
-    expect(getOrdersCalls).toBe(1);
+    let summaryCalls = 0;
+    const origSummary = repo.getOrderAnalyticsSummary.bind(repo);
+    repo.getOrderAnalyticsSummary = async () => {
+      summaryCalls += 1;
+      return origSummary();
+    };
+    const overviewRes = await request(app).get('/api/dashboard/overview').expect(200);
+    // Dashboard now aggregates via getOrderAnalyticsSummary() without pulling 14k+ raw order rows
+    expect(getOrdersCalls).toBe(0);
+    expect(summaryCalls).toBe(1);
+    expect(overviewRes.body.kpis.total_orders_60d).toBeGreaterThan(0);
+    expect(overviewRes.body.menu_matrix.items.length).toBeGreaterThan(0);
   });
 
   it('CachedStoreRepository deduplicates concurrent reads, invalidates on mutation, isolates tenants, and eliminates N+1 on /api/agent/runs', async () => {
@@ -437,5 +447,30 @@ describe('Local ML Engine, Multi-Agent Critic & Live Operations Control Center',
     expect(runsRes.body.runs.length).toBeGreaterThanOrEqual(2);
     expect(approvalSingleCalls).toBe(0);
     expect(approvalBatchCalls).toBe(1);
+    // Also returns latest_run_detail in the same single round-trip (no client waterfall)
+    expect(runsRes.body.latest_run_detail).not.toBeNull();
+    expect(runsRes.body.latest_run_detail.run_id).toBe(runsRes.body.runs[0].run_id);
+    expect(runsRes.body.latest_run_detail.trace.length).toBeGreaterThan(0);
+
+    // Repeating GET /api/agent/runs hits CachedStoreRepository for approvals batch
+    await request(app).get('/api/agent/runs').expect(200);
+    expect(approvalBatchCalls).toBe(1);
+
+    // Edge case 3: Empty store (0 orders) returns clean default summary
+    const emptyTenant = await raw.createUserWithStore({
+      email: 'empty@example.com',
+      passwordHash: 'hash',
+      fullName: 'Empty Owner',
+      storeName: 'Kafe Kosong',
+      storeSlug: 'kafe-kosong',
+      businessType: 'CUSTOM',
+    });
+    const emptySummary = await cached.forStore(emptyTenant.store.id).getOrderAnalyticsSummary();
+    expect(emptySummary).toEqual({
+      totalOrders: 0,
+      totalNewCustOrders: 0,
+      daySpan: 60,
+      byMenu: {},
+    });
   });
 });

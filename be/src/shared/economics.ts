@@ -1,7 +1,13 @@
 import type {
+  ChannelMarginStatus,
+  ChannelPromoSafetyItem,
+  ConversionCalibrationResult,
   FefoDeductionResult,
   FefoDeductionStep,
+  FoodSafetyCutoffResult,
   IngredientBatchSnapshot,
+  InventoryVarianceResult,
+  InventoryVarianceStatus,
   MenuEconomicsInput,
   MenuEconomicsOutput,
   MenuQuadrant,
@@ -453,5 +459,163 @@ export function computeFefoDeductionPlan(
     steps,
     totalDeducted: Math.max(0, Math.round((requiredQty - remainingToDeduct) * 1000) / 1000),
     shortfall: Math.max(0, Math.round(remainingToDeduct * 1000) / 1000),
+  };
+}
+
+const CHANNEL_SAFETY_ORDER: SalesChannel[] = [
+  'DIRECT_WEB',
+  'SHOPEEFOOD',
+  'GOFOOD',
+  'GRABFOOD',
+];
+
+/**
+ * Evaluates whether a clearance/upsell promo price remains profitable or
+ * creates a loss after each sales channel's commission deduction.
+ */
+export function evaluateChannelPromoSafety(params: {
+  promoPriceRp: number;
+  fullHppRp: number;
+  incrementalNewCostRp: number;
+}): ChannelPromoSafetyItem[] {
+  return CHANNEL_SAFETY_ORDER.map((channel) => {
+    const rate = SALES_CHANNEL_COMMISSIONS[channel] ?? 0;
+    const netPriceRp = Math.round(params.promoPriceRp * (1 - rate));
+    const netMarginFullHppRp = netPriceRp - params.fullHppRp;
+    const netMarginIncrementalRp = netPriceRp - params.incrementalNewCostRp;
+    const status: ChannelMarginStatus =
+      netPriceRp > params.fullHppRp
+        ? 'SAFE'
+        : netPriceRp > params.incrementalNewCostRp
+          ? 'CLEARANCE_ONLY'
+          : 'LOSS_RISK';
+    return {
+      channel,
+      commissionRatePct: round2(rate * 100),
+      netPriceRp,
+      netMarginFullHppRp,
+      netMarginIncrementalRp,
+      status,
+    };
+  });
+}
+
+/**
+ * Adjusts theoretical recipe consumption for real-world kitchen yield loss
+ * (spillage, trimming, pouring residue). Clamps loss rate safely to [0, 0.5].
+ */
+export function computeEffectiveUsageWithYield(
+  theoreticalQty: number,
+  yieldLossRate = 0
+): number {
+  if (theoreticalQty <= 0) return 0;
+  const safeLossRate = Math.min(0.5, Math.max(0, yieldLossRate));
+  return round2(theoreticalQty / (1 - safeLossRate));
+}
+
+/**
+ * Compares system theoretical stock against physical count to surface
+ * variance and inventory accuracy rate.
+ */
+export function computeInventoryVariance(params: {
+  theoreticalStockQty: number;
+  physicalStockQty: number;
+}): InventoryVarianceResult {
+  const varianceQty = round2(params.physicalStockQty - params.theoreticalStockQty);
+  const variancePct =
+    params.theoreticalStockQty > 0
+      ? round2((Math.abs(varianceQty) / params.theoreticalStockQty) * 100)
+      : params.physicalStockQty > 0
+        ? 100
+        : 0;
+  const accuracyRatePct = round2(Math.max(0, 100 - variancePct));
+  const status: InventoryVarianceStatus =
+    variancePct <= 3 ? 'ACCURATE' : variancePct <= 8 ? 'WATCH' : 'LEAKAGE_ALERT';
+
+  return {
+    theoreticalStockQty: params.theoreticalStockQty,
+    physicalStockQty: params.physicalStockQty,
+    varianceQty,
+    variancePct,
+    accuracyRatePct,
+    status,
+  };
+}
+
+/**
+ * Sub-day food safety gate accounting for preparation lead time and safety buffer
+ * before a batch reaches expiry.
+ */
+export function computeFoodSafetyCutoff(params: {
+  expiresAt: Date;
+  prepTimeMinutes?: number;
+  safetyMarginMinutes?: number;
+  now?: Date;
+}): FoodSafetyCutoffResult {
+  const now = params.now ?? new Date();
+  const prep = Math.max(0, params.prepTimeMinutes ?? 0);
+  const buffer = Math.max(0, params.safetyMarginMinutes ?? 120);
+  const cutoffMs = params.expiresAt.getTime() - (prep + buffer) * 60_000;
+  const safeCutoffAt = new Date(cutoffMs);
+  const remainingSafeMinutes = Math.round((cutoffMs - now.getTime()) / 60_000);
+
+  if (params.expiresAt.getTime() <= now.getTime()) {
+    return {
+      allowed: false,
+      safeCutoffAt,
+      remainingSafeMinutes,
+      reason: 'EXPIRED',
+    };
+  }
+  if (cutoffMs <= now.getTime()) {
+    return {
+      allowed: false,
+      safeCutoffAt,
+      remainingSafeMinutes,
+      reason: 'PAST_CUTOFF',
+    };
+  }
+  return {
+    allowed: true,
+    safeCutoffAt,
+    remainingSafeMinutes,
+    reason: 'SAFE',
+  };
+}
+
+/**
+ * Closed-loop conversion rate calibrator blending prior assumption with
+ * realized post-promo conversion percentages (bounded to [5%, 80%]).
+ */
+export function calibrateConversionRate(params: {
+  priorRatePct: number;
+  historicalActualRatesPct: number[];
+  weight?: number;
+}): ConversionCalibrationResult {
+  const valid = params.historicalActualRatesPct.filter((v) => Number.isFinite(v) && v >= 0);
+  if (valid.length === 0) {
+    return {
+      priorRatePct: params.priorRatePct,
+      calibratedRatePct: params.priorRatePct,
+      sampleCount: 0,
+      avgActualRatePct: null,
+      forecastErrorMapePct: null,
+    };
+  }
+
+  const w = Math.min(1, Math.max(0, params.weight ?? 0.6));
+  const avgActual = valid.reduce((sum, v) => sum + v, 0) / valid.length;
+  const rawBlended = (1 - w) * params.priorRatePct + w * avgActual;
+  const calibratedRatePct = round2(Math.min(80, Math.max(5, rawBlended)));
+  const mape =
+    valid.reduce((sum, actual) => sum + Math.abs(actual - params.priorRatePct) / Math.max(1, actual), 0) /
+    valid.length;
+
+  return {
+    priorRatePct: params.priorRatePct,
+    calibratedRatePct,
+    sampleCount: valid.length,
+    avgActualRatePct: round2(avgActual),
+    forecastErrorMapePct: round2(mape * 100),
   };
 }

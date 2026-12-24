@@ -2,6 +2,7 @@ import {
   classifyMenusKasavanaSmith,
   computeMenuEconomics,
   estimateTokens,
+  evaluateChannelPromoSafety,
   evaluatePricingFloor,
   MAX_BASELINE_ATTACH_RATE_PCT,
   OFFPEAK_END_HOUR,
@@ -395,8 +396,8 @@ export async function runScanInventoryRadar(
     traceFacts: [
       `${ing.name}: stok layak pakai ${fmtStockQty(usableStock, ing.unit)}, pemakaian ${fmtStockQty(avgDailyUsageRounded, ing.unit)}/hari (DOI ${doiDays} vs DTE ${dteDays} hari)`,
       isOverstock
-        ? `Terdeteksi surplus ${fmtStockQty(surplusQty, ing.unit)} senilai ${fmtRp(surplusValueRp)} berisiko basi`
-        : 'Tidak ada surplus berisiko kedaluwarsa saat ini',
+        ? `Surplus aman untuk promo: ${fmtStockQty(surplusQty, ing.unit)} (dikunci untuk menu prioritas: ${fmtStockQty(Math.max(0, usableStock - surplusQty), ing.unit)})`
+        : 'Stok dalam batas aman; seluruh stok dikunci untuk kebutuhan reguler menu prioritas',
       `${blockedExpiredBatches.length} batch yang sudah kedaluwarsa otomatis dikunci agar tidak dipakai atau dijual`,
     ],
     traceRationale: isOverstock
@@ -851,6 +852,33 @@ export async function runSimulateProfitScenarios(
       dteDays,
       productionMode: upsellMenu.productionMode,
       maxQuotaOverride: args.max_quota,
+    });
+
+    const totalUsableQty = Math.round(cache.lastRadar?.usableStockMl ?? surplusMl);
+    const safeClearanceSurplusQty = Math.max(0, Math.round(surplusMl));
+    const reservedForPriorityMenusQty = Math.max(
+      0,
+      Math.round(totalUsableQty - safeClearanceSurplusQty)
+    );
+    const protectedMenuNames = [...milkMenus]
+      .sort((a, b) => (qtyByMenu.get(b.code) ?? 0) - (qtyByMenu.get(a.code) ?? 0))
+      .slice(0, 4)
+      .map((m) => m.name);
+
+    proj.stockProtection = {
+      ingredientCode: milk.code,
+      ingredientName: milk.name,
+      unit: milk.unit,
+      totalUsableQty,
+      reservedForPriorityMenusQty,
+      safeClearanceSurplusQty,
+      protectedMenuNames,
+    };
+
+    proj.channelSafety = evaluateChannelPromoSafety({
+      promoPriceRp: proj.promoPriceRp,
+      fullHppRp: proj.fullHppRp,
+      incrementalNewCostRp: proj.incrementalNewCostRp,
     });
 
     cache.lastProjection = proj;

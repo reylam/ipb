@@ -1,14 +1,14 @@
 # Software Requirements Specification (SRS)
-## `[Nama Produk Terpilih]` — *Autonomous Merchandising, Inventory & Profit Strategist Agent*
+## NALARIS, *Autonomous Merchandising, Inventory & Profit Strategist Agent*
 
 | Atribut | Nilai |
 |---|---|
-| **Versi Dokumen** | `v1.3 — Final Locked Baseline` |
-| **Tanggal** | 21 Desember 2026 |
-| **Kompetisi** | Tech League 2026 (GDG on Campus IPB University) — Cabang *Software Development* |
+| **Versi Dokumen** | `v2.1 (Sync with Split be/ + fe/, Guardrails & Perf Optimization)` |
+| **Tanggal** | 24 Desember 2026 |
+| **Kompetisi** | Tech League 2026 (GDG on Campus IPB University), Cabang *Software Development* |
 | **Tema** | *"Agentic Era: Human-AI Collaboration in the Digital Economy"* |
-| **Status** | Terkunci untuk implementasi (*nama produk menyusul diskusi tim*) |
-| **Dokumen Terkait** | `docs/design.md` (`v1.2`), `docs/test-plan.md` (`v1.1`), Proposal Teknis (terpisah) |
+| **Status** | Terkunci & Tersinkronisasi dengan Implementasi Aktual |
+| **Dokumen Terkait** | `docs/design.md` (`v2.1`), `docs/test-plan.md` (`v2.1`), Proposal Teknis (terpisah) |
 
 ---
 
@@ -497,3 +497,27 @@ Penyelarasan cakupan produk final **NALARIS** yang telah diimplementasikan dan d
    - **Operasional Live & Simulator What-If** (`/operations`): kontrol *Pause/Aktifkan* promo & upsell aktif, pantau struk masuk real-time, uji sensitivitas harga lintas kanal (*Direct/GoFood/GrabFood/ShopeeFood*), dan lihat output model ML lokal.
    - **Evaluasi Telemetri Riil + QR Code Toko + Laporan Eksekutif PDF**: QR Code `/toko/:slug` siap scan di meja kasir/poster, telemetri transaksi riil berdampingan dengan simulasi Hari+3, serta ekspor Laporan Eksekutif siap cetak PDF.
    - **Webhook Eksternal HTTPS**: notifikasi otomatis ke Discord/Slack/n8n setelah keputusan HITL disetujui pemilik.
+
+---
+
+## 10. Addendum Sinkronisasi v2.1 (Pembaruan 24 Desember 2026)
+
+Seluruh perubahan terbaru dari tim (termasuk restrukturisasi oleh Rey serta penguatan guardrail & performa):
+
+1. **Pemisahan Repositori Standalone (`be/` & `fe/`):**
+   - Struktur monorepo lama (`apps/api`, `apps/web`, `packages/shared`) resmi dipecah menjadi 2 aplikasi mandiri: `be/` (Express 5, Prisma, Vitest, serta `be/src/shared/`) dan `fe/` (React 18, Vite, Tailwind CSS).
+   - Redesain tampilan publik dan portal pemilik di `fe/` dengan tata letak bersih, tab katalog dan form *Add Menu* yang *sticky*, serta *route-level code splitting*.
+2. **Pencatatan & Analisis Penyebab *Food Waste* (`Catalog & Stock`):**
+   - Batch kedaluwarsa (`EXPIRED_BLOCKED` atau melewati `expiresAt`) otomatis dikunci dari `usable_qty` dan masuk ke ringkasan `waste_summary` (`GET /api/catalog`).
+   - Pemilik dapat mengonfirmasi penyebab waste per batch (`OVER_ORDERING`, `LOW_TRAFFIC`, `STORAGE_ISSUE`, `SUPPLIER_DEFECT`, `OVER_PREP`) melalui `PATCH /api/catalog/batches/:id/waste` lengkap dengan saran pencegahan konkret.
+3. **Perlindungan Cadangan Bahan Menu Prioritas (Anti-Kanibalisasi Bahan Bersama):**
+   - Proyeksi Mode 2 menampilkan rincian transparan **Total Usable**, **Locked (Menu Prioritas)**, dan **Safe Surplus** (`stockProtection`) di gerbang HITL (`4. Physical Stock Check & Quota`).
+   - Critic Agent kini menjalankan **6 guardrail keras** (penambahan Check #6 `SHARED_INGREDIENT_PROTECTION`) yang otomatis memotong kuota berlebih atau menghapus upsell bila surplus aman = 0.
+4. **Indikator Keamanan Margin Lintas Kanal di Gerbang HITL:**
+   - Proyeksi Mode 2 menyertakan evaluasi margin bersih pada 4 kanal (`Direct / Web 0%`, `ShopeeFood 15%`, `GoFood 20%`, `GrabFood 20%`) dengan status `SAFE`, `CLEARANCE_ONLY`, atau `LOSS_RISK`, lengkap dengan mirror lokal di frontend agar run historis tetap menampilkan indikator.
+5. **Helper Ekonomi F&B Murni (`be/src/shared/economics.ts`):**
+   - Menambahkan 4 fungsi deterministik siap pakai (belum mengubah UI): `computeEffectiveUsageWithYield`, `computeInventoryVariance`, `computeFoodSafetyCutoff`, dan `calibrateConversionRate`.
+6. **Optimasi Performa & Stabilitas API:**
+   - What-If simulator berjalan instan (`< 1 ms`) di client-side (`fe/src/lib/whatIfEngine.ts`) dengan paritas 100% terhadap backend.
+   - `resolveGeminiModel()` otomatis menormalisasi alias model lama (`gemini-2.5-*`, `gemini-2.0-*`, `gemini-1.5-*`) ke `gemini-4-hydrogen` dan menjaga pesan *trace* tetap ramah pemilik toko.
+   - Optimasi Supabase pool (`connection_limit=5`, `pool_timeout=20`, auto `pgbouncer=true` di port `6543`), cache terpusat `CachedStoreRepository` (TTL 60 detik + *in-flight deduplication*), agregasi SQL `getOrderAnalyticsSummary()` untuk Dashboard, eliminasi N+1 (`getApprovalsByRunIds`) & `latest_run_detail` untuk `/agent`, serta optimasi penulisan log tool pada `Full Audit`.

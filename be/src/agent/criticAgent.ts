@@ -156,6 +156,54 @@ export async function runCriticAuditAndRevise(
       : 'Tidak ada draf PO berisiko overstock pada siklus ini.',
   });
 
+  // Check 6: Shared Ingredient Protection (hard cap clearance quota to safe surplus so priority menus never stock out)
+  let sharedProtectionOk = true;
+  let finalUpsells = filteredUpsells;
+  const stockProtection =
+    cache.lastProjection?.mode === 'MODE_2_OVERSTOCK'
+      ? cache.lastProjection.stockProtection
+      : undefined;
+
+  if (stockProtection) {
+    const safeSurplus = Math.max(0, stockProtection.safeClearanceSurplusQty);
+    finalUpsells = filteredUpsells.filter((u) => {
+      const target = menuByCode.get(u.upsellMenuCode);
+      const rec = target?.recipes.find(
+        (r) => r.ingredientCode === stockProtection.ingredientCode
+      );
+      if (!target || !rec || rec.qtyPerServing <= 0) return true;
+
+      const safeMaxQuota = Math.floor(safeSurplus / rec.qtyPerServing);
+      if (safeMaxQuota <= 0) {
+        sharedProtectionOk = false;
+        revisionsApplied.push(
+          `Menghapus upsell ${target.name} karena seluruh stok ${stockProtection.ingredientName} masih dibutuhkan menu prioritas.`
+        );
+        return false;
+      }
+      if (u.maxQuota > safeMaxQuota) {
+        const oldQuota = u.maxQuota;
+        u.maxQuota = safeMaxQuota;
+        sharedProtectionOk = false;
+        revisionsApplied.push(
+          `Membatasi kuota ${target.name} dari ${oldQuota} ke ${safeMaxQuota} porsi agar cadangan ${stockProtection.ingredientName} untuk menu prioritas tetap aman.`
+        );
+      }
+      return true;
+    });
+  }
+
+  checks.push({
+    code: 'SHARED_INGREDIENT_PROTECTION',
+    label: 'Perlindungan Stok Bahan Menu Prioritas',
+    passed: sharedProtectionOk,
+    note: stockProtection
+      ? sharedProtectionOk
+        ? `Kuota promo berada di dalam surplus aman (${stockProtection.safeClearanceSurplusQty.toLocaleString('id-ID')} ${stockProtection.unit}); cadangan menu prioritas terkunci.`
+        : 'Kuota promo otomatis dikurangi atau dihapus agar kebutuhan bahan menu prioritas tidak terganggu.'
+      : 'Tidak ada perebutan bahan kritis pada siklus ini.',
+  });
+
   const passedCount = checks.filter((c) => c.passed).length;
   const score = Math.max(60, Math.round((passedCount / checks.length) * 100) + (revisionsApplied.length > 0 ? 10 : 0));
   const clampedScore = Math.min(100, score);
@@ -179,7 +227,7 @@ export async function runCriticAuditAndRevise(
 
   const revisedPayload: StagedProposedPayload = {
     ...payload,
-    upsellActions: filteredUpsells,
+    upsellActions: finalUpsells,
     purchaseOrderDraft: po,
     criticAudit: audit,
   };

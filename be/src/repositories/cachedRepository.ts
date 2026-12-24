@@ -21,6 +21,7 @@ import type {
   CreateUserWithStoreInput,
   IngredientRecord,
   MenuRecord,
+  OrderAnalyticsSummary,
   OrderRecord,
   PromoRuleRecord,
   StagedProposedPayload,
@@ -98,6 +99,16 @@ export class CachedStoreRepository implements StoreRepository {
       const k = this.key(resource, scopeStoreId);
       this.state.entries.delete(k);
       this.state.inflight.delete(k);
+    }
+  }
+
+  private invalidatePrefix(prefixResource: string, scopeStoreId = this.storeId): void {
+    const prefix = `${scopeStoreId}:${prefixResource}`;
+    for (const k of this.state.entries.keys()) {
+      if (k.startsWith(prefix)) this.state.entries.delete(k);
+    }
+    for (const k of this.state.inflight.keys()) {
+      if (k.startsWith(prefix)) this.state.inflight.delete(k);
     }
   }
 
@@ -214,7 +225,7 @@ export class CachedStoreRepository implements StoreRepository {
 
   async deleteMenu(id: string): Promise<void> {
     await this.inner.deleteMenu(id);
-    this.invalidate(['menus', 'promos', 'upsells']);
+    this.invalidate(['menus', 'promos', 'upsells', 'orderSummary']);
   }
 
   async importOrders(
@@ -227,7 +238,7 @@ export class CachedStoreRepository implements StoreRepository {
     }[]
   ): Promise<{ importedOrders: number; importedItems: number; skippedReceipts: number }> {
     const res = await this.inner.importOrders(orders);
-    this.invalidate(['orders']);
+    this.invalidate(['orders', 'orderSummary']);
     return res;
   }
 
@@ -262,6 +273,10 @@ export class CachedStoreRepository implements StoreRepository {
     return this.getCached('orders', () => this.inner.getOrders());
   }
 
+  getOrderAnalyticsSummary(): Promise<OrderAnalyticsSummary> {
+    return this.getCached('orderSummary', () => this.inner.getOrderAnalyticsSummary());
+  }
+
   async getPromoRules(statuses?: RuleStatus[]): Promise<PromoRuleRecord[]> {
     const all = await this.getCached('promos', () => this.inner.getPromoRules());
     if (!statuses) return all;
@@ -293,25 +308,29 @@ export class CachedStoreRepository implements StoreRepository {
     return all.slice(0, limit);
   }
 
-  createAgentRun(input: {
+  async createAgentRun(input: {
     parentRunId?: string | null;
     mode: AgentMode;
     triggerType: string;
     triggerText: string;
   }): Promise<AgentRunRecord> {
-    return this.inner.createAgentRun(input);
+    const run = await this.inner.createAgentRun(input);
+    this.invalidatePrefix('recentRuns');
+    return run;
   }
 
-  appendToolLog(
+  async appendToolLog(
     runId: string,
     step: Omit<AgentTraceStep, 'stepOrder'> & {
       rawInput: Record<string, unknown>;
     }
   ): Promise<AgentTraceStep> {
-    return this.inner.appendToolLog(runId, step);
+    const log = await this.inner.appendToolLog(runId, step);
+    this.invalidate([`run:${runId}`]);
+    return log;
   }
 
-  updateAgentRun(
+  async updateAgentRun(
     runId: string,
     patch: Partial<{
       mode: AgentMode;
@@ -324,19 +343,24 @@ export class CachedStoreRepository implements StoreRepository {
       finishedAt: Date;
     }>
   ): Promise<AgentRunRecord> {
-    return this.inner.updateAgentRun(runId, patch);
+    const updated = await this.inner.updateAgentRun(runId, patch);
+    this.invalidate([`run:${runId}`]);
+    this.invalidatePrefix('recentRuns');
+    return updated;
   }
 
   getAgentRun(runId: string): Promise<AgentRunRecord | null> {
-    return this.inner.getAgentRun(runId);
+    return this.getCached(`run:${runId}`, () => this.inner.getAgentRun(runId));
   }
 
   getLatestAgentRun(): Promise<AgentRunRecord | null> {
     return this.inner.getLatestAgentRun();
   }
 
-  getRecentAgentRuns(limit?: number): Promise<AgentRunRecord[]> {
-    return this.inner.getRecentAgentRuns(limit);
+  getRecentAgentRuns(limit = 10): Promise<AgentRunRecord[]> {
+    return this.getCached(`recentRuns:${limit}`, () =>
+      this.inner.getRecentAgentRuns(limit)
+    );
   }
 
   async createStagedApproval(input: {
@@ -348,31 +372,40 @@ export class CachedStoreRepository implements StoreRepository {
     proposedMaxQuota?: number | null;
   }): Promise<ApprovalRecord> {
     const approval = await this.inner.createStagedApproval(input);
-    this.invalidate(['promos', 'upsells']);
+    this.invalidate(['promos', 'upsells', `approvalByRun:${input.runId}`]);
+    this.invalidatePrefix('approvalsBatch:');
+    this.invalidatePrefix('approvedApprovals');
     return approval;
   }
 
   getApprovalByRunId(runId: string): Promise<ApprovalRecord | null> {
-    return this.inner.getApprovalByRunId(runId);
+    return this.getCached(`approvalByRun:${runId}`, () =>
+      this.inner.getApprovalByRunId(runId)
+    );
   }
 
   getApprovalsByRunIds(runIds: string[]): Promise<Record<string, ApprovalRecord>> {
-    return this.inner.getApprovalsByRunIds(runIds);
+    if (runIds.length === 0) return Promise.resolve({});
+    const key = `approvalsBatch:${[...runIds].sort().join(',')}`;
+    return this.getCached(key, () => this.inner.getApprovalsByRunIds(runIds));
   }
 
   getApprovalById(approvalId: string): Promise<ApprovalRecord | null> {
     return this.inner.getApprovalById(approvalId);
   }
 
-  getApprovedApprovals(limit?: number): Promise<ApprovalRecord[]> {
-    return this.inner.getApprovedApprovals(limit);
+  getApprovedApprovals(limit = 10): Promise<ApprovalRecord[]> {
+    return this.getCached(`approvedApprovals:${limit}`, () =>
+      this.inner.getApprovedApprovals(limit)
+    );
   }
 
-  saveEvaluationSnapshot(
+  async saveEvaluationSnapshot(
     approvalId: string,
     snapshot: Record<string, unknown>
   ): Promise<void> {
-    return this.inner.saveEvaluationSnapshot(approvalId, snapshot);
+    await this.inner.saveEvaluationSnapshot(approvalId, snapshot);
+    this.invalidatePrefix('approvedApprovals');
   }
 
   async applyHitlDecision(input: {
@@ -383,7 +416,17 @@ export class CachedStoreRepository implements StoreRepository {
     rejectionReason?: string;
   }): Promise<ApprovalRecord> {
     const approval = await this.inner.applyHitlDecision(input);
-    this.invalidate(['promos', 'upsells', 'rejections', 'batches']);
+    this.invalidate([
+      'promos',
+      'upsells',
+      'rejections',
+      'batches',
+      `run:${input.runId}`,
+      `approvalByRun:${input.runId}`,
+    ]);
+    this.invalidatePrefix('recentRuns');
+    this.invalidatePrefix('approvalsBatch:');
+    this.invalidatePrefix('approvedApprovals');
     return approval;
   }
 
@@ -391,7 +434,7 @@ export class CachedStoreRepository implements StoreRepository {
     input: AtomicCheckoutInput
   ): Promise<AtomicCheckoutOutput> {
     const result = await this.inner.executeAtomicCheckout(input);
-    this.invalidate(['orders', 'batches', 'upsells']);
+    this.invalidate(['orders', 'orderSummary', 'batches', 'upsells']);
     return result;
   }
 }

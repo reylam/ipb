@@ -14,6 +14,13 @@ export type ProductionMode =
 
 export type BatchStatus = 'AVAILABLE' | 'EXPIRED_BLOCKED' | 'DEPLETED';
 
+export type WasteReasonCode =
+  | 'OVER_ORDERING'
+  | 'LOW_TRAFFIC'
+  | 'STORAGE_ISSUE'
+  | 'SUPPLIER_DEFECT'
+  | 'OVER_PREP';
+
 export type SalesChannel = 'DIRECT_WEB' | 'GOFOOD' | 'GRABFOOD' | 'SHOPEEFOOD';
 
 export type PromoRuleType =
@@ -167,6 +174,53 @@ export interface ScenarioRow {
   wasteReductionPct: number;
 }
 
+export interface IngredientProtectionSummary {
+  ingredientCode: string;
+  ingredientName: string;
+  unit: string;
+  totalUsableQty: number;
+  reservedForPriorityMenusQty: number;
+  safeClearanceSurplusQty: number;
+  protectedMenuNames: string[];
+}
+
+export type ChannelMarginStatus = 'SAFE' | 'CLEARANCE_ONLY' | 'LOSS_RISK';
+
+export type InventoryVarianceStatus = 'ACCURATE' | 'WATCH' | 'LEAKAGE_ALERT';
+
+export interface InventoryVarianceResult {
+  theoreticalStockQty: number;
+  physicalStockQty: number;
+  varianceQty: number;
+  variancePct: number;
+  accuracyRatePct: number;
+  status: InventoryVarianceStatus;
+}
+
+export interface FoodSafetyCutoffResult {
+  allowed: boolean;
+  safeCutoffAt: Date;
+  remainingSafeMinutes: number;
+  reason: 'SAFE' | 'PAST_CUTOFF' | 'EXPIRED';
+}
+
+export interface ConversionCalibrationResult {
+  priorRatePct: number;
+  calibratedRatePct: number;
+  sampleCount: number;
+  avgActualRatePct: number | null;
+  forecastErrorMapePct: number | null;
+}
+
+export interface ChannelPromoSafetyItem {
+  channel: SalesChannel;
+  commissionRatePct: number;
+  netPriceRp: number;
+  netMarginFullHppRp: number;
+  netMarginIncrementalRp: number;
+  status: ChannelMarginStatus;
+}
+
 export interface Mode2ProjectionResult {
   mode: 'MODE_2_OVERSTOCK';
   horizonLabel: string;
@@ -182,6 +236,8 @@ export interface Mode2ProjectionResult {
   incrementalNewCostRp: number;
   productionMode: ProductionMode;
   scenarios: ScenarioRow[];
+  stockProtection?: IngredientProtectionSummary;
+  channelSafety?: ChannelPromoSafetyItem[];
 }
 
 export interface Mode1ScenarioRow {
