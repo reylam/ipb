@@ -6,6 +6,8 @@ import { createApp } from '../src/app.js';
 import {
   createGenerateContentClient,
   DEFAULT_GEMINI_MODEL,
+  detectModeFromTrigger,
+  extractMenuExclusionsFromReasons,
   resolveGeminiModel,
   type GeminiClientLike,
 } from '../src/agent/orchestrator.js';
@@ -706,5 +708,65 @@ describe('Agent Behavior, Token Audit, HITL, Watchdog & Edge Cases', () => {
       .send({ decision: 'APPROVE', physical_stock_confirmed: 22 })
       .expect(409);
     expect(repeat.body.error.code).toBe('ALREADY_DECIDED');
+  });
+
+  it('Re-plan logic handles negation, casual depletion phrases, and avoids stacking (Re-plan: ...)', async () => {
+    // Normal: positive overstock keyword triggers MODE_2_OVERSTOCK
+    expect(
+      detectModeFromTrigger('FREE_TEXT', 'susu naik 20% (Re-plan: susunya basi)')
+    ).toBe('MODE_2_OVERSTOCK');
+
+    // Edge case 1: negated overstock phrase reverts to base trigger mode
+    expect(
+      detectModeFromTrigger('FREE_TEXT', 'susu naik 20% (Re-plan: susunya gajadi basi)')
+    ).toBe('MODE_1_COST_SPIKE');
+    expect(
+      detectModeFromTrigger('FREE_TEXT', 'susu naik 20% (Re-plan: tidak basi kok)')
+    ).toBe('MODE_1_COST_SPIKE');
+
+    // Edge case 2: casual depletion phrasing ("kopinya abis") excludes coffee menu only
+    const excluded = extractMenuExclusionsFromReasons(
+      ['kopinya abis'],
+      [
+        { code: 'M07', name: 'Es Kopi Susu Botol' },
+        { code: 'M04', name: 'Choux Cream Vanilla' },
+      ]
+    );
+    expect(excluded).toEqual(['M07']);
+
+    // Edge case 3: repeated re-plans do not stack "(Re-plan: ...)" notes
+    const app = createApp({ repo, orchestratorOptions: { geminiClient: null } });
+    const first = await request(app)
+      .post('/api/agent/runs')
+      .send({ trigger_type: 'FREE_TEXT', trigger_text: 'susu naik 20%' })
+      .expect(202);
+
+    const rej1 = await request(app)
+      .post(`/api/agent/runs/${first.body.run_id}/decision`)
+      .send({
+        decision: 'REJECT',
+        rejection_reason: 'susunya basi',
+        trigger_replan: true,
+      })
+      .expect(200);
+    const secondRunId = rej1.body.replan_run_id as string;
+
+    const rej2 = await request(app)
+      .post(`/api/agent/runs/${secondRunId}/decision`)
+      .send({
+        decision: 'REJECT',
+        rejection_reason: 'susunya gajadi basi',
+        trigger_replan: true,
+      })
+      .expect(200);
+    const thirdRunId = rej2.body.replan_run_id as string;
+
+    const thirdRun = await request(app)
+      .get(`/api/agent/runs/${thirdRunId}`)
+      .expect(200);
+    const occurrences = (thirdRun.body.trigger_text.match(/\(Re-plan:/gi) ?? []).length;
+    expect(occurrences).toBe(1);
+    expect(thirdRun.body.trigger_text).toBe('susu naik 20% (Re-plan: susunya gajadi basi)');
+    expect(thirdRun.body.mode).toBe('MODE_1_COST_SPIKE');
   });
 });

@@ -249,7 +249,21 @@ export function detectModeFromTrigger(
   if (triggerType === 'PRESET_MODE_1') return 'MODE_1_COST_SPIKE';
   if (isOffDomainPrompt(triggerText)) return 'MODE_3_READONLY_QUERY';
 
-  const lower = triggerText.toLowerCase();
+  const negatedOverstockRegex =
+    /(tidak|bukan|gajadi|ga\s+jadi|gak\s+jadi|nggak\s+jadi|batal)\s+(basi|kedaluwarsa|expired|overstock|kelebihan|surplus)/i;
+  const overstockKeywordRegex =
+    /(overstock|surplus|kelebihan|basi|kedaluwarsa|expired|doi|dte)/i;
+
+  const baseText = triggerText.replace(/\s*\(Re-plan:[\s\S]*$/i, '').trim();
+  const replanMatch = triggerText.match(/\(Re-plan:\s*([\s\S]*?)\)\s*$/i);
+  const replanNote = replanMatch?.[1] ?? '';
+
+  const textToEvaluate =
+    replanNote && negatedOverstockRegex.test(replanNote)
+      ? baseText
+      : triggerText.replace(negatedOverstockRegex, ' ');
+
+  const lower = textToEvaluate.toLowerCase();
   if (
     /(berapa\s+stok|stok\s+.*berapa|penjualan\s+gimana|menu\s+paling\s+laku|ringkasan\s+stok)/i.test(
       lower
@@ -258,7 +272,7 @@ export function detectModeFromTrigger(
   ) {
     return 'MODE_3_READONLY_QUERY';
   }
-  if (/(overstock|surplus|kelebihan|basi|kedaluwarsa|expired|doi|dte)/i.test(lower)) {
+  if (overstockKeywordRegex.test(lower)) {
     return 'MODE_2_OVERSTOCK';
   }
   return 'MODE_1_COST_SPIKE';
@@ -312,16 +326,25 @@ function extractSpikedTarget(
   };
 }
 
-function extractMenuExclusionsFromReasons(
+export function extractMenuExclusionsFromReasons(
   reasons: string[],
   menus: { code: string; name: string }[]
 ): string[] {
   const excluded = new Set<string>();
-  const negativeVerb = /(jangan|kecuali|hindari|habis|kosong|reject|stop|tanpa|ganti)/i;
+  const negativeVerb =
+    /(jangan|kecuali|hindari|habis|abis|kosong|ga\s+ada|gak\s+ada|nggak\s+ada|reject|stop|tanpa|ganti|batal|skip|tidak\s+mau|gamau)/i;
+  const depletedKeyRegex =
+    /(kopi\w*|susu\w*)\s+(habis|abis|kosong|ga\s+ada|gak\s+ada|nggak\s+ada)/gi;
 
   for (const reason of reasons) {
     const lower = reason.toLowerCase();
     if (!negativeVerb.test(lower)) continue;
+
+    const depletedKeywords: string[] = [];
+    for (const m of lower.matchAll(depletedKeyRegex)) {
+      const kw = m[1]?.replace(/nya$/i, '');
+      if (kw && kw.length >= 4) depletedKeywords.push(kw);
+    }
 
     for (const menu of menus) {
       const nameLower = menu.name.toLowerCase();
@@ -330,10 +353,13 @@ function extractMenuExclusionsFromReasons(
         .split(/\s+/)
         .filter((w) => w.length >= 4 && !['kopi', 'susu', 'es', 'mini', 'hot', 'iced'].includes(w));
 
+      const matchedDepletedKeyword = depletedKeywords.some((kw) => nameLower.includes(kw));
+
       if (
         lower.includes(codeLower) ||
         lower.includes(nameLower) ||
-        distinctiveWords.some((w) => lower.includes(w))
+        distinctiveWords.some((w) => lower.includes(w)) ||
+        matchedDepletedKeyword
       ) {
         excluded.add(menu.code);
       }

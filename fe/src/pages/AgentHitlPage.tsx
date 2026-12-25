@@ -372,7 +372,58 @@ export default function AgentHitlPage() {
     return projection.scenarios[projection.scenarios.length - 1]!.label;
   }, [projection]);
 
-  const recentRuns = runsQuery.data?.runs.slice(0, 5) ?? [];
+  const allRuns = runsQuery.data?.runs ?? [];
+  const groupedRuns = useMemo(() => {
+    const byId = new Map(allRuns.map((r) => [r.run_id, r]));
+    const getRootId = (runId: string): string => {
+      let current = runId;
+      const visited = new Set<string>([current]);
+      while (true) {
+        const node = byId.get(current);
+        const parentId = node?.parent_run_id;
+        if (!parentId || !byId.has(parentId) || visited.has(parentId)) break;
+        visited.add(parentId);
+        current = parentId;
+      }
+      return current;
+    };
+
+    const groupsMap = new Map<string, typeof allRuns>();
+    for (const item of allRuns) {
+      const rootId = getRootId(item.run_id);
+      const list = groupsMap.get(rootId) ?? [];
+      list.push(item);
+      groupsMap.set(rootId, list);
+    }
+
+    const groups = Array.from(groupsMap.entries()).map(([rootId, items]) => {
+      const ordered = [...items].sort(
+        (a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime()
+      );
+      const latest = ordered[ordered.length - 1]!;
+      return { rootId, versions: ordered, latest };
+    });
+
+    groups.sort(
+      (a, b) =>
+        new Date(b.latest.started_at).getTime() -
+        new Date(a.latest.started_at).getTime()
+    );
+    return groups.slice(0, 6);
+  }, [allRuns]);
+
+  const activeGroup = useMemo(
+    () => groupedRuns.find((g) => g.versions.some((v) => v.run_id === activeRunId)) ?? null,
+    [groupedRuns, activeRunId]
+  );
+
+  const menuNameByCode = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of overviewQuery.data?.menu_matrix.items ?? []) {
+      map.set(item.code, item.name);
+    }
+    return map;
+  }, [overviewQuery.data?.menu_matrix.items]);
 
   if (runsQuery.isLoading || (activeRunId && runQuery.isLoading)) {
     return (
@@ -412,15 +463,19 @@ export default function AgentHitlPage() {
   const handleRejectSubmit = (triggerReplan: boolean) => {
     const trimmed = rejectReason.trim();
     if (trimmed.length < 3) {
-      setRejectError('Please provide a rejection reason (min. 3 characters).');
+      setRejectError('Mohon isi alasan penolakan (minimal 3 karakter).');
       return;
     }
     setRejectError(null);
+    const autoExcluded =
+      triggerReplan && excludedCodes.length === 0
+        ? (approval?.proposed_payload.upsellActions ?? []).map((u) => u.upsellMenuCode)
+        : excludedCodes;
     decisionMutation.mutate({
       decision: 'REJECT',
       rejection_reason: trimmed,
       trigger_replan: triggerReplan,
-      excluded_menu_codes: excludedCodes,
+      excluded_menu_codes: autoExcluded,
     });
   };
 
@@ -480,28 +535,84 @@ export default function AgentHitlPage() {
           </div>
         </div>
 
-        {recentRuns.length > 1 && (
-          <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
-            {recentRuns.map((item) => (
-              <button
-                key={item.run_id}
-                type="button"
-                onClick={() => navigate(`/agent/${item.run_id}`)}
-                className={cn(
-                  'min-h-[34px] shrink-0 rounded-full border px-3 text-[11px] font-semibold transition',
-                  item.run_id === activeRunId
-                    ? 'border-[#7C5649] bg-[#7C5649] text-white'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                )}
-              >
-                {item.mode === 'MODE_2_OVERSTOCK'
-                  ? 'Overstock'
-                  : item.mode === 'MODE_3_READONLY_QUERY'
-                  ? 'Cek Cepat'
-                  : 'Cost-Spike'}{' '}
-                • {item.run_id.slice(-5)}
-              </button>
-            ))}
+        {groupedRuns.length > 0 && (
+          <div className="space-y-2">
+            {(groupedRuns.length > 1 || (activeGroup && activeGroup.versions.length > 1)) && (
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <span className="shrink-0 pr-1 text-[11px] font-medium text-[#8A7D74]">
+                  Riwayat:
+                </span>
+                {groupedRuns.map((group) => {
+                  const isActiveGroup = group.versions.some((v) => v.run_id === activeRunId);
+                  const modeLabel =
+                    group.latest.mode === 'MODE_2_OVERSTOCK'
+                      ? 'Stok Berlebih'
+                      : group.latest.mode === 'MODE_3_READONLY_QUERY'
+                        ? 'Cek Cepat'
+                        : 'Kenaikan Biaya';
+                  const revCount = group.versions.length;
+                  const shortStatus = group.latest.approval_status
+                    ? APPROVAL_STATUS_META[group.latest.approval_status].label
+                    : RUN_STATUS_META[group.latest.status].label;
+                  return (
+                    <button
+                      key={group.rootId}
+                      type="button"
+                      onClick={() => navigate(`/agent/${group.latest.run_id}`)}
+                      className={cn(
+                        'min-h-[34px] shrink-0 rounded-full border px-3 text-[11px] font-semibold transition',
+                        isActiveGroup
+                          ? 'border-[#7C5649] bg-[#7C5649] text-white'
+                          : 'border-[#E4DFD3] bg-white text-[#6B5E56] hover:bg-[#FAF8F1]'
+                      )}
+                    >
+                      {modeLabel}
+                      {revCount > 1 ? ` · ${revCount} revisi` : ` · ${shortStatus}`}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {activeGroup && activeGroup.versions.length > 1 && (
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <span className="shrink-0 pr-1 text-[11px] font-medium text-[#8A7D74]">
+                  Revisi:
+                </span>
+                {activeGroup.versions.map((ver, idx) => {
+                  const isCurrent = ver.run_id === activeRunId;
+                  const statusShort =
+                    ver.approval_status === 'REJECTED'
+                      ? 'Ditolak'
+                      : ver.approval_status === 'APPROVED'
+                        ? 'Disetujui'
+                        : ver.approval_status === 'MODIFIED_APPROVED'
+                          ? 'Diubah & Disetujui'
+                          : ver.approval_status === 'PENDING_APPROVAL'
+                            ? 'Menunggu'
+                            : RUN_STATUS_META[ver.status].label;
+                  return (
+                    <div key={ver.run_id} className="flex shrink-0 items-center gap-1.5">
+                      {idx > 0 && (
+                        <span className="text-[11px] text-[#B5A99F]">→</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/agent/${ver.run_id}`)}
+                        className={cn(
+                          'min-h-[28px] rounded-md border px-2.5 text-[11px] font-medium transition',
+                          isCurrent
+                            ? 'border-[#7C5649] bg-[#F2ECE7] font-semibold text-[#7C5649]'
+                            : 'border-[#E4DFD3] bg-white text-[#6B5E56] hover:bg-[#FAF8F1]'
+                        )}
+                      >
+                        v{idx + 1} ({statusShort})
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1349,10 +1460,19 @@ export default function AgentHitlPage() {
 
               {approval.proposed_payload.upsellActions.length > 0 && (
                 <div>
-                  <p className="text-xs font-medium text-[#2B211C]">Kecualikan menu saat menyusun ulang</p>
-                  <div className="mt-1.5 flex flex-wrap gap-2">
+                  <p className="text-xs font-medium text-[#2B211C]">
+                    Kecualikan menu saat menyusun ulang
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#6B5E56]">
+                    Jika tidak dipilih manual, menu yang sedang diusulkan otomatis dikecualikan saat menekan <b>Tolak &amp; Susun Ulang</b>.
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
                     {approval.proposed_payload.upsellActions.map((u) => {
                       const active = excludedCodes.includes(u.upsellMenuCode);
+                      const displayName =
+                        menuNameByCode.get(u.upsellMenuCode) ??
+                        u.title.replace(/^.*dapat\s+/i, '').trim() ??
+                        u.upsellMenuCode;
                       return (
                         <button
                           key={u.upsellMenuCode}
@@ -1361,11 +1481,11 @@ export default function AgentHitlPage() {
                           className={cn(
                             'rounded-full border px-3 py-1.5 text-xs font-semibold transition',
                             active
-                              ? 'border-red-300 bg-red-100 text-red-800'
-                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                              ? 'border-red-300 bg-red-100 text-red-700'
+                              : 'border-[#E4DFD3] bg-[#FAF8F1] text-[#2B211C] hover:bg-[#F2ECE7]'
                           )}
                         >
-                          {active ? 'Dikecualikan: ' : ''}{u.upsellMenuCode}
+                          {active ? 'Dikecualikan: ' : ''}{displayName}
                         </button>
                       );
                     })}

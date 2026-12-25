@@ -1391,11 +1391,14 @@ export function createApp({
         if (parsed.data.decision === 'REJECT' && parsed.data.trigger_replan) {
           const prevRun = await storeRepo.getAgentRun(runId);
           if (prevRun) {
+            const baseTrigger = prevRun.triggerText
+              .replace(/\s*\(Re-plan:[\s\S]*$/i, '')
+              .trim();
             const replanRun = await runAgentInvestigation(
               storeRepo,
               {
                 triggerType: prevRun.triggerType,
-                triggerText: `${prevRun.triggerText} (Re-plan: ${parsed.data.rejection_reason})`,
+                triggerText: `${baseTrigger} (Re-plan: ${parsed.data.rejection_reason})`,
                 parentRunId: prevRun.id,
                 excludedMenuCodes: parsed.data.excluded_menu_codes,
               },
