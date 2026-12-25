@@ -150,7 +150,7 @@ export default function StorefrontPage() {
 
   if (configQuery.isLoading) {
     return (
-      <div className="min-h-screen bg-[#F4F7FC] p-6">
+      <div className="min-h-screen bg-[#F5F3E6] p-6">
         <div className="mx-auto max-w-7xl space-y-5">
           <Skeleton className="h-16 w-full rounded-2xl" />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -165,7 +165,7 @@ export default function StorefrontPage() {
 
   if (configQuery.isError || !store) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-4">
+      <div className="flex min-h-screen items-center justify-center bg-[#FAF8F1] p-4">
         <div className="max-w-sm rounded-xl border border-slate-200 bg-white p-8 text-center">
           <AlertCircle className="mx-auto h-9 w-9 text-rose-500" />
           <h1 className="mt-3 text-base font-semibold text-slate-900">Store not found</h1>
@@ -174,7 +174,7 @@ export default function StorefrontPage() {
           </p>
           <Link
             to="/"
-            className="mt-5 inline-flex h-9 items-center rounded-lg bg-[#043FA5] px-4 text-xs font-medium text-white hover:bg-[#033285]"
+            className="mt-5 inline-flex h-9 items-center rounded-lg bg-[#7C5649] px-4 text-xs font-medium text-white hover:bg-[#634237]"
           >
             Back to home
           </Link>
@@ -186,8 +186,8 @@ export default function StorefrontPage() {
   const cartPanelContent = (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-2 text-[15px] font-medium text-[#041319]">
-          <ShoppingBag className="h-4 w-4 text-[#043FA5]" />
+        <h2 className="flex items-center gap-2 text-[15px] font-medium text-[#2B211C]">
+          <ShoppingBag className="h-4 w-4 text-[#7C5649]" />
           <span>Order Cart ({totalQty})</span>
         </h2>
         {cartItems.length > 0 && (
@@ -197,7 +197,7 @@ export default function StorefrontPage() {
               setCart({});
               setSelectedUpsellId(null);
             }}
-            className="text-xs font-medium text-[#797C86] hover:text-[#041319]"
+            className="text-xs font-medium text-[#797C86] hover:text-[#2B211C]"
           >
             Clear
           </button>
@@ -205,7 +205,7 @@ export default function StorefrontPage() {
       </div>
 
       {cartItems.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-200 bg-[#FAFBFD] p-6 text-center">
+        <div className="rounded-xl border border-dashed border-slate-200 bg-[#FAF8F1] p-6 text-center">
           <ShoppingBag className="mx-auto h-7 w-7 text-slate-300" />
           <p className="mt-2 text-xs font-medium text-[#797C86]">
             Select items from the menu to start your order.
@@ -216,7 +216,7 @@ export default function StorefrontPage() {
           {cartItems.map(({ menu, qty }) => (
             <div
               key={menu.code}
-              className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-[#F4F7FC] p-3"
+              className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-[#F5F3E6] p-3"
             >
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-slate-900">{menu.name}</p>
@@ -252,13 +252,13 @@ export default function StorefrontPage() {
       )}
 
       {activeUpsellOffer && (
-        <div className="animate-pop rounded-2xl border border-[#9EC1EB] bg-[#E9F1FD] p-3.5">
+        <div className="animate-pop rounded-2xl border border-[#D5C7BA] bg-[#E9F1FD] p-3.5">
           <div className="flex items-start justify-between gap-2">
-            <p className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#043FA5]">
+            <p className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#7C5649]">
               <Tag className="h-3.5 w-3.5" />
               Bundle Offer
             </p>
-            <span className="shrink-0 rounded-md border border-[#C7DCFA] bg-white px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#043FA5]">
+            <span className="shrink-0 rounded-md border border-[#DFD3C8] bg-white px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#7C5649]">
               {activeUpsellOffer.remaining_quota} / {activeUpsellOffer.max_quota} left
             </span>
           </div>
@@ -267,7 +267,7 @@ export default function StorefrontPage() {
           </p>
           <p className="mt-0.5 text-xs text-slate-600">{activeUpsellOffer.title}</p>
           <div className="mt-3 flex items-center justify-between gap-2">
-            <span className="text-sm font-semibold tabular-nums text-[#043FA5]">
+            <span className="text-sm font-semibold tabular-nums text-[#7C5649]">
               +{formatRp(activeUpsellOffer.promo_price_rp)}
             </span>
             <button
@@ -280,8 +280,8 @@ export default function StorefrontPage() {
               className={cn(
                 'h-9 rounded-lg px-3.5 text-xs font-medium transition',
                 acceptedUpsell
-                  ? 'border border-[#043FA5] bg-white text-[#043FA5]'
-                  : 'bg-[#043FA5] text-white hover:bg-[#033285]'
+                  ? 'border border-[#7C5649] bg-white text-[#7C5649]'
+                  : 'bg-[#7C5649] text-white hover:bg-[#634237]'
               )}
             >
               {acceptedUpsell ? 'Added (Remove)' : 'Add Offer'}
@@ -293,7 +293,7 @@ export default function StorefrontPage() {
       <div className="border-t border-slate-200 pt-3">
         <div className="flex items-center justify-between text-sm">
           <span className="font-medium text-[#45474D]">Total</span>
-          <span className="text-lg font-semibold tabular-nums text-[#041319]">
+          <span className="text-lg font-semibold tabular-nums text-[#2B211C]">
             {formatRp(subtotalRp)}
           </span>
         </div>
@@ -301,7 +301,7 @@ export default function StorefrontPage() {
           type="button"
           disabled={cartItems.length === 0 || checkoutMutation.isPending}
           onClick={() => checkoutMutation.mutate()}
-          className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-[11px] bg-[#043FA5] px-4 text-sm font-medium text-white transition hover:bg-[#033285] disabled:opacity-45"
+          className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-[11px] bg-[#7C5649] px-4 text-sm font-medium text-white transition hover:bg-[#634237] disabled:opacity-45"
         >
           {checkoutMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
           <span>Place Order</span>
@@ -311,14 +311,14 @@ export default function StorefrontPage() {
   );
 
   return (
-    <div className="min-h-screen bg-[#FAFBFD] text-[#041319]">
+    <div className="min-h-screen bg-[#FAF8F1] text-[#2B211C]">
       <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-sm">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <BrandWordmark
             compact
             subtitle={`${store.name}${store.city ? ` · ${store.city}` : ''}`}
           />
-          <span className="rounded-md border border-slate-200 bg-[#FAFBFD] px-3 py-1 text-[11px] font-medium text-[#45474D]">
+          <span className="rounded-md border border-slate-200 bg-[#FAF8F1] px-3 py-1 text-[11px] font-medium text-[#45474D]">
             {BUSINESS_TYPE_META[store.business_type]?.label ?? store.business_type}
           </span>
         </div>
@@ -326,13 +326,13 @@ export default function StorefrontPage() {
 
       <main className="animate-page mx-auto max-w-7xl px-4 py-6 pb-28 sm:px-6 lg:px-8 lg:pb-12">
         {activePromos.length > 0 && (
-          <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border border-[#C7DCFA] bg-[#EEF5FF] px-4 py-3 text-xs font-medium text-[#043FA5]">
+          <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border border-[#DFD3C8] bg-[#F2ECE7] px-4 py-3 text-xs font-medium text-[#7C5649]">
             <Tag className="h-4 w-4" />
             <span>Active store promos:</span>
             {activePromos.map((p) => (
               <span
                 key={p.id}
-                className="rounded-md bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#043FA5] shadow-xs"
+                className="rounded-md bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#7C5649] shadow-xs"
               >
                 {p.title} (-{formatRp(p.discount_amount_rp)} ·{' '}
                 {formatHourRange(p.active_start_hour, p.active_end_hour)})
@@ -345,7 +345,7 @@ export default function StorefrontPage() {
           <section className="lg:col-span-8">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="text-[22px] font-medium tracking-[-0.02em] text-[#041319]">
+                <h1 className="text-[22px] font-medium tracking-[-0.02em] text-[#2B211C]">
                   {store.name} Menu
                 </h1>
                 <p className="text-[12px] text-[#797C86]">
@@ -360,7 +360,7 @@ export default function StorefrontPage() {
                     className={cn(
                       'h-8 shrink-0 rounded-lg border px-3 text-[12px] font-medium transition',
                       activeCategory === 'ALL'
-                        ? 'border-[#043FA5] bg-[#043FA5] text-white'
+                        ? 'border-[#7C5649] bg-[#7C5649] text-white'
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                     )}
                   >
@@ -374,7 +374,7 @@ export default function StorefrontPage() {
                       className={cn(
                         'h-8 shrink-0 rounded-lg border px-3 text-[12px] font-medium transition',
                         activeCategory === cat
-                          ? 'border-[#043FA5] bg-[#043FA5] text-white'
+                          ? 'border-[#7C5649] bg-[#7C5649] text-white'
                           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                       )}
                     >
@@ -409,7 +409,7 @@ export default function StorefrontPage() {
                       >
                         <CategoryIcon category={menu.category} />
                         {hasPromo && (
-                          <span className="absolute left-1.5 top-1.5 rounded-md bg-[#043FA5] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                          <span className="absolute left-1.5 top-1.5 rounded-md bg-[#7C5649] px-1.5 py-0.5 text-[10px] font-semibold text-white">
                             -{formatRp(menu.active_discount_rp)}
                           </span>
                         )}
@@ -423,11 +423,11 @@ export default function StorefrontPage() {
                         >
                           {catMeta.label}
                         </span>
-                        <p className="mt-1 truncate text-[14px] font-medium text-[#041319]">
+                        <p className="mt-1 truncate text-[14px] font-medium text-[#2B211C]">
                           {menu.name}
                         </p>
                         <div className="mt-0.5 flex items-baseline gap-1.5 tabular-nums">
-                          <span className="text-[14px] font-semibold text-[#043FA5]">
+                          <span className="text-[14px] font-semibold text-[#7C5649]">
                             {formatRp(menu.effective_price_rp)}
                           </span>
                           {hasPromo && (
@@ -442,27 +442,27 @@ export default function StorefrontPage() {
                           <button
                             type="button"
                             onClick={() => updateQty(menu.code, 1)}
-                            className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#043FA5] text-white transition hover:bg-[#033285] sm:w-full sm:gap-1.5 sm:text-xs sm:font-medium"
+                            className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#7C5649] text-white transition hover:bg-[#634237] sm:w-full sm:gap-1.5 sm:text-xs sm:font-medium"
                           >
                             <Plus className="h-4 w-4" />
                             <span className="hidden sm:inline">Add</span>
                           </button>
                         ) : (
-                          <div className="flex items-center justify-between gap-1 rounded-xl border border-[#9EC1EB] bg-[#E9F1FD] p-1">
+                          <div className="flex items-center justify-between gap-1 rounded-xl border border-[#D5C7BA] bg-[#E9F1FD] p-1">
                             <button
                               type="button"
                               onClick={() => updateQty(menu.code, -1)}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-[#043FA5] shadow-sm"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-[#7C5649] shadow-sm"
                             >
                               <Minus className="h-3.5 w-3.5" />
                             </button>
-                            <span className="min-w-[24px] text-center text-sm font-bold tabular-nums text-[#043FA5]">
+                            <span className="min-w-[24px] text-center text-sm font-bold tabular-nums text-[#7C5649]">
                               {qty}
                             </span>
                             <button
                               type="button"
                               onClick={() => updateQty(menu.code, 1)}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#043FA5] text-white"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#7C5649] text-white"
                             >
                               <Plus className="h-3.5 w-3.5" />
                             </button>
@@ -489,7 +489,7 @@ export default function StorefrontPage() {
           <button
             type="button"
             onClick={() => setMobileSheetOpen(true)}
-            className="flex min-h-[52px] w-full items-center justify-between rounded-2xl bg-[#043FA5] px-4 text-white shadow-lg"
+            className="flex min-h-[52px] w-full items-center justify-between rounded-2xl bg-[#7C5649] px-4 text-white shadow-lg"
           >
             <div className="flex items-center gap-2.5 text-sm font-bold tabular-nums">
               <span className="rounded-lg bg-white/20 px-2 py-0.5 text-xs">{totalQty}</span>

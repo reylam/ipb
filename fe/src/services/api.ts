@@ -963,6 +963,15 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  loadPreset: (
+    mode: 'mode_1_cost_spike' | 'mode_2_overstock' | 'baseline_reset',
+    options?: { clear_feedback_memory?: boolean }
+  ) =>
+    requestJson<Record<string, unknown>>(`/api/presets/${mode}/load`, {
+      method: 'POST',
+      body: JSON.stringify(options ?? {}),
+    }),
+
   checkoutPublicStorefront: (
     slug: string,
     payload: {

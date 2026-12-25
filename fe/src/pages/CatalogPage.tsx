@@ -1,4 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
@@ -272,7 +273,7 @@ export default function CatalogPage() {
     QRCode.toDataURL(storefrontUrl, {
       width: 220,
       margin: 1,
-      color: { dark: '#043FA5', light: '#FFFFFF' },
+      color: { dark: '#7C5649', light: '#FFFFFF' },
     })
       .then((url) => {
         if (active) setQrDataUrl(url);
@@ -470,14 +471,14 @@ export default function CatalogPage() {
         </div>
         <div className="px-5 py-3.5">
           <p className="text-[12px] text-slate-500">Avg Contribution Margin</p>
-          <p className="mt-1 text-[22px] font-semibold tabular-nums text-[#043FA5]">
+          <p className="mt-1 text-[22px] font-semibold tabular-nums text-[#7C5649]">
             {formatPct(avgMenuMarginPct)}
           </p>
         </div>
       </section>
 
       {/* Clean Underline Tabs (sticky on scroll) */}
-      <div className="no-scrollbar sticky top-14 z-20 -mx-5 flex gap-6 overflow-x-auto border-b border-slate-200 bg-[#F8FAFC]/95 px-5 pt-3 text-[13px] font-medium backdrop-blur-sm sm:-mx-8 sm:px-8 lg:top-0">
+      <div className="no-scrollbar sticky top-14 z-20 -mx-5 flex gap-6 overflow-x-auto border-b border-slate-200 bg-[#FAF8F1]/95 px-5 pt-3 text-[13px] font-medium backdrop-blur-sm sm:-mx-8 sm:px-8 lg:top-0">
         {(
           [
             { key: 'ingredients', label: `Ingredients & Stock (${ingredients.length})`, icon: PackagePlus },
@@ -492,17 +493,24 @@ export default function CatalogPage() {
             className={cn(
               'relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap pb-3 transition',
               tab === key
-                ? 'text-[#043FA5]'
+                ? 'text-[#7C5649]'
                 : 'text-slate-500 hover:text-slate-900'
             )}
           >
             <Icon className="h-3.5 w-3.5" />
             <span>{label}</span>
             {tab === key && (
-              <span className="absolute inset-x-0 -bottom-px h-0.5 bg-[#043FA5]" />
+              <span className="absolute inset-x-0 -bottom-px h-0.5 bg-[#7C5649]" />
             )}
           </button>
         ))}
+        <Link
+          to="/rnd"
+          className="relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap pb-3 text-[#6B5E56] transition hover:text-[#7C5649]"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>R&amp;D Menu</span>
+        </Link>
       </div>
 
       {catalogQuery.isLoading ? (
@@ -514,8 +522,8 @@ export default function CatalogPage() {
           <section className="rounded-[16px] border border-slate-200/80 bg-white p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 className="flex items-center gap-2 text-[15px] font-medium text-[#041319]">
-                  <FileSpreadsheet className="h-4 w-4 text-[#043FA5]" />
+                <h2 className="flex items-center gap-2 text-[15px] font-medium text-[#2B211C]">
+                  <FileSpreadsheet className="h-4 w-4 text-[#7C5649]" />
                   <span>Bulk Import Ingredients (Excel .xlsx / Google Sheets)</span>
                 </h2>
                 <p className="mt-0.5 text-[12px] text-[#797C86]">
@@ -525,7 +533,7 @@ export default function CatalogPage() {
               <button
                 type="button"
                 onClick={() => downloadIngredientXlsxTemplate(store?.slug)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-slate-200 bg-[#FAFBFD] px-3 text-[12px] font-medium text-[#041319] transition hover:border-slate-300 hover:bg-slate-50"
+                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-[12px] font-medium text-[#2B211C] transition hover:border-slate-300 hover:bg-slate-50"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Download .xlsx Template</span>
@@ -534,7 +542,7 @@ export default function CatalogPage() {
 
             <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-12">
               <div className="flex items-center lg:col-span-4">
-                <label className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#043FA5] px-4 text-[12.5px] font-medium text-white transition hover:bg-[#033285]">
+                <label className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#7C5649] px-4 text-[12.5px] font-medium text-white transition hover:bg-[#634237]">
                   <Upload className="h-4 w-4" />
                   <span>Choose .xlsx / .csv File</span>
                   <input
@@ -568,13 +576,13 @@ export default function CatalogPage() {
                     value={sheetUrl}
                     onChange={(e) => setSheetUrl(e.target.value)}
                     placeholder="Paste public Google Sheets URL (https://docs.google.com/spreadsheets/d/...)"
-                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAFBFD] pl-9 pr-3 text-[12.5px] text-[#041319] placeholder:text-[#94A3B8] focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] pl-9 pr-3 text-[12.5px] text-[#2B211C] placeholder:text-[#94A3B8] focus:border-[#7C5649] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={fetchSheetMutation.isPending || !sheetUrl.trim()}
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] border border-[#043FA5] bg-[#EEF5FF] px-4 text-[12.5px] font-medium text-[#043FA5] transition hover:bg-[#043FA5] hover:text-white disabled:opacity-50"
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] border border-[#7C5649] bg-[#F2ECE7] px-4 text-[12.5px] font-medium text-[#7C5649] transition hover:bg-[#7C5649] hover:text-white disabled:opacity-50"
                 >
                   {fetchSheetMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   <span>Fetch Sheet</span>
@@ -583,10 +591,10 @@ export default function CatalogPage() {
             </div>
 
             {importPreviewRows.length > 0 && (
-              <div className="mt-4 rounded-xl border border-[#C7DCFA] bg-[#F4F7FC] p-4">
+              <div className="mt-4 rounded-xl border border-[#DFD3C8] bg-[#F5F3E6] p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs font-semibold text-[#043FA5]">
+                    <p className="text-xs font-semibold text-[#7C5649]">
                       Import Preview &amp; Inline Editor ({importSourceLabel})
                     </p>
                     <p className="text-[11px] text-slate-500">
@@ -609,7 +617,7 @@ export default function CatalogPage() {
                       type="button"
                       disabled={batchImportMutation.isPending}
                       onClick={() => batchImportMutation.mutate(importPreviewRows)}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#043FA5] px-3.5 text-[11px] font-medium text-white hover:bg-[#033285] disabled:opacity-60"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#7C5649] px-3.5 text-[11px] font-medium text-white hover:bg-[#634237] disabled:opacity-60"
                     >
                       {batchImportMutation.isPending ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -735,12 +743,12 @@ export default function CatalogPage() {
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Search ingredients..."
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-[#FAF8F1] pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#7C5649] focus:bg-white focus:outline-none"
                 />
               </div>
             </div>
             {filteredIngredients.length === 0 ? (
-              <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] p-6 text-center text-xs text-slate-500">
+              <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-[#FAF8F1] p-6 text-center text-xs text-slate-500">
                 {ingredients.length === 0
                   ? 'No ingredients yet. Add one using the form or import a spreadsheet.'
                   : 'No ingredients match your search.'}
@@ -773,7 +781,7 @@ export default function CatalogPage() {
                                 min="1"
                                 value={editingIngCost}
                                 onChange={(e) => setEditingIngCost(e.target.value)}
-                                className="w-20 rounded-lg border border-[#043FA5] bg-[#F4F7FC] px-2 py-1 text-right text-xs font-bold"
+                                className="w-20 rounded-lg border border-[#7C5649] bg-[#F5F3E6] px-2 py-1 text-right text-xs font-bold"
                               />
                               <button
                                 type="button"
@@ -783,7 +791,7 @@ export default function CatalogPage() {
                                     cost: Math.max(1, Math.round(Number(editingIngCost))),
                                   })
                                 }
-                                className="rounded-lg bg-[#043FA5] p-1.5 text-white"
+                                className="rounded-lg bg-[#7C5649] p-1.5 text-white"
                                 aria-label="Simpan harga"
                               >
                                 <Check className="h-3 w-3" />
@@ -796,7 +804,7 @@ export default function CatalogPage() {
                                 setEditingIngId(ing.id);
                                 setEditingIngCost(String(ing.current_unit_cost_rp));
                               }}
-                              className="rounded-md px-2 py-1 font-bold text-[#043FA5] hover:bg-[#E9F1FD]"
+                              className="rounded-md px-2 py-1 font-bold text-[#7C5649] hover:bg-[#E9F1FD]"
                               title="Klik untuk ubah harga bahan"
                             >
                               {formatRp(ing.current_unit_cost_rp)}/{ing.unit}
@@ -842,7 +850,7 @@ export default function CatalogPage() {
               </div>
 
               {!wasteSummary || wasteSummary.expired_batch_count === 0 ? (
-                <p className="mt-3 rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-4 py-3 text-xs text-slate-600">
+                <p className="mt-3 rounded-xl border border-slate-200/80 bg-[#FAF8F1] px-4 py-3 text-xs text-slate-600">
                   Zero expired batches recorded. All active stock is within safe shelf life.
                 </p>
               ) : (
@@ -860,7 +868,7 @@ export default function CatalogPage() {
                     {wasteSummary.items.map((item) => (
                       <div
                         key={item.batch_id}
-                        className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3.5 py-2.5 sm:flex-row sm:items-center"
+                        className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200/80 bg-[#FAF8F1] px-3.5 py-2.5 sm:flex-row sm:items-center"
                       >
                         <div className="min-w-0">
                           <p className="truncate text-xs font-semibold text-slate-900">
@@ -883,7 +891,7 @@ export default function CatalogPage() {
                             })
                           }
                           aria-label={`Waste cause for ${item.batch_code}`}
-                          className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 focus:border-[#043FA5] focus:outline-none"
+                          className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 focus:border-[#7C5649] focus:outline-none"
                         >
                           {WASTE_REASON_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
@@ -905,7 +913,7 @@ export default function CatalogPage() {
               onSubmit={handleAddIng}
               className="space-y-3 rounded-[16px] border border-slate-200/80 bg-white p-5"
             >
-              <h3 className="text-[14px] font-medium text-[#041319]">Add Raw Ingredient</h3>
+              <h3 className="text-[14px] font-medium text-[#2B211C]">Add Raw Ingredient</h3>
               <div>
                 <label htmlFor="ing-name" className="mb-1 block text-[11px] font-medium text-[#797C86]">
                   Ingredient name
@@ -917,7 +925,7 @@ export default function CatalogPage() {
                   value={ingName}
                   onChange={(e) => setIngName(e.target.value)}
                   placeholder="e.g. Fresh Milk"
-                  className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAFBFD] px-3 text-xs text-[#041319] focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                  className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs text-[#2B211C] focus:border-[#7C5649] focus:bg-white focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2.5">
@@ -930,7 +938,7 @@ export default function CatalogPage() {
                     name="ingUnit"
                     value={ingUnit}
                     onChange={(e) => setIngUnit(e.target.value as typeof ingUnit)}
-                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAFBFD] px-2.5 text-xs text-[#041319] focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-2.5 text-xs text-[#2B211C] focus:border-[#7C5649] focus:bg-white focus:outline-none"
                   >
                     <option value="g">Gram (g)</option>
                     <option value="ml">Milliliter (ml)</option>
@@ -950,7 +958,7 @@ export default function CatalogPage() {
                     value={ingCost}
                     onChange={(e) => setIngCost(e.target.value)}
                     placeholder="e.g. 20"
-                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAFBFD] px-3 text-xs text-[#041319] tabular-nums focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs text-[#2B211C] tabular-nums focus:border-[#7C5649] focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
@@ -967,7 +975,7 @@ export default function CatalogPage() {
                     value={ingShelf}
                     onChange={(e) => setIngShelf(e.target.value)}
                     placeholder="7"
-                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAFBFD] px-3 text-xs text-[#041319] tabular-nums focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs text-[#2B211C] tabular-nums focus:border-[#7C5649] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
@@ -982,14 +990,14 @@ export default function CatalogPage() {
                     value={ingInitStock}
                     onChange={(e) => setIngInitStock(e.target.value)}
                     placeholder="0"
-                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAFBFD] px-3 text-xs text-[#041319] tabular-nums focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs text-[#2B211C] tabular-nums focus:border-[#7C5649] focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
               <button
                 type="submit"
                 disabled={addIngMutation.isPending}
-                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#043FA5] text-xs font-medium text-white transition hover:bg-[#033285] disabled:opacity-50"
+                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#7C5649] text-xs font-medium text-white transition hover:bg-[#634237] disabled:opacity-50"
               >
                 <Plus className="h-4 w-4" />
                 <span>Save Ingredient</span>
@@ -1011,7 +1019,7 @@ export default function CatalogPage() {
                     name="batchIngredient"
                     value={batchIngId}
                     onChange={(e) => setBatchIngId(e.target.value)}
-                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
                   >
                     <option value="">Select ingredient...</option>
                     {ingredients.map((i) => (
@@ -1034,7 +1042,7 @@ export default function CatalogPage() {
                       value={batchQty}
                       onChange={(e) => setBatchQty(e.target.value)}
                       placeholder="e.g. 2000"
-                      className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs tabular-nums text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                      className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs tabular-nums text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
                     />
                   </div>
                   <div>
@@ -1047,14 +1055,14 @@ export default function CatalogPage() {
                       type="date"
                       value={batchExpiry}
                       onChange={(e) => setBatchExpiry(e.target.value)}
-                      className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                      className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-2.5 text-xs text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
                     />
                   </div>
                 </div>
                 <button
                   type="submit"
                   disabled={addBatchMutation.isPending}
-                  className="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] border border-[#043FA5] bg-[#EEF5FF] text-xs font-medium text-[#043FA5] transition hover:bg-[#043FA5] hover:text-white disabled:opacity-50"
+                  className="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] border border-[#7C5649] bg-[#F2ECE7] text-xs font-medium text-[#7C5649] transition hover:bg-[#7C5649] hover:text-white disabled:opacity-50"
                 >
                   <PackagePlus className="h-4 w-4" />
                   <span>Record Incoming Batch</span>
@@ -1077,12 +1085,12 @@ export default function CatalogPage() {
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Search menus..."
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-[#FAF8F1] pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#7C5649] focus:bg-white focus:outline-none"
                 />
               </div>
             </div>
             {filteredMenus.length === 0 ? (
-              <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] p-6 text-center text-xs text-slate-500">
+              <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-[#FAF8F1] p-6 text-center text-xs text-slate-500">
                 {menus.length === 0
                   ? 'No menu items registered yet. Add your first SKU on the right.'
                   : 'No menus match your search.'}
@@ -1092,7 +1100,7 @@ export default function CatalogPage() {
                 {filteredMenus.map((m) => (
                   <div
                     key={m.id}
-                    className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4"
+                    className="rounded-xl border border-slate-200/80 bg-[#FAF8F1] p-4"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -1155,7 +1163,7 @@ export default function CatalogPage() {
                 value={menuName}
                 onChange={(e) => setMenuName(e.target.value)}
                 placeholder="e.g. Iced Caramel Latte"
-                className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
               />
             </div>
             <div>
@@ -1167,7 +1175,7 @@ export default function CatalogPage() {
                 name="menuCategory"
                 value={menuCat}
                 onChange={(e) => setMenuCat(e.target.value as MenuCategory)}
-                className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
               >
                 <option value="MAIN_DRINK">Main Drinks</option>
                 <option value="FOOD_SNACK">Snacks &amp; Sides</option>
@@ -1188,7 +1196,7 @@ export default function CatalogPage() {
                   value={menuPrice}
                   onChange={(e) => setMenuPrice(e.target.value)}
                   placeholder="24000"
-                  className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs tabular-nums text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                  className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs tabular-nums text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
                 />
               </div>
               <div>
@@ -1203,13 +1211,13 @@ export default function CatalogPage() {
                   value={menuOtherCost}
                   onChange={(e) => setMenuOtherCost(e.target.value)}
                   placeholder="1500"
-                  className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs tabular-nums text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                  className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs tabular-nums text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
                 />
               </div>
             </div>
 
             {ingredients.length > 0 && (
-              <div className="space-y-2 rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3">
+              <div className="space-y-2 rounded-xl border border-slate-200/70 bg-[#FAF8F1] p-3">
                 <p className="text-[11px] font-semibold text-slate-700">Recipe / BOM (Optional)</p>
                 <div className="flex gap-1.5">
                   <select
@@ -1235,7 +1243,7 @@ export default function CatalogPage() {
                   <button
                     type="button"
                     onClick={addDraftRecipe}
-                    className="h-9 rounded-lg bg-[#043FA5] px-2.5 text-xs font-semibold text-white hover:bg-[#033285]"
+                    className="h-9 rounded-lg bg-[#7C5649] px-2.5 text-xs font-semibold text-white hover:bg-[#634237]"
                   >
                     +
                   </button>
@@ -1245,7 +1253,7 @@ export default function CatalogPage() {
                     {draftRecipes.map((r) => (
                       <span
                         key={r.ingredient_code}
-                        className="rounded-md bg-[#EEF5FF] px-2 py-0.5 text-[10px] font-medium text-[#043FA5]"
+                        className="rounded-md bg-[#F2ECE7] px-2 py-0.5 text-[10px] font-medium text-[#7C5649]"
                       >
                         {r.ingredient_code}: {r.qty_per_serving}
                       </span>
@@ -1258,7 +1266,7 @@ export default function CatalogPage() {
             <button
               type="submit"
               disabled={addMenuMutation.isPending}
-              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#043FA5] text-xs font-medium text-white transition hover:bg-[#033285] disabled:opacity-50"
+              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#7C5649] text-xs font-medium text-white transition hover:bg-[#634237] disabled:opacity-50"
             >
               {addMenuMutation.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1293,7 +1301,7 @@ export default function CatalogPage() {
                 type="text"
                 value={storeName}
                 onChange={(e) => setStoreName(e.target.value)}
-                className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-sm text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-sm text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
               />
             </div>
             <div>
@@ -1304,7 +1312,7 @@ export default function CatalogPage() {
                 id="profile-store-type"
                 value={storeType}
                 onChange={(e) => setStoreType(e.target.value as BusinessType)}
-                className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-sm text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-sm text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
               >
                 {Object.entries(BUSINESS_TYPE_META).map(([k, v]) => (
                   <option key={k} value={k}>
@@ -1322,13 +1330,13 @@ export default function CatalogPage() {
                 type="text"
                 value={storeCity}
                 onChange={(e) => setStoreCity(e.target.value)}
-                className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-sm text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-sm text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
               />
             </div>
             <button
               type="submit"
               disabled={updateStoreMutation.isPending}
-              className="flex h-10 items-center justify-center rounded-[10px] bg-[#043FA5] px-5 text-xs font-medium text-white transition hover:bg-[#033285]"
+              className="flex h-10 items-center justify-center rounded-[10px] bg-[#7C5649] px-5 text-xs font-medium text-white transition hover:bg-[#634237]"
             >
               Save Changes
             </button>
@@ -1346,24 +1354,24 @@ export default function CatalogPage() {
                 type="text"
                 readOnly
                 value={storefrontUrl}
-                className="h-10 min-w-0 flex-1 rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 font-mono text-xs text-slate-700"
+                className="h-10 min-w-0 flex-1 rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 font-mono text-xs text-slate-700"
               />
               <button
                 type="button"
                 onClick={() => void copyLink()}
-                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] border border-[#C7DCFA] bg-[#EEF5FF] px-3.5 text-xs font-medium text-[#043FA5] hover:bg-[#043FA5] hover:text-white"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] border border-[#DFD3C8] bg-[#F2ECE7] px-3.5 text-xs font-medium text-[#7C5649] hover:bg-[#7C5649] hover:text-white"
               >
                 {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 <span>{copied ? 'Copied' : 'Copy'}</span>
               </button>
             </div>
             {store && (
-              <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4">
+              <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200/80 bg-[#FAF8F1] p-4">
                 {qrDataUrl && (
                   <img
                     src={qrDataUrl}
                     alt={`Storefront QR Code for ${store.name}`}
-                    className="h-28 w-28 shrink-0 rounded-xl border border-[#C7DCFA] bg-white p-1.5"
+                    className="h-28 w-28 shrink-0 rounded-xl border border-[#DFD3C8] bg-white p-1.5"
                   />
                 )}
                 <div className="min-w-0 flex-1 space-y-2">
@@ -1378,7 +1386,7 @@ export default function CatalogPage() {
                       href={`/toko/${store.slug}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[#043FA5] px-3.5 text-xs font-medium text-white transition hover:bg-[#033285]"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[#7C5649] px-3.5 text-xs font-medium text-white transition hover:bg-[#634237]"
                     >
                       <span>Open Storefront</span>
                       <ExternalLink className="h-3.5 w-3.5" />
@@ -1387,7 +1395,7 @@ export default function CatalogPage() {
                       <a
                         href={qrDataUrl}
                         download={`qr-store-${store.slug}.png`}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[#C7DCFA] bg-white px-3.5 text-xs font-medium text-[#043FA5] hover:bg-[#EEF5FF]"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[#DFD3C8] bg-white px-3.5 text-xs font-medium text-[#7C5649] hover:bg-[#F2ECE7]"
                       >
                         <Download className="h-3.5 w-3.5" />
                         <span>Download QR PNG</span>
@@ -1412,14 +1420,14 @@ export default function CatalogPage() {
               <button
                 type="button"
                 onClick={downloadSampleCsv}
-                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[#C7DCFA] bg-[#EEF5FF] px-3.5 text-xs font-medium text-[#043FA5] hover:bg-[#043FA5] hover:text-white"
+                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[#DFD3C8] bg-[#F2ECE7] px-3.5 text-xs font-medium text-[#7C5649] hover:bg-[#7C5649] hover:text-white"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Download CSV Template</span>
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] bg-[#043FA5] px-4 text-xs font-medium text-white transition hover:bg-[#033285]">
+              <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] bg-[#7C5649] px-4 text-xs font-medium text-white transition hover:bg-[#634237]">
                 {importCsvMutation.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (

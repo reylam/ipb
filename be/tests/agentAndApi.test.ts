@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -655,5 +657,54 @@ describe('Agent Behavior, Token Audit, HITL, Watchdog & Edge Cases', () => {
     expect(sawToolErrorResponse).toBe(true);
     expect(recRun.body.status).toBe('PENDING_APPROVAL');
     expect(recRun.body.approval).not.toBeNull();
+  });
+
+  it('Regression: no hardcoded labaloop schema prefix and Mode 2 decision handles normal + edge cases cleanly', async () => {
+    const repoSource = readFileSync(
+      resolve(process.cwd(), 'src/repositories/prismaRepository.ts'),
+      'utf8'
+    );
+    expect(repoSource).not.toMatch(/\blabaloop\./);
+
+    const app = createApp({ repo, orchestratorOptions: { geminiClient: null } });
+    await request(app)
+      .post('/api/presets/mode_2_overstock/load')
+      .send({ clear_feedback_memory: true })
+      .expect(200);
+
+    const trig = await request(app)
+      .post('/api/agent/runs')
+      .send({
+        trigger_type: 'PRESET_MODE_2',
+        trigger_text: 'Susu segar kelebihan 6 liter DTE 1 hari',
+      })
+      .expect(202);
+    const runId = trig.body.run_id as string;
+
+    // Edge case 1: physical stock 0 -> 409 conflict, not 500
+    const zeroStock = await request(app)
+      .post(`/api/agent/runs/${runId}/decision`)
+      .send({ decision: 'APPROVE', physical_stock_confirmed: 0 })
+      .expect(409);
+    expect(zeroStock.body.error.code).toBe('INSUFFICIENT_PHYSICAL_STOCK');
+
+    // Normal case: MODIFY_APPROVE with valid physical stock -> 200
+    const approved = await request(app)
+      .post(`/api/agent/runs/${runId}/decision`)
+      .send({
+        decision: 'MODIFY_APPROVE',
+        physical_stock_confirmed: 22,
+        modified_max_quota: 30,
+      })
+      .expect(200);
+    expect(approved.body.status).toBe('MODIFIED_APPROVED');
+    expect(approved.body.modified_max_quota).toBe(30);
+
+    // Edge case 2: double submit -> 409 conflict, not 500
+    const repeat = await request(app)
+      .post(`/api/agent/runs/${runId}/decision`)
+      .send({ decision: 'APPROVE', physical_stock_confirmed: 22 })
+      .expect(409);
+    expect(repeat.body.error.code).toBe('ALREADY_DECIDED');
   });
 });

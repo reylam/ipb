@@ -103,19 +103,27 @@ export default function EvaluationsPage() {
             Compare live store telemetry against post-approval Day+3 simulation benchmarks.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={downloadingPdf}
-          onClick={() => void handleDownloadPdf()}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#043FA5] px-3.5 text-[12.5px] font-medium text-white transition hover:bg-[#033285] disabled:opacity-60"
-        >
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/operations"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4DFD3] bg-white px-3 text-[12.5px] font-medium text-[#2B211C] transition hover:border-[#7C5649] hover:text-[#7C5649]"
+          >
+            <span>Kembali ke Operasional</span>
+          </Link>
+          <button
+            type="button"
+            disabled={downloadingPdf}
+            onClick={() => void handleDownloadPdf()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#7C5649] px-3.5 text-[12.5px] font-medium text-white transition hover:bg-[#634237] disabled:opacity-60"
+          >
           {downloadingPdf ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
             <FileDown className="h-3.5 w-3.5" />
           )}
-          <span>{downloadingPdf ? 'Generating PDF...' : 'Export PDF'}</span>
+          <span>{downloadingPdf ? 'Membuat PDF...' : 'Unduh PDF'}</span>
         </button>
+        </div>
       </header>
 
       {/* Single-Layer Segmented Live Telemetry Bar */}
@@ -137,7 +145,7 @@ export default function EvaluationsPage() {
           </div>
           <div className="px-5 py-3.5">
             <p className="text-[12px] text-slate-500">Upsell Redemptions</p>
-            <p className="mt-1 text-[22px] font-semibold tabular-nums text-[#043FA5]">
+            <p className="mt-1 text-[22px] font-semibold tabular-nums text-[#7C5649]">
               {totalQuotaUsed} / {totalQuotaMax}
             </p>
             <p className="mt-0.5 text-[11px] text-slate-400">Atomic quota</p>
@@ -169,7 +177,7 @@ export default function EvaluationsPage() {
           </p>
           <Link
             to="/dashboard"
-            className="mt-5 inline-flex h-10 items-center gap-1.5 rounded-[10px] bg-[#043FA5] px-4 text-xs font-medium text-white hover:bg-[#033285]"
+            className="mt-5 inline-flex h-10 items-center gap-1.5 rounded-[10px] bg-[#7C5649] px-4 text-xs font-medium text-white hover:bg-[#634237]"
           >
             <span>Go to Dashboard</span>
             <ArrowRight className="h-4 w-4" />
@@ -198,7 +206,7 @@ export default function EvaluationsPage() {
                     className={cn(
                       'inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition',
                       active
-                        ? 'border-[#043FA5] bg-[#043FA5] text-white'
+                        ? 'border-[#7C5649] bg-[#7C5649] text-white'
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                     )}
                   >
@@ -245,7 +253,7 @@ export default function EvaluationsPage() {
                               ? 'text-emerald-700'
                               : isWatch
                                 ? 'text-amber-700'
-                                : 'text-[#043FA5]'
+                                : 'text-[#7C5649]'
                           )}
                         >
                           {isGood ? 'Above Target' : isWatch ? 'Watch' : 'On Track'}
@@ -263,7 +271,7 @@ export default function EvaluationsPage() {
                           <p className="text-[11px] text-slate-500">
                             Day+3 Benchmark
                           </p>
-                          <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-[#043FA5]">
+                          <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-[#7C5649]">
                             {metric.actualSimulated}
                           </p>
                         </div>
@@ -313,7 +321,7 @@ export default function EvaluationsPage() {
                     href={`/toko/${store.slug}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 text-xs font-medium text-[#043FA5] hover:border-[#043FA5] hover:bg-[#EEF5FF]"
+                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 text-xs font-medium text-[#7C5649] hover:border-[#7C5649] hover:bg-[#F2ECE7]"
                   >
                     <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                     <span>Open Storefront</span>

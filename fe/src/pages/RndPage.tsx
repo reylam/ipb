@@ -34,7 +34,7 @@ const MOMENTUM_META: Record<
   },
   STABIL_TINGGI: {
     label: 'High Demand',
-    badgeClass: 'border-[#C7DCFA] bg-[#EEF5FF] text-[#043FA5]',
+    badgeClass: 'border-[#DFD3C8] bg-[#F2ECE7] text-[#7C5649]',
   },
   EMERGING: {
     label: 'Emerging Trend',
@@ -177,9 +177,9 @@ export default function RndPage() {
         </div>
         <Link
           to="/catalog"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-[12.5px] font-medium text-slate-700 transition hover:border-[#043FA5] hover:text-[#043FA5]"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4DFD3] bg-white px-3.5 text-[12.5px] font-medium text-[#2B211C] transition hover:border-[#7C5649] hover:text-[#7C5649]"
         >
-          <span>Catalog &amp; Stock</span>
+          <span>Kembali ke Katalog &amp; Stok</span>
           <ArrowRight className="h-3.5 w-3.5" />
         </Link>
       </header>
@@ -206,7 +206,7 @@ export default function RndPage() {
                 value={goalText}
                 onChange={(e) => setGoalText(e.target.value)}
                 placeholder='e.g. "Iced oat coffee under Rp 10,000 HPP for students"'
-                className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-[#FAF8F1] px-3 text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-[#7C5649] focus:bg-white focus:outline-none"
               />
             </div>
             <div className="lg:col-span-2">
@@ -222,7 +222,7 @@ export default function RndPage() {
                 value={targetPrice}
                 onChange={(e) => setTargetPrice(e.target.value)}
                 placeholder="Auto"
-                className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] tabular-nums text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-[#FAF8F1] px-3 text-[13px] tabular-nums text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
               />
             </div>
             <div className="lg:col-span-2">
@@ -237,14 +237,14 @@ export default function RndPage() {
                 max={85}
                 value={targetMargin}
                 onChange={(e) => setTargetMargin(e.target.value)}
-                className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] tabular-nums text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-[#FAF8F1] px-3 text-[13px] tabular-nums text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
               />
             </div>
             <div className="flex items-end lg:col-span-2">
               <button
                 type="submit"
                 disabled={ideateMutation.isPending}
-                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[#043FA5] px-4 text-[13px] font-medium text-white transition hover:bg-[#033285] disabled:opacity-60"
+                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[#7C5649] px-4 text-[13px] font-medium text-white transition hover:bg-[#634237] disabled:opacity-60"
               >
                 {ideateMutation.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -288,8 +288,8 @@ export default function RndPage() {
                   className={cn(
                     'flex flex-col justify-between p-5 text-left transition',
                     selected
-                      ? 'bg-[#EEF5FF]/70 ring-1 ring-inset ring-[#043FA5]/40'
-                      : 'hover:bg-[#F8FAFC]'
+                      ? 'bg-[#F2ECE7]/70 ring-1 ring-inset ring-[#7C5649]/40'
+                      : 'hover:bg-[#FAF8F1]'
                   )}
                 >
                   <div>
@@ -303,7 +303,7 @@ export default function RndPage() {
                           trend.momentum === 'NAIK_PESAT'
                             ? 'text-emerald-700'
                             : trend.momentum === 'STABIL_TINGGI'
-                              ? 'text-[#043FA5]'
+                              ? 'text-[#7C5649]'
                               : 'text-amber-700'
                         )}
                       >
@@ -320,7 +320,7 @@ export default function RndPage() {
 
                   <div className="mt-3.5 flex items-center justify-between pt-2 text-[11.5px] tabular-nums">
                     <span className="text-slate-600">{trend.priceBandRp}</span>
-                    <span className="font-semibold text-[#043FA5]">
+                    <span className="font-semibold text-[#7C5649]">
                       Target CM {trend.targetMarginPct}%
                     </span>
                   </div>
@@ -370,7 +370,7 @@ export default function RndPage() {
                       >
                         {catMeta.label}
                       </span>
-                      <span className="text-[11px] font-medium text-[#043FA5]">
+                      <span className="text-[11px] font-medium text-[#7C5649]">
                         {concept.trendTag}
                       </span>
                     </div>
@@ -386,14 +386,14 @@ export default function RndPage() {
                         onChange={(e) =>
                           updateConceptField(concept.id, { name: e.target.value })
                         }
-                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-sm font-semibold text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none disabled:opacity-65"
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-[#FAF8F1] px-2.5 text-sm font-semibold text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none disabled:opacity-65"
                       />
                     </div>
 
                     <p className="text-xs leading-relaxed text-slate-600">{concept.pitch}</p>
 
                     {/* Economics Grid */}
-                    <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 text-center">
+                    <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-200/80 bg-[#FAF8F1] p-3 text-center">
                       <div>
                         <p className="text-[10px] font-medium text-slate-500">Price</p>
                         <input
@@ -407,7 +407,7 @@ export default function RndPage() {
                               base_price_rp: Math.max(1000, Number(e.target.value) || 0),
                             })
                           }
-                          className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums text-[#043FA5]"
+                          className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums text-[#7C5649]"
                         />
                       </div>
                       <div>
@@ -438,7 +438,7 @@ export default function RndPage() {
                         {concept.ingredients.map((ing) => (
                           <li
                             key={`${concept.id}-${ing.name}`}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-[#F8FAFC] px-2.5 py-1.5 text-[11px]"
+                            className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-[#FAF8F1] px-2.5 py-1.5 text-[11px]"
                           >
                             <div className="min-w-0">
                               <span className="font-medium text-slate-800">{ing.name}</span>
@@ -446,7 +446,7 @@ export default function RndPage() {
                                 className={cn(
                                   'ml-1.5 rounded px-1.5 py-0.5 text-[9.5px] font-medium',
                                   ing.is_existing
-                                    ? 'bg-[#EEF5FF] text-[#043FA5]'
+                                    ? 'bg-[#F2ECE7] text-[#7C5649]'
                                     : 'bg-amber-50 text-amber-800'
                                 )}
                               >
@@ -473,7 +473,7 @@ export default function RndPage() {
                         type="button"
                         disabled={isApplying || applyMutation.isPending}
                         onClick={() => applyMutation.mutate(concept)}
-                        className="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#043FA5] px-4 text-xs font-medium text-white transition hover:bg-[#033285] disabled:opacity-60"
+                        className="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#7C5649] px-4 text-xs font-medium text-white transition hover:bg-[#634237] disabled:opacity-60"
                       >
                         {isApplying ? (
                           <Loader2 className="h-4 w-4 animate-spin" />

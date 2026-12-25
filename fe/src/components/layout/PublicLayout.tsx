@@ -31,7 +31,7 @@ const NUDGE_PIECES = [
     left: '18%',
     top: '22%',
     rotate: -7,
-    accent: 'bg-white text-[#043FA5] border-[#043FA5]',
+    accent: 'bg-white text-[#7C5649] border-[#7C5649]',
   },
   {
     id: 'margin',
@@ -40,7 +40,7 @@ const NUDGE_PIECES = [
     left: '50%',
     top: '50%',
     rotate: -3,
-    accent: 'bg-[#DCEBFF] text-[#043FA5] border-[#043FA5]',
+    accent: 'bg-[#EBF5FA] text-[#7C5649] border-[#7C5649]',
   },
   {
     id: 'qr',
@@ -49,7 +49,7 @@ const NUDGE_PIECES = [
     left: '83%',
     top: '24%',
     rotate: 6,
-    accent: 'bg-[#EEF5FF] text-[#043FA5] border-[#043FA5]',
+    accent: 'bg-[#F2ECE7] text-[#7C5649] border-[#7C5649]',
   },
 ] as const;
 
@@ -161,7 +161,7 @@ export default function PublicLayout() {
           className={cn(
             'pointer-events-auto mx-auto flex items-center justify-between gap-4 border backdrop-blur-md transition-[width,height,margin-top,padding,border-radius,background-color,border-color,box-shadow,color] duration-500 will-change-[width,border-radius,margin-top]',
             isScrolled
-              ? 'mt-3.5 h-[60px] w-[92%] rounded-[32px] border-white/20 bg-[#043FA5]/95 px-5 text-white shadow-[0_18px_42px_-14px_rgba(4,63,165,0.48)] md:w-[86%] lg:w-[74%] xl:w-[68%]'
+              ? 'mt-3.5 h-[60px] w-[92%] rounded-[32px] border-white/20 bg-[#7C5649]/95 px-5 text-white shadow-[0_18px_42px_-14px_rgba(4,63,165,0.48)] md:w-[86%] lg:w-[74%] xl:w-[68%]'
               : 'mt-0 h-[68px] w-full rounded-[0px] border-transparent border-b-slate-200/80 bg-white/95 px-5 text-slate-900 shadow-[0_1px_0_0_rgba(226,232,240,0.45)] sm:px-8 lg:px-12'
           )}
         >
@@ -180,7 +180,7 @@ export default function PublicLayout() {
             <span
               className={cn(
                 'text-[18px] font-semibold tracking-[-0.03em] transition-colors',
-                isScrolled ? 'text-white' : 'text-[#043FA5]'
+                isScrolled ? 'text-white' : 'text-[#7C5649]'
               )}
             >
               nalaris
@@ -192,7 +192,7 @@ export default function PublicLayout() {
             aria-label="Primary navigation"
             className={cn(
               'hidden items-center rounded-full p-1 transition-all duration-300 md:flex',
-              isScrolled ? 'bg-white/12' : 'bg-[#F4F7FC]'
+              isScrolled ? 'bg-white/12' : 'bg-[#F5F3E6]'
             )}
           >
             {NAV_ITEMS.map((item) => {
@@ -209,8 +209,8 @@ export default function PublicLayout() {
                         ? 'bg-white/25 text-white'
                         : 'text-white/85 hover:bg-white/15 hover:text-white'
                       : isActive
-                        ? 'bg-white text-[#043FA5] shadow-xs'
-                        : 'text-slate-600 hover:text-[#043FA5]'
+                        ? 'bg-white text-[#7C5649] shadow-xs'
+                        : 'text-slate-600 hover:text-[#7C5649]'
                   )}
                 >
                   {item.label}
@@ -227,8 +227,8 @@ export default function PublicLayout() {
                 className={cn(
                   'inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13.5px] font-medium transition',
                   isScrolled
-                    ? 'bg-white text-[#043FA5] hover:bg-blue-50'
-                    : 'bg-[#043FA5] text-white hover:bg-[#033285]'
+                    ? 'bg-white text-[#7C5649] hover:bg-blue-50'
+                    : 'bg-[#7C5649] text-white hover:bg-[#634237]'
                 )}
               >
                 <span className="max-w-[140px] truncate">{store.name}</span>
@@ -242,7 +242,7 @@ export default function PublicLayout() {
                     'inline-flex h-9 items-center rounded-full px-4 text-[13.5px] font-medium transition',
                     isScrolled
                       ? 'text-white/90 hover:bg-white/15 hover:text-white'
-                      : 'text-slate-600 hover:bg-[#F4F7FC] hover:text-[#043FA5]'
+                      : 'text-slate-600 hover:bg-[#F5F3E6] hover:text-[#7C5649]'
                   )}
                 >
                   Sign in
@@ -252,8 +252,8 @@ export default function PublicLayout() {
                   className={cn(
                     'inline-flex h-9 items-center rounded-full px-4 text-[13.5px] font-medium transition',
                     isScrolled
-                      ? 'bg-white text-[#043FA5] hover:bg-blue-50'
-                      : 'bg-[#043FA5] text-white hover:bg-[#033285]'
+                      ? 'bg-white text-[#7C5649] hover:bg-blue-50'
+                      : 'bg-[#7C5649] text-white hover:bg-[#634237]'
                   )}
                 >
                   Get started
@@ -286,7 +286,7 @@ export default function PublicLayout() {
                   key={item.id}
                   type="button"
                   onClick={() => handleNavClick(item.id)}
-                  className="rounded-xl px-3 py-2 text-left text-[14px] font-medium text-slate-700 hover:bg-[#F4F7FC] hover:text-[#043FA5]"
+                  className="rounded-xl px-3 py-2 text-left text-[14px] font-medium text-slate-700 hover:bg-[#F5F3E6] hover:text-[#7C5649]"
                 >
                   {item.label}
                 </button>
@@ -296,7 +296,7 @@ export default function PublicLayout() {
                   <Link
                     to="/dashboard"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#043FA5] text-sm font-medium text-white"
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#7C5649] text-sm font-medium text-white"
                   >
                     <span>Open {store.name}</span>
                     <ArrowRight className="h-4 w-4" />
@@ -313,7 +313,7 @@ export default function PublicLayout() {
                     <Link
                       to="/register"
                       onClick={() => setMobileMenuOpen(false)}
-                      className="inline-flex h-10 items-center justify-center rounded-xl bg-[#043FA5] text-sm font-medium text-white"
+                      className="inline-flex h-10 items-center justify-center rounded-xl bg-[#7C5649] text-sm font-medium text-white"
                     >
                       Get started
                     </Link>
@@ -331,7 +331,7 @@ export default function PublicLayout() {
       </main>
 
       {/* Nudge-style Cobalt Royal Blue Interactive Footer */}
-      <footer className="relative mt-8 bg-[#043FA5] text-[#F8FAFC]">
+      <footer className="relative mt-8 bg-[#7C5649] text-[#FAF8F1]">
         {/* Crisp scalloped top edge echoing nudge-footer */}
         <svg
           aria-hidden="true"
@@ -341,7 +341,7 @@ export default function PublicLayout() {
         >
           <path
             d="M0,36 L0,20 Q30,0 60,20 T120,20 T180,20 T240,20 T300,20 T360,20 T420,20 T480,20 T540,20 T600,20 T660,20 T720,20 T780,20 T840,20 T900,20 T960,20 T1020,20 T1080,20 T1140,20 T1200,20 T1260,20 T1320,20 T1380,20 T1440,20 L1440,36 Z"
-            fill="#043FA5"
+            fill="#7C5649"
           />
         </svg>
 
@@ -473,11 +473,11 @@ export default function PublicLayout() {
                   value={footerEmail}
                   onChange={(e) => setFooterEmail(e.target.value)}
                   placeholder="you@yourstore.com"
-                  className="h-11 flex-1 rounded-[10px] border border-[#9EC1EB]/80 bg-white/5 px-3.5 text-[14px] text-white placeholder:text-blue-200/75 focus:border-white focus:outline-none"
+                  className="h-11 flex-1 rounded-[10px] border border-[#D5C7BA]/80 bg-white/5 px-3.5 text-[14px] text-white placeholder:text-blue-200/75 focus:border-white focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="h-11 shrink-0 rounded-[8px] bg-white px-5 text-[12px] font-bold uppercase tracking-[0.06em] text-[#043FA5] transition hover:bg-[#EEF5FF]"
+                  className="h-11 shrink-0 rounded-[8px] bg-white px-5 text-[12px] font-bold uppercase tracking-[0.06em] text-[#7C5649] transition hover:bg-[#F2ECE7]"
                 >
                   Get Started
                 </button>
@@ -494,7 +494,7 @@ export default function PublicLayout() {
           >
             <div
               aria-hidden="true"
-              className="w-full text-center text-[clamp(64px,16.5vw,224px)] font-extrabold leading-[0.86] tracking-[-0.048em] text-[#F4F7FC]"
+              className="w-full text-center text-[clamp(64px,16.5vw,224px)] font-extrabold leading-[0.86] tracking-[-0.048em] text-[#F5F3E6]"
             >
               NALARIS
             </div>

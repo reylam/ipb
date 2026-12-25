@@ -47,7 +47,7 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth();
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F4F7FC] p-6">
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F3E6] p-6">
         <Skeleton className="h-12 w-56 rounded-xl" />
       </div>
     );

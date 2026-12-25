@@ -6,11 +6,11 @@
   html {
     scroll-behavior: smooth;
     overscroll-behavior-y: none;
-    scrollbar-color: #73a6e9 #edf2fb;
+    scrollbar-color: #ADBB9A #ECE8D8;
   }
 
   body {
-    @apply bg-[#FAFBFD] text-[#041319] font-sans;
+    @apply bg-[#F5F3E6] text-[#2B211C] font-sans;
     font-family: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   }
 
@@ -25,17 +25,17 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #edf2fb;
+  background: #ECE8D8;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #73a6e9;
+  background: #ADBB9A;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #043fa5;
+  background: #7C5649;
 }
 
 @keyframes patraPageIn {
@@ -149,7 +149,7 @@
 }
 
 .app-skeleton {
-  background: linear-gradient(95deg, #e8effa 25%, #f6f9ff 50%, #e8effa 75%);
+  background: linear-gradient(95deg, #ECE8D8 25%, #F8F6EC 50%, #ECE8D8 75%);
   background-size: 220% 100%;
   animation: patraShimmer 1.45s ease-in-out infinite;
 }

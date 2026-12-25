@@ -131,7 +131,7 @@ Seluruh kode mentah dari `fe/src/lib/formatters.ts` wajib diterjemahkan ke Bahas
 
 ---
 
-## 4. Blueprint Detail 6 Layar NALARIS v2.1, *Wireframe* Teks & Visualisasi Mockup
+## 4. Blueprint Detail 5 Layar NALARIS v2.1 & Visualisasi Mockup
 
 ### Layar 1: **Ringkasan** (`OverviewPage.tsx`)
 **Tujuan:** Dalam 5 detik, pemilik tahu risiko terbesar hari ini, bisa langsung meminta investigasi, membuka pintasan simulasi harga, atau mengatur ulang data contoh.
@@ -172,78 +172,7 @@ Semua elemen di bawah ini **dilipat secara *default*** dan bisa dibuka satu klik
 4. **Draf Pesanan Pembelian (PO):** Usulan restok bahan yang mulai menipis.
 5. **Pengaturan Notifikasi *Webhook* (Opsional):** Alamat tautan untuk mengirim ringkasan ke Discord, Slack, atau sistem lain.
 
-#### *Wireframe* Teks Layar HITL (Desktop)
-
-```text
-+---------------------------------------------------------------------------------------------------+
-| [nalaris]       | Strategi AI  [Menunggu Persetujuan]                 [Atur ulang data contoh]    |
-|                 |---------------------------------------------------------------------------------|
-| > Ringkasan     |  KOLOM KIRI (Lapisan Utama ~60%)           |  KOLOM KANAN (Keputusan ~40%)      |
-| > Katalog & Stok|                                            |                                    |
-| [*Strategi AI*] |  +--------------------------------------+  |  +------------------------------+  |
-| > Operasional   |  | PENYELAMATAN STOK BERLEBIH           |  |  | Cek Stok Fisik & Kuota       |  |
-|   & Evaluasi    |  | Tambah Rp9.000 dapat Choux Cream     |  |  |                              |  |
-|                 |  | +----------------------------------+ |  |  | Stok fisik Krim Kental (L)   |  |
-|-----------------|  | | +Rp39.000       [Data Simulasi]  | |  |  |  [ - ]     4,5      [ + ]    |  |
-| > Storefront -> |  | | Estimasi tambahan laba (40%)     | |  |  |                              |  |
-|                 |  | +----------------------------------+ |  |  | Kuota promo harian (porsi)   |  |
-|                 |  +--------------------------------------+  |  |  [ - ]      42      [ + ]    |  |
-|                 |                                            |  |                              |  |
-|                 |  +--------------------------------------+  |  | (Info: stok 0 mengunci       |  |
-|                 |  | Ringkasan Keamanan       [6/6 Lolos] |  |  |  tombol Setujui)             |  |
-|                 |  | [v Pangan] [v Anti-Kanib.] [v Margin]|  |  |                              |  |
-|                 |  | [v Stok Bersama] [v Kuota] [v PO]    |  |  | [   Setujui & Terapkan     ] |  |
-|                 |  +--------------------------------------+  |  | [  Ubah Kuota & Setujui    ] |  |
-|                 |                                            |  | [   Tolak & Susun Ulang    ] |  |
-|                 |  +--------------------------------------+  |  +------------------------------+  |
-|                 |  | Stok Bahan Bersama (Krim Kental)     |  |                                    |
-|                 |  | Layak Pakai | Terkunci | Surplus Aman|  |                                    |
-|                 |  |    4,5 L    |   0,5 L  |    4,0 L    |  |                                    |
-|                 |  +--------------------------------------+  |                                    |
-|                 |                                            |                                    |
-|                 |  DETAIL PENDUKUNG (Tertutup default)       |                                    |
-|                 |  [>] Jejak Analisis Agen (8 langkah)       |                                    |
-|                 |      (Urutan, tool, hasil, status +        |                                    |
-|                 |       1 baris netral bila cadangan aktif)  |                                    |
-|                 |  [>] Keamanan Margin Kanal (4 · Asumsi)    |                                    |
-|                 |  [>] Tabel Proyeksi 3 Skenario (Simulasi)  |                                    |
-|                 |  [>] Draf Pesanan Pembelian (PO)           |                                    |
-|                 |  [>] Pengaturan Webhook (Opsional)         |                                    |
-+---------------------------------------------------------------------------------------------------+
-```
-
-#### *Wireframe* Teks Layar HITL (Ponsel `360-430 px`)
-
-```text
-+-----------------------------------+
-| [=] Strategi AI  [Menunggu...]    |
-+-----------------------------------+
-| +-------------------------------+ |
-| | PENYELAMATAN STOK BERLEBIH    | |
-| | Tambah Rp9.000 dpt Choux Cream| |
-| | +Rp39.000    [Data Simulasi]  | |
-| | [v 6/6 Pemeriksaan Lolos]     | |
-| +-------------------------------+ |
-|                                   |
-| +-------------------------------+ |
-| | [>] Jejak Analisis (8)        | |
-| | [>] Margin Kanal (4 · Asumsi) | |
-| | [>] Stok Bahan Bersama        | |
-| | [>] Skenario, Draf PO, Webhook| |
-| +-------------------------------+ |
-|                                   |
-| +-------------------------------+ |
-| | Cek Stok Fisik Krim (L)       | |
-| |  [ - ]     4,5      [ + ]     | |
-| | Kuota promo harian (porsi)    | |
-| |  [ - ]      42      [ + ]     | |
-| +-------------------------------+ |
-+-----------------------------------+
-| [ Setujui ] [Ubah Kuota] [Tolak]  |  <-- menempel di bawah (min. 44 px)
-+-----------------------------------+
-```
-
-#### Visualisasi Mockup Desain Baru (Gaya PATRA)
+#### Mockup Visual Desain Baru (Desktop & Mobile)
 
 ![Mockup Layar Strategi AI dan Gerbang HITL Desktop](mockups/hitl-desktop-v2.png)
 

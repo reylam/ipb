@@ -163,7 +163,7 @@ function EmailCaptureForm({
       />
       <button
         type="submit"
-        className="inline-flex h-11 shrink-0 items-center justify-center rounded-[13px] bg-[#043FA5] px-5 text-[14px] font-medium text-white transition hover:bg-[#033285]"
+        className="inline-flex h-11 shrink-0 items-center justify-center rounded-[13px] bg-[#7C5649] px-5 text-[14px] font-medium text-white transition hover:bg-[#634237]"
       >
         {ctaLabel}
       </button>
@@ -222,7 +222,7 @@ export default function LandingPage() {
           {/* macOS Browser-Framed Product Dashboard Preview */}
           <Reveal delay={120} className="mt-12 sm:mt-14">
             <div className="overflow-hidden rounded-[20px] border border-slate-200/90 bg-white shadow-[0_24px_70px_-24px_rgba(4,63,165,0.16)]">
-              <div className="flex h-10 items-center justify-between border-b border-slate-100 bg-[#F8FAFC] px-4">
+              <div className="flex h-10 items-center justify-between border-b border-slate-100 bg-[#FAF8F1] px-4">
                 <div className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-full bg-[#FF5F57]" />
                   <span className="h-2.5 w-2.5 rounded-full bg-[#FEBC2E]" />
@@ -239,7 +239,7 @@ export default function LandingPage() {
                 <aside className="hidden border-r border-slate-100 bg-white p-4 lg:col-span-2 lg:block">
                   <div className="flex items-center gap-2 px-2 pb-5 pt-1">
                     <BrandMark className="h-6 w-6 rounded-md" />
-                    <span className="text-[14px] font-semibold tracking-tight text-[#043FA5]">
+                    <span className="text-[14px] font-semibold tracking-tight text-[#7C5649]">
                       nalaris
                     </span>
                   </div>
@@ -257,7 +257,7 @@ export default function LandingPage() {
                         key={label}
                         className={cn(
                           'flex items-center gap-2.5 rounded-lg px-2.5 py-2 font-medium',
-                          active ? 'bg-[#EEF5FF] text-[#043FA5]' : 'text-slate-500'
+                          active ? 'bg-[#F2ECE7] text-[#7C5649]' : 'text-slate-500'
                         )}
                       >
                         <Icon className="h-3.5 w-3.5" />
@@ -267,7 +267,7 @@ export default function LandingPage() {
                   </div>
                 </aside>
 
-                <div className="bg-[#F8FAFC] p-4 sm:p-6 lg:col-span-10">
+                <div className="bg-[#FAF8F1] p-4 sm:p-6 lg:col-span-10">
                   <div className="flex items-center justify-between pb-5">
                     <div>
                       <p className="text-[15px] font-semibold text-slate-900">
@@ -278,7 +278,7 @@ export default function LandingPage() {
                       </p>
                     </div>
                     <div className="flex items-center gap-2.5">
-                      <span className="hidden rounded-full border border-[#C7DCFA] bg-[#EEF5FF] px-3 py-1 text-[11px] font-medium text-[#043FA5] sm:inline-flex">
+                      <span className="hidden rounded-full border border-[#DFD3C8] bg-[#F2ECE7] px-3 py-1 text-[11px] font-medium text-[#7C5649] sm:inline-flex">
                         FEFO Active
                       </span>
                       <span className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500">
@@ -368,8 +368,8 @@ export default function LandingPage() {
                               className={cn(
                                 'w-full max-w-[26px] rounded-t-md transition-all duration-300',
                                 bar.highlight
-                                  ? 'bg-gradient-to-t from-[#3B82F6] to-[#043FA5]'
-                                  : 'bg-gradient-to-t from-[#DBEAFE] to-[#73A6E9]'
+                                  ? 'bg-gradient-to-t from-[#3B82F6] to-[#7C5649]'
+                                  : 'bg-gradient-to-t from-[#DBEAFE] to-[#ADBB9A]'
                               )}
                               title={`${bar.day}: ${bar.value}`}
                             />
@@ -386,7 +386,7 @@ export default function LandingPage() {
                         <p className="text-[13px] font-semibold text-slate-900">
                           What-If Margin Simulator
                         </p>
-                        <span className="rounded-md bg-[#EEF5FF] px-2 py-0.5 text-[11px] font-medium text-[#043FA5]">
+                        <span className="rounded-md bg-[#F2ECE7] px-2 py-0.5 text-[11px] font-medium text-[#7C5649]">
                           Interactive
                         </span>
                       </div>
@@ -404,7 +404,7 @@ export default function LandingPage() {
                             className={cn(
                               'flex items-center justify-between rounded-lg border px-2.5 py-2 text-left text-[11px] transition',
                               channel === key
-                                ? 'border-[#043FA5] bg-[#EEF5FF] font-medium text-[#043FA5]'
+                                ? 'border-[#7C5649] bg-[#F2ECE7] font-medium text-[#7C5649]'
                                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                             )}
                           >
@@ -423,7 +423,7 @@ export default function LandingPage() {
                           'mt-3 flex w-full items-center justify-between rounded-lg border px-3 py-2 text-[12px] transition',
                           milkShock
                             ? 'border-amber-300 bg-amber-50/70 text-amber-900'
-                            : 'border-slate-200 bg-[#F8FAFC] text-slate-600 hover:border-slate-300'
+                            : 'border-slate-200 bg-[#FAF8F1] text-slate-600 hover:border-slate-300'
                         )}
                       >
                         <span>Simulate +20% Fresh Milk cost spike</span>
@@ -439,7 +439,7 @@ export default function LandingPage() {
                         </span>
                       </button>
 
-                      <div className="mt-3.5 rounded-xl bg-[#F4F7FC] p-3.5">
+                      <div className="mt-3.5 rounded-xl bg-[#F5F3E6] p-3.5">
                         <div className="flex items-center justify-between text-[11px] text-slate-600">
                           <span>Recipe HPP + Channel Fee</span>
                           <span className="font-mono tabular-nums">
@@ -451,7 +451,7 @@ export default function LandingPage() {
                             Net Margin / Cup
                           </span>
                           <div className="text-right">
-                            <span className="text-[17px] font-semibold text-[#043FA5] tabular-nums">
+                            <span className="text-[17px] font-semibold text-[#7C5649] tabular-nums">
                               {formatIdr(netMarginRp)}
                             </span>
                             <span
@@ -487,9 +487,9 @@ export default function LandingPage() {
               <Link
                 key={type}
                 to={`/register?type=${type}`}
-                className="group inline-flex items-center gap-2 text-[15px] font-medium text-slate-500 transition hover:text-[#043FA5]"
+                className="group inline-flex items-center gap-2 text-[15px] font-medium text-slate-500 transition hover:text-[#7C5649]"
               >
-                <Icon className="h-4 w-4 text-slate-400 transition group-hover:text-[#043FA5]" />
+                <Icon className="h-4 w-4 text-slate-400 transition group-hover:text-[#7C5649]" />
                 <span>{label}</span>
               </Link>
             ))}
@@ -501,7 +501,7 @@ export default function LandingPage() {
       <section id="platform" className="scroll-mt-24 bg-white py-20 sm:py-24">
         <div className="mx-auto max-w-[1312px] px-5 sm:px-8 lg:px-12">
           <Reveal className="mx-auto max-w-[680px] text-center">
-            <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#043FA5]">
+            <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#7C5649]">
               Everything your F&amp;B operation needs
             </p>
             <h2 className="mt-3 text-[32px] font-normal leading-[1.15] tracking-[-0.03em] text-slate-900 sm:text-[44px] lg:text-[48px]">
@@ -516,10 +516,10 @@ export default function LandingPage() {
           <div className="mt-14 grid grid-cols-1 gap-6 md:grid-cols-2">
             {/* Bento 1 */}
             <Reveal delay={40}>
-              <div className="flex h-full flex-col justify-between rounded-[22px] border border-slate-200/70 bg-[#F4F7FC] p-7 sm:p-8">
+              <div className="flex h-full flex-col justify-between rounded-[22px] border border-slate-200/70 bg-[#F5F3E6] p-7 sm:p-8">
                 <div>
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E4EEFF] text-[#043FA5]">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E4EEFF] text-[#7C5649]">
                       <Package className="h-4 w-4" />
                     </span>
                     <h3 className="text-[18px] font-medium text-slate-900">
@@ -532,7 +532,7 @@ export default function LandingPage() {
                   </p>
                   <Link
                     to="/register"
-                    className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium text-[#043FA5] transition hover:text-[#033285]"
+                    className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium text-[#7C5649] transition hover:text-[#634237]"
                   >
                     <span>Explore catalog</span>
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -557,7 +557,7 @@ export default function LandingPage() {
                       name: 'French Butter Sheet · B-21',
                       meta: '4.2 kg left · Expires in 48h',
                       tag: 'Watch DTE',
-                      tone: 'bg-blue-50 text-[#043FA5] border-blue-200',
+                      tone: 'bg-blue-50 text-[#7C5649] border-blue-200',
                     },
                   ].map((item) => (
                     <div
@@ -586,7 +586,7 @@ export default function LandingPage() {
 
             {/* Bento 2 */}
             <Reveal delay={100}>
-              <div className="flex h-full flex-col justify-between rounded-[22px] border border-slate-200/70 bg-[#F4F7FC] p-7 sm:p-8">
+              <div className="flex h-full flex-col justify-between rounded-[22px] border border-slate-200/70 bg-[#F5F3E6] p-7 sm:p-8">
                 <div>
                   <div className="flex items-center gap-2.5">
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
@@ -602,7 +602,7 @@ export default function LandingPage() {
                   </p>
                   <Link
                     to="/register"
-                    className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium text-[#043FA5] transition hover:text-[#033285]"
+                    className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium text-[#7C5649] transition hover:text-[#634237]"
                   >
                     <span>See menu matrix</span>
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -614,7 +614,7 @@ export default function LandingPage() {
                     <span className="font-medium text-slate-900">
                       Iced Aren Latte
                     </span>
-                    <span className="rounded bg-[#EEF5FF] px-2 py-0.5 text-[11px] font-medium text-[#043FA5]">
+                    <span className="rounded bg-[#F2ECE7] px-2 py-0.5 text-[11px] font-medium text-[#7C5649]">
                       Star Menu
                     </span>
                   </div>
@@ -627,7 +627,7 @@ export default function LandingPage() {
                         </span>
                       </div>
                       <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div className="h-full w-[78%] rounded-full bg-[#043FA5]" />
+                        <div className="h-full w-[78%] rounded-full bg-[#7C5649]" />
                       </div>
                     </div>
                     <div>
@@ -638,7 +638,7 @@ export default function LandingPage() {
                         </span>
                       </div>
                       <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div className="h-full w-[62%] rounded-full bg-[#73A6E9]" />
+                        <div className="h-full w-[62%] rounded-full bg-[#ADBB9A]" />
                       </div>
                     </div>
                     <div>
@@ -659,7 +659,7 @@ export default function LandingPage() {
 
             {/* Bento 3 */}
             <Reveal delay={140}>
-              <div className="flex h-full flex-col justify-between rounded-[22px] border border-slate-200/70 bg-[#F4F7FC] p-7 sm:p-8">
+              <div className="flex h-full flex-col justify-between rounded-[22px] border border-slate-200/70 bg-[#F5F3E6] p-7 sm:p-8">
                 <div>
                   <div className="flex items-center gap-2.5">
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700">
@@ -675,7 +675,7 @@ export default function LandingPage() {
                   </p>
                   <Link
                     to="/register"
-                    className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium text-[#043FA5] transition hover:text-[#033285]"
+                    className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium text-[#7C5649] transition hover:text-[#634237]"
                   >
                     <span>Explore analytics</span>
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -694,7 +694,7 @@ export default function LandingPage() {
                   </div>
                   <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_14px_rgba(4,63,165,0.03)]">
                     <p className="text-[11px] text-slate-500">Z-Score Watch</p>
-                    <p className="mt-1 text-[20px] font-semibold text-[#043FA5] tabular-nums">
+                    <p className="mt-1 text-[20px] font-semibold text-[#7C5649] tabular-nums">
                       +2.8σ
                     </p>
                     <p className="mt-1 text-[11px] text-slate-600">
@@ -707,7 +707,7 @@ export default function LandingPage() {
 
             {/* Bento 4 */}
             <Reveal delay={180}>
-              <div className="flex h-full flex-col justify-between rounded-[22px] border border-slate-200/70 bg-[#F4F7FC] p-7 sm:p-8">
+              <div className="flex h-full flex-col justify-between rounded-[22px] border border-slate-200/70 bg-[#F5F3E6] p-7 sm:p-8">
                 <div>
                   <div className="flex items-center gap-2.5">
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-100 text-sky-700">
@@ -723,7 +723,7 @@ export default function LandingPage() {
                   </p>
                   <Link
                     to="/toko/kopi-ruang-rasa"
-                    className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium text-[#043FA5] transition hover:text-[#033285]"
+                    className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium text-[#7C5649] transition hover:text-[#634237]"
                   >
                     <span>Open public storefront</span>
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -742,8 +742,8 @@ export default function LandingPage() {
                           className={cn(
                             'flex h-10 w-10 items-center justify-center rounded-xl border',
                             i === 1
-                              ? 'border-[#043FA5] bg-[#043FA5] text-white'
-                              : 'border-slate-200 bg-[#F4F7FC] text-[#043FA5]'
+                              ? 'border-[#7C5649] bg-[#7C5649] text-white'
+                              : 'border-slate-200 bg-[#F5F3E6] text-[#7C5649]'
                           )}
                         >
                           <Icon className="h-4 w-4" />
@@ -765,13 +765,13 @@ export default function LandingPage() {
       </section>
 
       {/* 4. FEATURE DETAILS (3 Stacked Alternating White Cards) */}
-      <section id="capabilities" className="scroll-mt-24 bg-[#F8FAFC] py-20 sm:py-24">
+      <section id="capabilities" className="scroll-mt-24 bg-[#FAF8F1] py-20 sm:py-24">
         <div className="mx-auto max-w-[1312px] space-y-8 px-5 sm:px-8 lg:px-12">
           {/* Card 1 */}
           <Reveal>
             <div className="grid grid-cols-1 items-center gap-10 rounded-[24px] border border-slate-200/70 bg-white p-7 shadow-[0_6px_24px_rgba(4,63,165,0.03)] sm:p-10 lg:grid-cols-12 lg:p-12">
               <div className="lg:col-span-6">
-                <div className="inline-flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#043FA5]">
+                <div className="inline-flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#7C5649]">
                   <Activity className="h-3.5 w-3.5" />
                   <span>Real-time visibility</span>
                 </div>
@@ -791,14 +791,14 @@ export default function LandingPage() {
                     'Export executive profit & promo evaluation reports as PDF in one click',
                   ].map((bullet) => (
                     <li key={bullet} className="flex items-start gap-2.5">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#043FA5]" />
+                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#7C5649]" />
                       <span className="text-slate-600">{bullet}</span>
                     </li>
                   ))}
                 </ul>
               </div>
 
-              <div className="rounded-[18px] bg-[#F4F7FC] p-5 sm:p-8 lg:col-span-6">
+              <div className="rounded-[18px] bg-[#F5F3E6] p-5 sm:p-8 lg:col-span-6">
                 <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-[12px] font-semibold text-slate-900">
@@ -807,7 +807,7 @@ export default function LandingPage() {
                     <span className="text-[11px] text-slate-400">Just now</span>
                   </div>
                   <div className="mt-3 space-y-2.5">
-                    <div className="flex items-start gap-3 rounded-lg bg-[#F8FAFC] p-2.5">
+                    <div className="flex items-start gap-3 rounded-lg bg-[#FAF8F1] p-2.5">
                       <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
                         <AlertTriangle className="h-3.5 w-3.5" />
                       </span>
@@ -820,8 +820,8 @@ export default function LandingPage() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-start gap-3 rounded-lg bg-[#F8FAFC] p-2.5">
-                      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#E4EEFF] text-[#043FA5]">
+                    <div className="flex items-start gap-3 rounded-lg bg-[#FAF8F1] p-2.5">
+                      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#E4EEFF] text-[#7C5649]">
                         <Package className="h-3.5 w-3.5" />
                       </span>
                       <div>
@@ -833,7 +833,7 @@ export default function LandingPage() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-start gap-3 rounded-lg bg-[#F8FAFC] p-2.5">
+                    <div className="flex items-start gap-3 rounded-lg bg-[#FAF8F1] p-2.5">
                       <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
                         <FileText className="h-3.5 w-3.5" />
                       </span>
@@ -855,10 +855,10 @@ export default function LandingPage() {
           {/* Card 2 */}
           <Reveal>
             <div className="grid grid-cols-1 items-center gap-10 rounded-[24px] border border-slate-200/70 bg-white p-7 shadow-[0_6px_24px_rgba(4,63,165,0.03)] sm:p-10 lg:grid-cols-12 lg:p-12">
-              <div className="order-2 rounded-[18px] bg-[#F4F7FC] p-5 sm:p-8 lg:order-1 lg:col-span-6">
+              <div className="order-2 rounded-[18px] bg-[#F5F3E6] p-5 sm:p-8 lg:order-1 lg:col-span-6">
                 <div className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[#EEF5FF] px-2.5 py-1 text-[11px] font-medium text-[#043FA5]">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[#F2ECE7] px-2.5 py-1 text-[11px] font-medium text-[#7C5649]">
                       <ShieldCheck className="h-3.5 w-3.5" />
                       <span>Finance Critic · 5/5 Guardrails Passed</span>
                     </span>
@@ -883,18 +883,18 @@ export default function LandingPage() {
                   <div className="mt-5">
                     <div className="flex justify-between text-[11px] text-slate-500">
                       <span>Margin floor protection</span>
-                      <span className="font-medium text-[#043FA5] tabular-nums">
+                      <span className="font-medium text-[#7C5649] tabular-nums">
                         34.2% net margin (min 25%)
                       </span>
                     </div>
                     <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                      <div className="h-full w-[82%] rounded-full bg-gradient-to-r from-[#043FA5] to-[#60A5FA]" />
+                      <div className="h-full w-[82%] rounded-full bg-gradient-to-r from-[#7C5649] to-[#60A5FA]" />
                     </div>
                   </div>
 
                   <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-[12px]">
                     <span className="text-slate-600">Physical stock check confirmed</span>
-                    <span className="rounded-lg bg-[#043FA5] px-3 py-1.5 font-medium text-white">
+                    <span className="rounded-lg bg-[#7C5649] px-3 py-1.5 font-medium text-white">
                       Approve &amp; Publish
                     </span>
                   </div>
@@ -902,7 +902,7 @@ export default function LandingPage() {
               </div>
 
               <div className="order-1 lg:order-2 lg:col-span-6">
-                <div className="inline-flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#043FA5]">
+                <div className="inline-flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#7C5649]">
                   <SlidersHorizontal className="h-3.5 w-3.5" />
                   <span>Human-in-the-loop controls</span>
                 </div>
@@ -922,7 +922,7 @@ export default function LandingPage() {
                     'Pause or resume live storefront promos & send Discord/Slack/n8n webhooks',
                   ].map((bullet) => (
                     <li key={bullet} className="flex items-start gap-2.5">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#043FA5]" />
+                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#7C5649]" />
                       <span className="text-slate-600">{bullet}</span>
                     </li>
                   ))}
@@ -935,7 +935,7 @@ export default function LandingPage() {
           <Reveal>
             <div className="grid grid-cols-1 items-center gap-10 rounded-[24px] border border-slate-200/70 bg-white p-7 shadow-[0_6px_24px_rgba(4,63,165,0.03)] sm:p-10 lg:grid-cols-12 lg:p-12">
               <div className="lg:col-span-6">
-                <div className="inline-flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#043FA5]">
+                <div className="inline-flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#7C5649]">
                   <Bot className="h-3.5 w-3.5" />
                   <span>AI Strategist &amp; R&amp;D Lab</span>
                 </div>
@@ -955,14 +955,14 @@ export default function LandingPage() {
                     'One-click apply from R&D recipe blueprint straight into your catalog',
                   ].map((bullet) => (
                     <li key={bullet} className="flex items-start gap-2.5">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#043FA5]" />
+                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#7C5649]" />
                       <span className="text-slate-600">{bullet}</span>
                     </li>
                   ))}
                 </ul>
               </div>
 
-              <div className="rounded-[18px] bg-[#F4F7FC] p-5 sm:p-8 lg:col-span-6">
+              <div className="rounded-[18px] bg-[#F5F3E6] p-5 sm:p-8 lg:col-span-6">
                 <div className="space-y-4">
                   <div className="grid grid-cols-4 gap-2.5">
                     {[
@@ -975,7 +975,7 @@ export default function LandingPage() {
                         key={label}
                         className="flex flex-col items-center rounded-xl border border-slate-200/80 bg-white px-2 py-3 text-center shadow-xs"
                       >
-                        <Icon className="h-4 w-4 text-[#043FA5]" />
+                        <Icon className="h-4 w-4 text-[#7C5649]" />
                         <span className="mt-1.5 text-[11px] font-medium text-slate-600">
                           {label}
                         </span>
@@ -1015,7 +1015,7 @@ export default function LandingPage() {
             {METRICS.map((item, idx) => (
               <Reveal key={item.title} delay={idx * 60}>
                 <div className="text-center lg:text-left">
-                  <p className="text-[44px] font-normal leading-[1.1] tracking-[-0.03em] text-[#043FA5] tabular-nums sm:text-[56px]">
+                  <p className="text-[44px] font-normal leading-[1.1] tracking-[-0.03em] text-[#7C5649] tabular-nums sm:text-[56px]">
                     {item.value}
                   </p>
                   <p className="mt-3 text-[15px] font-semibold text-slate-900">
@@ -1035,7 +1035,7 @@ export default function LandingPage() {
       <section id="ecosystem" className="scroll-mt-24 border-t border-slate-100 bg-white py-20 sm:py-24">
         <div className="mx-auto grid max-w-[1312px] grid-cols-1 items-center gap-12 px-5 sm:px-8 lg:grid-cols-12 lg:px-12">
           <Reveal className="lg:col-span-5">
-            <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#043FA5]">
+            <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#7C5649]">
               Channels &amp; Data Sources
             </p>
             <h2 className="mt-3 text-[32px] font-normal leading-[1.15] tracking-[-0.03em] text-slate-900 sm:text-[44px]">
@@ -1049,7 +1049,7 @@ export default function LandingPage() {
             <div className="mt-7">
               <Link
                 to="/register"
-                className="inline-flex h-11 items-center gap-2 rounded-[12px] bg-[#043FA5] px-5 text-[14px] font-medium text-white transition hover:bg-[#033285]"
+                className="inline-flex h-11 items-center gap-2 rounded-[12px] bg-[#7C5649] px-5 text-[14px] font-medium text-white transition hover:bg-[#634237]"
               >
                 <span>Connect your store</span>
                 <ArrowRight className="h-4 w-4" />
@@ -1068,16 +1068,16 @@ export default function LandingPage() {
                     className={cn(
                       'flex h-24 flex-col items-center justify-center rounded-2xl border px-3 text-center transition',
                       isCenter
-                        ? 'border-[#043FA5] bg-[#043FA5] text-white shadow-[0_12px_30px_-10px_rgba(4,63,165,0.45)]'
+                        ? 'border-[#7C5649] bg-[#7C5649] text-white shadow-[0_12px_30px_-10px_rgba(4,63,165,0.45)]'
                         : tile.muted
-                          ? 'border-slate-100 bg-[#F8FAFC] text-slate-500'
-                          : 'border-slate-200/80 bg-[#F4F7FC] text-slate-900'
+                          ? 'border-slate-100 bg-[#FAF8F1] text-slate-500'
+                          : 'border-slate-200/80 bg-[#F5F3E6] text-slate-900'
                     )}
                   >
                     {isCenter ? (
                       <BrandMark className="h-8 w-8 bg-white/15" />
                     ) : (
-                      <TileIcon className="h-4 w-4 text-[#043FA5]/75" />
+                      <TileIcon className="h-4 w-4 text-[#7C5649]/75" />
                     )}
                     <span
                       className={cn(
@@ -1099,7 +1099,7 @@ export default function LandingPage() {
       <section id="how-it-works" className="scroll-mt-24 bg-white py-20 sm:py-24">
         <div className="mx-auto max-w-[1312px] px-5 sm:px-8 lg:px-12">
           <Reveal className="mx-auto max-w-[640px] text-center">
-            <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#043FA5]">
+            <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#7C5649]">
               How it works
             </p>
             <h2 className="mt-3 text-[32px] font-normal leading-[1.15] tracking-[-0.03em] text-slate-900 sm:text-[44px] lg:text-[48px]">
@@ -1119,7 +1119,7 @@ export default function LandingPage() {
                   'Upload Excel (.xlsx), paste a Google Sheet link, or log perishable batches with expiry dates directly.',
                 visual: (
                   <div className="flex flex-col items-center gap-2">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E4EEFF] text-[#043FA5]">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E4EEFF] text-[#7C5649]">
                       <FileSpreadsheet className="h-5 w-5" />
                     </div>
                     <div className="flex gap-1.5 text-[11px] text-slate-600">
@@ -1143,13 +1143,13 @@ export default function LandingPage() {
                   'Trigger a full store audit or ask in plain English. Deterministic tools model scenarios and pass 5 Finance Critic rules.',
                 visual: (
                   <div className="w-full max-w-[220px] rounded-xl border border-slate-200/80 bg-white p-3.5 text-center shadow-xs">
-                    <span className="inline-block rounded-md bg-[#EEF5FF] px-2.5 py-1 text-[11px] font-medium text-[#043FA5]">
+                    <span className="inline-block rounded-md bg-[#F2ECE7] px-2.5 py-1 text-[11px] font-medium text-[#7C5649]">
                       Guardrail Check
                     </span>
                     <div className="mt-2.5 h-1.5 w-full rounded-full bg-slate-100">
-                      <div className="h-full w-4/5 rounded-full bg-[#043FA5]" />
+                      <div className="h-full w-4/5 rounded-full bg-[#7C5649]" />
                     </div>
-                    <span className="mt-2.5 inline-block rounded-md bg-[#043FA5] px-3 py-1 text-[11px] font-medium text-white">
+                    <span className="mt-2.5 inline-block rounded-md bg-[#7C5649] px-3 py-1 text-[11px] font-medium text-white">
                       Stage Recommendation
                     </span>
                   </div>
@@ -1163,11 +1163,11 @@ export default function LandingPage() {
                 visual: (
                   <div className="w-full max-w-[220px] rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-xs">
                     <div className="flex items-center justify-center gap-2.5">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-[#F4F7FC] text-[#043FA5]">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-[#F5F3E6] text-[#7C5649]">
                         <QrCode className="h-4 w-4" />
                       </span>
                       <ArrowRight className="h-3.5 w-3.5 text-slate-300" />
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#043FA5] text-white">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7C5649] text-white">
                         <Store className="h-4 w-4" />
                       </span>
                     </div>
@@ -1180,9 +1180,9 @@ export default function LandingPage() {
               },
             ].map((step, idx) => (
               <Reveal key={step.num} delay={idx * 70}>
-                <div className="flex h-full flex-col justify-between rounded-[22px] border border-slate-200/70 bg-[#F4F7FC] p-7">
+                <div className="flex h-full flex-col justify-between rounded-[22px] border border-slate-200/70 bg-[#F5F3E6] p-7">
                   <div>
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-[#043FA5]">
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-[#7C5649]">
                       {step.num}
                     </span>
                     <div className="flex h-40 items-center justify-center">
@@ -1212,7 +1212,7 @@ export default function LandingPage() {
               className="rounded-[26px] border border-[#DCE8FA] px-6 py-16 text-center sm:px-12 sm:py-20"
               style={{
                 background:
-                  'linear-gradient(135deg, #F4F7FC 0%, #DFEEFF 48%, #EBF5FF 100%)',
+                  'linear-gradient(135deg, #F5F3E6 0%, #DFEEFF 48%, #EBF5FF 100%)',
               }}
             >
               <h2 className="mx-auto max-w-[680px] text-[30px] font-normal leading-[1.14] tracking-[-0.03em] text-slate-900 sm:text-[42px] lg:text-[46px]">

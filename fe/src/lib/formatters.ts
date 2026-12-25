@@ -58,46 +58,46 @@ export function formatQty(qty: number, unit: string): string {
 
 export function formatHourRange(start: number, end: number): string {
   const pad = (h: number) => `${String(h).padStart(2, '0')}:00`;
-  if (start <= 8 && end >= 21) return `All day (${pad(start)}–${pad(end)})`;
-  return `${pad(start)}–${pad(end)} WIB`;
+  if (start <= 8 && end >= 21) return `Sepanjang hari (${pad(start)}-${pad(end)})`;
+  return `${pad(start)}-${pad(end)} WIB`;
 }
 
 export function formatWibClock(now: Date = new Date()): string {
-  const day = now.toLocaleDateString('en-US', {
+  const day = now.toLocaleDateString('id-ID', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
     year: 'numeric',
     timeZone: 'Asia/Jakarta',
   });
-  const time = now.toLocaleTimeString('en-GB', {
+  const time = now.toLocaleTimeString('id-ID', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
     timeZone: 'Asia/Jakarta',
   });
-  return `${day} · ${time} WIB`;
+  return `${day} · ${time.replace('.', ':')} WIB`;
 }
 
 export const BUSINESS_TYPE_META: Record<
   BusinessType,
   { label: string; desc: string }
 > = {
-  COFFEE_SHOP: { label: 'Coffee Shop / Cafe', desc: 'Espresso, milk drinks, pastries & desserts' },
-  BAKERY_PASTRY: { label: 'Bakery & Pastry', desc: 'Croissants, bread, cakes & fresh cream' },
-  FAST_CASUAL: { label: 'Fast Casual & Bowls', desc: 'Rice bowls, mains, sauces & drinks' },
-  BEVERAGE_BAR: { label: 'Beverage Bar', desc: 'Boba, matcha, fruit teas & toppings' },
-  CUSTOM: { label: 'Custom F&B Store', desc: 'Start from zero SKUs and build your catalog' },
+  COFFEE_SHOP: { label: 'Kedai Kopi / Kafe', desc: 'Espresso, minuman susu, pastri & pencuci mulut' },
+  BAKERY_PASTRY: { label: 'Roti & Pastri', desc: 'Croissant, roti, kue & krim segar' },
+  FAST_CASUAL: { label: 'Cepat Saji & Mangkuk', desc: 'Rice bowl, menu utama, saus & minuman' },
+  BEVERAGE_BAR: { label: 'Kedai Minuman', desc: 'Boba, matcha, teh buah & topping' },
+  CUSTOM: { label: 'Toko F&B Kustom', desc: 'Mulai dari nol dan susun katalog sendiri' },
 };
 
 export const REJECTION_REASON_LABELS: Record<string, string> = {
-  SAME_CATEGORY_MAIN_DRINK: 'Same main category (cannibalization risk)',
-  HIGH_BASELINE_ATTACH_RATE: 'Already frequently co-purchased (> 25%)',
-  USES_SPIKED_INGREDIENT: 'Uses an ingredient experiencing a cost spike',
-  BELOW_NORMAL_FLOOR: 'Promo price below full recipe HPP',
-  BELOW_EMERGENCY_FLOOR: 'Promo price below incremental ingredient cost',
-  EXCLUDED_BY_OWNER: 'Excluded by store owner',
-  EXPIRED_BLOCKED: 'Batch past food-safety threshold (DTE <= 0)',
+  SAME_CATEGORY_MAIN_DRINK: 'Kategori minuman utama sama (risiko kanibalisasi)',
+  HIGH_BASELINE_ATTACH_RATE: 'Sudah sering dibeli bersamaan (> 25%)',
+  USES_SPIKED_INGREDIENT: 'Memakai bahan yang sedang naik harga',
+  BELOW_NORMAL_FLOOR: 'Harga promo di bawah HPP penuh',
+  BELOW_EMERGENCY_FLOOR: 'Harga promo di bawah biaya bahan tambahan',
+  EXCLUDED_BY_OWNER: 'Dikecualikan oleh pemilik toko',
+  EXPIRED_BLOCKED: 'Batch melewati batas aman konsumsi',
 };
 
 export const QUADRANT_META: Record<
@@ -106,35 +106,35 @@ export const QUADRANT_META: Record<
 > = {
   STAR: {
     label: 'Stars',
-    shortLabel: 'High Pop · High Margin',
-    color: '#15803D',
-    bgClass: 'bg-emerald-50',
-    textClass: 'text-emerald-700',
-    borderClass: 'border-emerald-200',
+    shortLabel: 'Laku · Untung besar',
+    color: '#059669',
+    bgClass: 'bg-[#EEF2E7]',
+    textClass: 'text-[#3F4D34]',
+    borderClass: 'border-[#ADBB9A]',
   },
   PLOWHORSE: {
     label: 'Plowhorses',
-    shortLabel: 'High Pop · Low Margin',
-    color: '#043FA5',
-    bgClass: 'bg-[#EEF5FF]',
-    textClass: 'text-[#043FA5]',
-    borderClass: 'border-[#C7DCFA]',
+    shortLabel: 'Laku · Untung tipis',
+    color: '#7C5649',
+    bgClass: 'bg-[#F2ECE7]',
+    textClass: 'text-[#7C5649]',
+    borderClass: 'border-[#DFD3C8]',
   },
   PUZZLE: {
     label: 'Puzzles',
-    shortLabel: 'Low Pop · High Margin',
+    shortLabel: 'Jarang laku · Untung besar',
     color: '#D97706',
     bgClass: 'bg-amber-50',
-    textClass: 'text-amber-800',
+    textClass: 'text-amber-700',
     borderClass: 'border-amber-200',
   },
   DOG: {
     label: 'Dogs',
-    shortLabel: 'Low Pop · Low Margin',
-    color: '#64748B',
-    bgClass: 'bg-slate-100',
-    textClass: 'text-slate-700',
-    borderClass: 'border-slate-200',
+    shortLabel: 'Jarang laku · Untung tipis',
+    color: '#6B5E56',
+    bgClass: 'bg-[#FAF8F1]',
+    textClass: 'text-[#6B5E56]',
+    borderClass: 'border-[#E4DFD3]',
   },
 };
 
@@ -143,28 +143,28 @@ export const CATEGORY_META: Record<
   { label: string; tileBg: string; iconColor: string; badgeClass: string }
 > = {
   MAIN_DRINK: {
-    label: 'Main Drinks',
-    tileBg: 'bg-[#EEF5FF]',
-    iconColor: 'text-[#043FA5]',
-    badgeClass: 'bg-[#EEF5FF] text-[#043FA5] border-[#C7DCFA]',
+    label: 'Minuman utama',
+    tileBg: 'bg-[#F2ECE7]',
+    iconColor: 'text-[#7C5649]',
+    badgeClass: 'bg-[#F2ECE7] text-[#7C5649] border-[#DFD3C8]',
   },
   FOOD_SNACK: {
-    label: 'Snacks & Sides',
-    tileBg: 'bg-sky-50',
-    iconColor: 'text-sky-800',
-    badgeClass: 'bg-sky-50 text-sky-800 border-sky-200',
+    label: 'Camilan',
+    tileBg: 'bg-[#EBF5FA]',
+    iconColor: 'text-[#24536B]',
+    badgeClass: 'bg-[#EBF5FA] text-[#24536B] border-[#C9E1ED]',
   },
   DESSERT: {
-    label: 'Desserts',
-    tileBg: 'bg-indigo-50',
-    iconColor: 'text-indigo-800',
-    badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+    label: 'Pencuci mulut',
+    tileBg: 'bg-[#EEF2E7]',
+    iconColor: 'text-[#3F4D34]',
+    badgeClass: 'bg-[#EEF2E7] text-[#3F4D34] border-[#ADBB9A]',
   },
   ADD_ON: {
-    label: 'Add-ons',
-    tileBg: 'bg-slate-100',
-    iconColor: 'text-slate-700',
-    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+    label: 'Tambahan',
+    tileBg: 'bg-[#FAF8F1]',
+    iconColor: 'text-[#6B5E56]',
+    badgeClass: 'bg-[#FAF8F1] text-[#6B5E56] border-[#E4DFD3]',
   },
 };
 
@@ -173,28 +173,28 @@ export const RUN_STATUS_META: Record<
   { label: string; badgeClass: string }
 > = {
   RUNNING: {
-    label: 'Running',
-    badgeClass: 'bg-[#EEF5FF] text-[#043FA5] border-[#C7DCFA]',
+    label: 'Sedang berjalan',
+    badgeClass: 'bg-[#EBF5FA] text-[#24536B] border-[#C9E1ED]',
   },
   PENDING_APPROVAL: {
-    label: 'Pending Approval',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    label: 'Menunggu persetujuan',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
   },
   COMPLETED_APPROVED: {
-    label: 'Active on Storefront',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    label: 'Selesai & aktif di toko',
+    badgeClass: 'bg-[#EEF2E7] text-[#3F4D34] border-[#ADBB9A]',
   },
   COMPLETED_REJECTED: {
-    label: 'Rejected',
-    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    label: 'Selesai (ditolak)',
+    badgeClass: 'bg-red-50 text-red-600 border-red-200',
   },
   COMPLETED_READONLY: {
-    label: 'Read-only Analysis',
-    badgeClass: 'bg-[#EEF5FF] text-[#043FA5] border-[#C7DCFA]',
+    label: 'Selesai (analisis saja)',
+    badgeClass: 'bg-[#EBF5FA] text-[#24536B] border-[#C9E1ED]',
   },
   FAILED: {
-    label: 'Failed',
-    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    label: 'Gagal diproses',
+    badgeClass: 'bg-red-50 text-red-600 border-red-200',
   },
 };
 
@@ -203,66 +203,66 @@ export const APPROVAL_STATUS_META: Record<
   { label: string; badgeClass: string }
 > = {
   PENDING_APPROVAL: {
-    label: 'Pending Approval',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    label: 'Menunggu persetujuan',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
   },
   APPROVED: {
-    label: 'Approved & Live',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    label: 'Disetujui & aktif',
+    badgeClass: 'bg-[#EEF2E7] text-[#3F4D34] border-[#ADBB9A]',
   },
   MODIFIED_APPROVED: {
-    label: 'Modified & Live',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    label: 'Disetujui dengan perubahan',
+    badgeClass: 'bg-[#EEF2E7] text-[#3F4D34] border-[#ADBB9A]',
   },
   REJECTED: {
-    label: 'Rejected',
-    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    label: 'Ditolak',
+    badgeClass: 'bg-red-50 text-red-600 border-red-200',
   },
 };
 
 export const RULE_STATUS_LABELS: Record<string, string> = {
-  ACTIVE: 'Active',
-  PAUSED: 'Paused',
-  EXHAUSTED: 'Quota Reached',
-  DRAFT_STAGED: 'Staged Draft',
-  REJECTED: 'Rejected',
+  ACTIVE: 'Aktif',
+  PAUSED: 'Dijeda',
+  EXHAUSTED: 'Kuota habis',
+  DRAFT_STAGED: 'Draf siap tinjau',
+  REJECTED: 'Ditolak',
 };
 
 export const SALES_CHANNEL_LABELS: Record<string, string> = {
-  DIRECT_WEB: 'Direct / Web',
+  DIRECT_WEB: 'Langsung / Web',
   GOFOOD: 'GoFood',
   GRABFOOD: 'GrabFood',
   SHOPEEFOOD: 'ShopeeFood',
 };
 
 export const EVALUATION_STATUS_LABELS: Record<string, string> = {
-  ON_TRACK: 'On Track',
-  ABOVE_TARGET: 'Above Target',
-  WATCH: 'Watch',
+  ON_TRACK: 'Sesuai target',
+  ABOVE_TARGET: 'Di atas target',
+  WATCH: 'Perlu dipantau',
 };
 
 export const INVENTORY_STATUS_LABELS: Record<string, string> = {
-  KRITIS: 'Critical',
-  EXPIRED_BLOCKED: 'Expired (Blocked)',
-  AMAN: 'Healthy',
+  KRITIS: 'Kritis (segera habis/basi)',
+  EXPIRED_BLOCKED: 'Kedaluwarsa (diblokir)',
+  AMAN: 'Aman',
 };
 
 export const TREND_DIRECTION_LABELS: Record<string, string> = {
-  NAIK: 'Rising',
-  STABIL: 'Stable',
-  TURUN: 'Falling',
+  NAIK: 'Naik',
+  STABIL: 'Stabil',
+  TURUN: 'Turun',
 };
 
 export const ANOMALY_SEVERITY_LABELS: Record<string, string> = {
   NORMAL: 'Normal',
-  WATCH: 'Watch',
-  ANOMALY: 'Attention',
+  WATCH: 'Waspada',
+  ANOMALY: 'Perlu perhatian',
 };
 
 export const OPPORTUNITY_TAG_LABELS: Record<string, string> = {
-  ORGANIC_STRONG: 'Organic Strong',
-  UPSELL_OPPORTUNITY: 'Upsell Opportunity',
-  NEUTRAL: 'Neutral',
+  ORGANIC_STRONG: 'Kuat secara alami',
+  UPSELL_OPPORTUNITY: 'Peluang penawaran tambahan',
+  NEUTRAL: 'Netral',
 };
 
 function toCleanTitleCase(raw: string): string {

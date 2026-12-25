@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
+  ClipboardList,
   Cpu,
   Pause,
   Play,
@@ -50,7 +52,23 @@ export default function OperationsPage() {
   const { store } = useAuth();
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
-  const [tab, setTab] = useState<OpsTab>('live');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab');
+  const [tab, setTab] = useState<OpsTab>(
+    initialTab === 'whatif' || initialTab === 'ml' ? initialTab : 'live'
+  );
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (t === 'whatif' || t === 'ml' || t === 'live') {
+      setTab(t);
+    }
+  }, [searchParams]);
+
+  const handleTabChange = (next: OpsTab) => {
+    setTab(next);
+    setSearchParams(next === 'live' ? {} : { tab: next }, { replace: true });
+  };
 
   // What-If Simulator Controls
   const [selectedMenuCode, setSelectedMenuCode] = useState('');
@@ -155,50 +173,57 @@ export default function OperationsPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-900">
-            Operations
+          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#2B211C]">
+            Operasional &amp; Evaluasi
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-slate-500">
-            Control live promos, monitor storefront receipts, simulate multi-channel elasticity, and inspect local ML telemetry.
+          <p className="mt-0.5 text-[12.5px] text-[#6B5E56]">
+            Pantau promo aktif, simulasi harga multikanal, statistik lanjutan, dan evaluasi simulasi Hari+3.
           </p>
         </div>
         <button
           type="button"
           onClick={() => void opsQuery.refetch()}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[12.5px] font-medium text-slate-700 transition hover:border-[#043FA5] hover:text-[#043FA5]"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4DFD3] bg-white px-3 text-[12.5px] font-medium text-[#2B211C] transition hover:border-[#7C5649] hover:text-[#7C5649]"
         >
           <RefreshCw className={cn('h-3.5 w-3.5', opsQuery.isFetching && 'animate-spin')} />
-          <span>Refresh</span>
+          <span>Muat ulang</span>
         </button>
       </header>
 
       {/* Clean Underline Tabs */}
-      <div className="flex flex-wrap gap-6 border-b border-slate-200 text-[13px] font-medium">
+      <div className="flex flex-wrap gap-6 border-b border-[#E4DFD3] text-[13px] font-medium">
         {(
           [
-            { key: 'live', label: 'Live Rules & Receipts', icon: Activity },
-            { key: 'whatif', label: 'What-If Simulator', icon: Sliders },
-            { key: 'ml', label: 'Local ML Models', icon: Cpu },
+            { key: 'live', label: 'Promo Aktif & Struk', icon: Activity },
+            { key: 'whatif', label: 'Simulasi Harga (What-If)', icon: Sliders },
+            { key: 'ml', label: 'Statistik Lanjutan', icon: Cpu },
           ] as const
         ).map(({ key, label, icon: Icon }) => (
           <button
             key={key}
             type="button"
-            onClick={() => setTab(key)}
+            onClick={() => handleTabChange(key)}
             className={cn(
               'relative inline-flex items-center gap-1.5 pb-3 transition',
               tab === key
-                ? 'text-[#043FA5]'
-                : 'text-slate-500 hover:text-slate-900'
+                ? 'text-[#7C5649]'
+                : 'text-[#6B5E56] hover:text-[#2B211C]'
             )}
           >
             <Icon className="h-3.5 w-3.5" />
             <span>{label}</span>
             {tab === key && (
-              <span className="absolute inset-x-0 -bottom-px h-0.5 bg-[#043FA5]" />
+              <span className="absolute inset-x-0 -bottom-px h-0.5 bg-[#7C5649]" />
             )}
           </button>
         ))}
+        <Link
+          to="/evaluations"
+          className="inline-flex items-center gap-1.5 pb-3 text-[#6B5E56] transition hover:text-[#7C5649]"
+        >
+          <ClipboardList className="h-3.5 w-3.5" />
+          <span>Evaluasi Hari+3</span>
+        </Link>
       </div>
 
       {opsQuery.isLoading ? (
@@ -210,7 +235,7 @@ export default function OperationsPage() {
             <section className="grid grid-cols-1 divide-y divide-slate-200/80 rounded-xl border border-slate-200/80 bg-white sm:grid-cols-3 sm:divide-x sm:divide-y-0">
               <div className="px-5 py-3.5">
                 <p className="text-[12px] text-slate-500">Active Storefront Rules</p>
-                <p className="mt-1 text-[22px] font-semibold tabular-nums text-[#043FA5]">
+                <p className="mt-1 text-[22px] font-semibold tabular-nums text-[#7C5649]">
                   {ops.promo_rules.filter((p) => p.status === 'ACTIVE').length +
                     ops.upsell_rules.filter((u) => u.status === 'ACTIVE').length}{' '}
                   <span className="text-[12px] font-normal text-slate-400">live now</span>
@@ -244,7 +269,7 @@ export default function OperationsPage() {
               </div>
 
               {ops.promo_rules.length === 0 && ops.upsell_rules.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] p-5 text-center text-[12.5px] text-slate-500">
+                <p className="rounded-xl border border-dashed border-slate-200 bg-[#FAF8F1] p-5 text-center text-[12.5px] text-slate-500">
                   No active promo or upsell rules yet. Run an AI Strategist investigation and click Approve to publish.
                 </p>
               ) : (
@@ -254,7 +279,7 @@ export default function OperationsPage() {
                     return (
                       <div
                         key={p.id}
-                        className="flex items-start justify-between gap-3 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5"
+                        className="flex items-start justify-between gap-3 rounded-xl border border-slate-200/80 bg-[#FAF8F1] p-3.5"
                       >
                         <div className="min-w-0">
                           <span
@@ -287,7 +312,7 @@ export default function OperationsPage() {
                             'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium transition',
                             isActive
                               ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                              : 'bg-[#043FA5] text-white hover:bg-[#033285]'
+                              : 'bg-[#7C5649] text-white hover:bg-[#634237]'
                           )}
                         >
                           {isActive ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
@@ -303,14 +328,14 @@ export default function OperationsPage() {
                     return (
                       <div
                         key={u.id}
-                        className="flex items-start justify-between gap-3 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5"
+                        className="flex items-start justify-between gap-3 rounded-xl border border-slate-200/80 bg-[#FAF8F1] p-3.5"
                       >
                         <div className="min-w-0">
                           <span
                             className={cn(
                               'inline-block rounded-md px-2 py-0.5 text-[10.5px] font-medium',
                               isActive
-                                ? 'bg-[#EEF5FF] text-[#043FA5]'
+                                ? 'bg-[#F2ECE7] text-[#7C5649]'
                                 : isExhausted
                                   ? 'bg-rose-50 text-rose-700'
                                   : 'bg-slate-200 text-slate-600'
@@ -339,7 +364,7 @@ export default function OperationsPage() {
                               'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium transition',
                               isActive
                                 ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                                : 'bg-[#043FA5] text-white hover:bg-[#033285]'
+                                : 'bg-[#7C5649] text-white hover:bg-[#634237]'
                             )}
                           >
                             {isActive ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
@@ -358,7 +383,7 @@ export default function OperationsPage() {
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="flex items-center gap-2 text-[15px] font-semibold text-slate-900">
-                    <Receipt className="h-4 w-4 text-[#043FA5]" />
+                    <Receipt className="h-4 w-4 text-[#7C5649]" />
                     <span>Recent Receipts (Latest 25)</span>
                   </h2>
                   <p className="text-[12px] text-slate-500">
@@ -368,7 +393,7 @@ export default function OperationsPage() {
               </div>
 
               {ops.recent_orders.length === 0 ? (
-                <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] p-6 text-center text-[12.5px] text-slate-500">
+                <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-[#FAF8F1] p-6 text-center text-[12.5px] text-slate-500">
                   No receipts recorded yet.
                 </p>
               ) : (
@@ -384,9 +409,9 @@ export default function OperationsPage() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {ops.recent_orders.map((o) => (
-                        <tr key={o.id} className="hover:bg-[#F8FAFC]">
+                        <tr key={o.id} className="hover:bg-[#FAF8F1]">
                           <td className="py-2.5 pr-3">
-                            <p className="font-mono text-[11px] font-medium text-[#043FA5]">
+                            <p className="font-mono text-[11px] font-medium text-[#7C5649]">
                               {o.receipt_id}
                             </p>
                             <p className="text-[10.5px] text-slate-400">
@@ -402,7 +427,7 @@ export default function OperationsPage() {
                             {o.items.map((it) => `${it.qty}× ${it.menu_name}`).join(', ')}
                           </td>
                           <td className="whitespace-nowrap py-2.5 pr-3">
-                            <span className="inline-block whitespace-nowrap rounded-md border border-slate-200/80 bg-[#F8FAFC] px-2 py-0.5 text-[10.5px] font-medium text-slate-600">
+                            <span className="inline-block whitespace-nowrap rounded-md border border-slate-200/80 bg-[#FAF8F1] px-2 py-0.5 text-[10.5px] font-medium text-slate-600">
                               {formatSalesChannel(o.sales_channel)}
                             </span>
                           </td>
@@ -434,7 +459,7 @@ export default function OperationsPage() {
               </div>
 
               {menus.length === 0 ? (
-                <p className="rounded-xl bg-[#F8FAFC] p-4 text-xs text-slate-500">
+                <p className="rounded-xl bg-[#FAF8F1] p-4 text-xs text-slate-500">
                   Add a menu item in Catalog first to run What-If simulations.
                 </p>
               ) : (
@@ -447,7 +472,7 @@ export default function OperationsPage() {
                       id="whatif-menu"
                       value={selectedMenuCode}
                       onChange={(e) => setSelectedMenuCode(e.target.value)}
-                      className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs font-medium text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                      className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs font-medium text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
                     >
                       {menus.map((m) => (
                         <option key={m.code} value={m.code}>
@@ -458,7 +483,12 @@ export default function OperationsPage() {
                   </div>
 
                   <div>
-                    <span className="text-xs font-medium text-slate-700">Sales Channel</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-[#2B211C]">Kanal Penjualan</span>
+                      <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+                        Asumsi komisi
+                      </span>
+                    </div>
                     <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                       {CHANNEL_OPTIONS.map((ch) => (
                         <button
@@ -468,12 +498,12 @@ export default function OperationsPage() {
                           className={cn(
                             'rounded-[10px] border px-3 py-2 text-left text-xs transition',
                             channel === ch.value
-                              ? 'border-[#043FA5] bg-[#EEF5FF] font-semibold text-[#043FA5]'
-                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                              ? 'border-[#7C5649] bg-[#F2ECE7] font-semibold text-[#7C5649]'
+                              : 'border-[#E4DFD3] bg-white text-[#6B5E56] hover:bg-[#FAF8F1]'
                           )}
                         >
                           <span className="block">{ch.label}</span>
-                          <span className="text-[10.5px] text-slate-500">Fee {ch.fee}</span>
+                          <span className="text-[10.5px] text-[#6B5E56]">Komisi {ch.fee}</span>
                         </button>
                       ))}
                     </div>
@@ -482,7 +512,7 @@ export default function OperationsPage() {
                   <div>
                     <div className="flex justify-between text-xs">
                       <span className="font-medium text-slate-700">Ingredient Cost Shock</span>
-                      <span className="font-semibold tabular-nums text-[#043FA5]">
+                      <span className="font-semibold tabular-nums text-[#7C5649]">
                         {costShockPct > 0 ? `+${costShockPct}%` : `${costShockPct}%`}
                       </span>
                     </div>
@@ -493,14 +523,14 @@ export default function OperationsPage() {
                       step={5}
                       value={costShockPct}
                       onChange={(e) => setCostShockPct(Number(e.target.value))}
-                      className="mt-1.5 w-full accent-[#043FA5]"
+                      className="mt-1.5 w-full accent-[#7C5649]"
                     />
                   </div>
 
                   <div>
                     <div className="flex justify-between text-xs">
                       <span className="font-medium text-slate-700">Selling Price Adjustment</span>
-                      <span className="font-semibold tabular-nums text-[#043FA5]">
+                      <span className="font-semibold tabular-nums text-[#7C5649]">
                         {priceChangePct > 0 ? `+${priceChangePct}%` : `${priceChangePct}%`}
                       </span>
                     </div>
@@ -511,7 +541,7 @@ export default function OperationsPage() {
                       step={5}
                       value={priceChangePct}
                       onChange={(e) => setPriceChangePct(Number(e.target.value))}
-                      className="mt-1.5 w-full accent-[#043FA5]"
+                      className="mt-1.5 w-full accent-[#7C5649]"
                     />
                   </div>
 
@@ -526,7 +556,7 @@ export default function OperationsPage() {
                       step={500}
                       value={voucherRp}
                       onChange={(e) => setVoucherRp(Math.max(0, Number(e.target.value) || 0))}
-                      className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs tabular-nums text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                      className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs tabular-nums text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
                     />
                   </div>
                 </div>
@@ -550,19 +580,19 @@ export default function OperationsPage() {
                         </strong>
                       </p>
                     </div>
-                    <span className="rounded-md border border-[#C7DCFA] bg-[#EEF5FF] px-2.5 py-1 text-[11px] font-semibold text-[#043FA5]">
+                    <span className="rounded-md border border-[#DFD3C8] bg-[#F2ECE7] px-2.5 py-1 text-[11px] font-semibold text-[#7C5649]">
                       Optimal Price: {formatRp(activeWhatIf.optimalPoint.priceRp)}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-3">
+                    <div className="rounded-xl border border-slate-100 bg-[#FAF8F1] p-3">
                       <p className="text-[10.5px] font-medium text-slate-500">Simulated Price</p>
-                      <p className="mt-1 text-sm font-semibold tabular-nums text-[#043FA5]">
+                      <p className="mt-1 text-sm font-semibold tabular-nums text-[#7C5649]">
                         {formatRp(activeWhatIf.simulated.grossPriceRp)}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-3">
+                    <div className="rounded-xl border border-slate-100 bg-[#FAF8F1] p-3">
                       <p className="text-[10.5px] font-medium text-slate-500">Margin / Serving</p>
                       <p
                         className={cn(
@@ -576,13 +606,13 @@ export default function OperationsPage() {
                         {formatPct(activeWhatIf.simulated.unitCmPct)})
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-3">
+                    <div className="rounded-xl border border-slate-100 bg-[#FAF8F1] p-3">
                       <p className="text-[10.5px] font-medium text-slate-500">Est. Daily Profit</p>
                       <p className="mt-1 text-sm font-semibold tabular-nums text-slate-900">
                         {formatRp(activeWhatIf.simulated.dailyProfitRp)}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-3">
+                    <div className="rounded-xl border border-slate-100 bg-[#FAF8F1] p-3">
                       <p className="text-[10.5px] font-medium text-slate-500">Delta vs Baseline</p>
                       <p
                         className={cn(
@@ -617,8 +647,8 @@ export default function OperationsPage() {
                         <Area
                           type="monotone"
                           dataKey="projectedDailyProfitRp"
-                          stroke="#043FA5"
-                          fill="#9EC1EB"
+                          stroke="#7C5649"
+                          fill="#D5C7BA"
                           fillOpacity={0.3}
                           strokeWidth={2}
                           isAnimationActive={false}
@@ -638,7 +668,7 @@ export default function OperationsPage() {
           <Reveal key="ml">
             <div className="space-y-5">
               {/* Local ML Engine Summary Banner */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[#C7DCFA] bg-[#EEF5FF] px-5 py-4 text-[#043FA5]">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[#DFD3C8] bg-[#F2ECE7] px-5 py-4 text-[#7C5649]">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide">
                     {ops.ml_telemetry.engineLabel}
@@ -647,7 +677,7 @@ export default function OperationsPage() {
                     All 7-day demand forecasts, Z-Score/MAD anomaly scans, and market basket lift rules execute locally with zero LLM token overhead.
                   </p>
                 </div>
-                <span className="shrink-0 rounded-md bg-white px-3 py-1 text-xs font-semibold tabular-nums text-[#043FA5]">
+                <span className="shrink-0 rounded-md bg-white px-3 py-1 text-xs font-semibold tabular-nums text-[#7C5649]">
                   {ops.ml_telemetry.computeMs} ms · Rp0 LLM
                 </span>
               </div>
@@ -684,7 +714,7 @@ export default function OperationsPage() {
                               <td className="py-2.5 text-right font-medium text-slate-800">
                                 {formatQty(f.forecastNext7DaysTotal, f.unit)}
                               </td>
-                              <td className="py-2.5 text-right font-semibold text-[#043FA5]">
+                              <td className="py-2.5 text-right font-semibold text-[#7C5649]">
                                 {f.forecastedDoiDays >= 90 ? '90+ d' : `${f.forecastedDoiDays} d`}
                               </td>
                               <td className="py-2.5 text-right">
@@ -729,13 +759,13 @@ export default function OperationsPage() {
                       {ops.ml_telemetry.basketRules.map((r) => (
                         <div
                           key={`${r.anchorCode}-${r.consequentCode}`}
-                          className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 text-xs"
+                          className="rounded-xl border border-slate-200/80 bg-[#FAF8F1] p-3 text-xs"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <p className="font-medium text-slate-900">
                               {r.anchorName} → {r.consequentName}
                             </p>
-                            <span className="shrink-0 font-mono text-[11px] font-semibold text-[#043FA5]">
+                            <span className="shrink-0 font-mono text-[11px] font-semibold text-[#7C5649]">
                               Lift {r.lift}×
                             </span>
                           </div>
@@ -756,7 +786,7 @@ export default function OperationsPage() {
                       {ops.ml_telemetry.anomalies.map((a) => (
                         <div
                           key={a.metric}
-                          className="flex items-center justify-between rounded-lg border border-slate-100 bg-[#F8FAFC] px-3 py-2 text-xs tabular-nums"
+                          className="flex items-center justify-between rounded-lg border border-slate-100 bg-[#FAF8F1] px-3 py-2 text-xs tabular-nums"
                         >
                           <div>
                             <p className="font-medium text-slate-800">{a.metric}</p>
