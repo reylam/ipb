@@ -2,216 +2,333 @@
 
 ## NALARIS · *Autonomous Merchandising, Inventory & Profit Strategist Agent*
 
-**Disusun oleh:** Senior UI/UX Designer Guide  
-**Tanggal:** 24 Desember 2026  
+**Peran Penyusun:** *Senior UI/UX Designer & Frontend Reviewer*  
+**Tanggal Revisi:** 24 Desember 2026  
 **Kompetisi:** Tech League 2026 (GDG on Campus IPB University) · *Software Development*  
-**Sinkronisasi Dokumen:** `docs/requirements.md` (`v2.1`), `docs/design.md` (`v2.1`), `docs/test-plan.md` (`v2.1`), basis kode `main` (`351f50f`)  
-**Target Pembaca:** Tim Frontend (`fe/` · React 18 + Vite 6 + Tailwind CSS 3.4 + TanStack React Query 5), Designer (Poster 4:5 & Video *1-Take*), dan tim penyusun Proposal Teknis.
+**Batas Pengumpulan:** 6 Januari 2027, pukul 23.59 WIB (tanpa penambahan fitur besar)  
+**Tumpukan Teknologi:** React 18, Vite 6, Tailwind CSS 3.4, TanStack *React Query* 5 (`fe/`)  
+**Sinkronisasi Dokumen:** `docs/requirements.md` (`v2.1`), `docs/design.md` (`v2.1`), `docs/test-plan.md` (`v2.1`), basis kode `main` (`351f50f`)
+
+> **Ringkasan Singkat Revisi:** Dokumen ini merapikan tampilan **NALARIS** agar nyaman dan mudah dipahami saat pertama kali dibuka oleh pemilik UMKM F&B maupun juri. Fokus utamanya adalah memangkas kepadatan di layar **Strategi AI (HITL)**, menyeragamkan seluruh label ke **Bahasa Indonesia**, memperbaiki ketepatan kode warna Tailwind, dan menyiapkan daftar periksa sebelum rekaman video satu *take* (90 detik sampai 3 menit). Tidak ada fitur besar baru yang ditambahkan menjelang batas waktu 6 Januari 2027.
 
 ---
 
 ## 1. Filosofi Desain & Identitas Visual
 
-### Konsep Utama: *PATRA-Inspired Crisp Fintech SaaS*
-Tampilan aplikasi bisnis F&B harus menenangkan, profesional, dan cepat dipindai oleh pemilik kafe maupun juri kompetisi di sela jam sibuk. Karena itu, NALARIS meninggalkan gaya *dark mode* neon ungu-biru dan juga memperbarui konsep kopi-hijau versi awal menjadi sistem desain **bersih, terang, dan presisi bergaya PATRA**.
+### Konsep Utama: Tenang, Terang, dan Mudah Dipindai
+Pemilik kafe atau toko roti sering membuka aplikasi di sela jam sibuk. Karena itu, **NALARIS** memakai pendekatan visual ala aplikasi keuangan modern (*fintech*) yang bersih: latar belakang terang abu-biru lembut, kartu putih rapi, ruang kosong yang lega, dan **satu warna biru royal** untuk seluruh aksi utama. Tidak ada efek lampu neon, ikon *sparkle* berlebihan, atau tampilan gelap ala aplikasi kripto.
 
-* **Terang & lega** di atas kanvas abu-biru lembut (`#F4F7FC` / `#F8FAFC`) dengan kartu putih bersih (`#FFFFFF`) sehingga nyaman dilihat lama di layar laptop maupun saat direkam 1080p.
-* **Konsisten & terpercaya** seperti aplikasi finansial modern: seluruh tombol primer, tab aktif, dan aksen utama memakai satu warna brand biru royal (`#043FA5`), tanpa mencampur tombol primer hitam (`#041319` / `#000`).
+### Palet Warna & Token Tailwind CSS (Sudah Diselaraskan)
 
-### Palet Warna & Token Tailwind CSS
-
-| Peran Warna | Kode Hex | Token Tailwind / CSS | Penggunaan |
+| Peran Warna | Kode Hex | Kelas Tailwind CSS | Penggunaan |
 |---|---|---|---|
-| **Brand Primer (Royal Blue)** | `#043FA5` | `bg-[#043FA5]` / `text-[#043FA5]` | Tombol primer (*Approve*, *Run*, *Investigasi*), tab aktif, titik notifikasi |
-| **Brand Hover** | `#033285` | `hover:bg-[#033285]` | State hover seluruh tombol primer |
-| **Active Tint** | `#EEF4FD` | `bg-[#EEF4FD] text-[#043FA5]` | Latar item menu sidebar aktif dan highlight ringan |
-| **Canvas Utama** | `#F4F7FC` / `#F8FAFC` | `bg-[#F4F7FC]` / `bg-[#F8FAFC]` | Latar halaman portal pemilik agar mata tidak cepat lelah |
-| **Permukaan Kartu** | `#FFFFFF` | `bg-white border border-slate-200` | Kartu KPI, panel Radar Stok, kartu rekomendasi HITL, kartu Menu Storefront |
-| **Teks Utama** | `#0F172A` | `text-slate-900` | Judul, angka utama, label penting |
-| **Teks Sekunder** | `#475569` | `text-slate-600` | Deskripsi pendukung, label sumbu grafik, *microcopy* |
-| **Sukses / Aman** | `#059669` | `text-emerald-700 bg-emerald-50 border-emerald-200` | Status stok aman, guardrail lolos, kanal `SAFE`, kenaikan laba |
-| **Waspada / Sorotan** | `#D97706` | `text-amber-700 bg-amber-50 border-amber-200` | Badge *Traffic Driver*, jam sepi (`14.00-17.00`), kanal `CLEARANCE_ONLY`, label simulasi |
-| **Kritis / Risiko Rugi** | `#DC2626` | `text-rose-700 bg-rose-50 border-rose-200` | Bahan kritis/kedaluwarsa (`EXPIRED_BLOCKED`), kanal `LOSS_RISK`, kandidat ditolak |
+| **Biru Royal (Brand Primer)** | `#043FA5` | `bg-[#043FA5]` / `text-[#043FA5]` | Tombol utama (*Setujui & Terapkan*, *Investigasi Sekarang*, *Jalankan*), menu aktif, titik notifikasi |
+| **Biru Royal (Hover)** | `#033285` | `hover:bg-[#033285]` | Warna tombol utama saat disentuh kursor |
+| **Biru Lembut (Latar Aktif)** | `#EEF4FD` | `bg-[#EEF4FD] text-[#043FA5]` | Latar menu samping yang sedang dipilih dan sorotan ringan |
+| **Kanvas Utama** | `#F4F7FC` / `#F8FAFC` | `bg-[#F4F7FC]` / `bg-[#F8FAFC]` | Latar halaman agar mata tidak cepat lelah |
+| **Permukaan Kartu** | `#FFFFFF` | `bg-white border border-slate-200` | Kartu ringkasan, daftar stok, panel keputusan, kartu menu |
+| **Teks Utama** | `#0F172A` | `text-slate-900` | Judul halaman, angka besar, label utama |
+| **Teks Sekunder** | `#475569` | `text-slate-600` | Kalimat penjelasan, keterangan sumbu grafik, teks bantu |
+| **Hijau (Aman / Laba Naik)** | `#059669` | `bg-emerald-600` / `text-emerald-600` | Pemeriksaan lolos, stok aman, estimasi tambahan laba positif |
+| **Kuning (Waspada / Simulasi)** | `#D97706` | `bg-amber-600` / `text-amber-600` | Peringatan aktif, status menunggu persetujuan, penanda *Data Simulasi* |
+| **Merah (Kritis / Tolak)** | `#DC2626` | `bg-red-600` / `text-red-600` | Bahan segera kedaluwarsa, tombol *Tolak*, risiko rugi |
+
+*Catatan teknis: kode warna di atas sudah disamakan tepat dengan nilai standar Tailwind CSS (`#059669` = `emerald-600`, `#D97706` = `amber-600`, `#DC2626` = `red-600`). Pastikan seluruh tombol utama memakai `#043FA5`, bukan hitam (`#041319` / `#000`).*
 
 ### Tipografi, Angka & Jarak
-* **Font Utama:** `Plus Jakarta Sans` (judul & tombol, ramah dan sangat terbaca untuk Bahasa Indonesia) dengan `Inter` sebagai cadangan.
-* **Wajib `tabular-nums` pada SEMUA angka finansial & kuota:** (`Rp542.000`, `3,95%`, `Sisa 40/40`) agar digit sejajar lurus saat dibandingkan di tabel atau berubah *real-time* saat *checkout*.
-* **Skala Jarak (8pt Grid):** padding kartu `16px` (`p-4`) di Mobile, `24px` (`p-6`) di Desktop; jarak antarkartu `16px-20px` (`gap-4 lg:gap-5`).
-* **Sudut & Elevasi:** *flat border* tipis (`rounded-xl border border-slate-200`) lebih tajam dan natural dibanding *drop shadow* tebal. Gunakan `shadow-sm` hanya untuk elemen mengambang (*Bottom Sheet*, *Sticky Cart Bar*, *Top Bar*).
+* **Huruf Utama:** `Plus Jakarta Sans` (jelas dan ramah untuk Bahasa Indonesia), dengan `Inter` sebagai cadangan.
+* **Angka Sejajar (`tabular-nums`):** Wajib dipakai pada seluruh angka uang, persentase, dan kuota (`Rp542.000`, `3,95%`, `Sisa 40/40`) agar rapi lurus saat dibandingkan atau berubah otomatis.
+* **Skala Jarak (Kelipatan 8 px):** ruang dalam kartu `16 px` (`p-4`) di ponsel, `24 px` (`p-6`) di komputer; jarak antarkartu `16-20 px` (`gap-4 lg:gap-5`).
+* **Garis Tepi & Bayangan:** gunakan garis tipis rapi (`rounded-xl border border-slate-200`) daripada bayangan tebal. Bayangan lembut (`shadow-sm`) hanya untuk elemen mengambang seperti bilah bawah di ponsel.
 
 ---
 
 ## 2. Arsitektur Informasi & Strategi *Responsive* (Desktop vs Mobile)
 
-### Struktur Aplikasi Aktual (Multi-Tenant)
-Berbeda dari draf awal yang menggabungkan seluruh layar di balik satu *Role Switcher* 4 layar, NALARIS v2.1 kini berjalan sebagai platform web multi-toko dengan pemisahan peran yang jelas:
+### Struktur Aplikasi Saat Ini (Multi-Toko)
+* **Halaman Publik:** Beranda (`/`), Masuk (`/login`), dan Daftar (`/register`).
+* **Portal Pemilik (`OwnerLayout`):** Halaman terproteksi dengan navigasi menu samping di komputer dan *drawer* (menu geser) di ponsel.
+* **Halaman Pembeli (`Storefront`, `/toko/:slug`):** Katalog pemesanan per toko yang langsung menerapkan promo dan penawaran tambahan setelah disetujui pemilik.
 
-* **Area Publik:** `Landing Page` (`/`), `Login` (`/login`), dan `Register` (`/register`).
-* **Portal Pemilik (`OwnerLayout`):** Akses terproteksi dengan navigasi *sidebar* tetap di desktop dan *drawer* di mobile, memuat ruang kerja operasional pemilik toko.
-* **Storefront Pembeli (`/toko/:slug`):** Halaman pemesanan publik per toko yang langsung menerima aturan promo dan *smart upsell* begitu disetujui pemilik.
+### Penyederhanaan Navigasi Samping (6 Menu menjadi 4 Menu Alur Kerja)
+Enam menu sejajar di tampilan lama membuat pengguna baru bingung harus mulai dari mana. Dengan merampingkannya menjadi 4 menu berurutan sesuai alur kerja, fungsi utama aplikasi langsung terlihat dalam 3 detik:
 
-### Penyederhanaan Navigasi Sidebar (Saat Ini vs Rekomendasi)
-Saat ini, sidebar menampilkan 6 menu setara (`Dashboard`, `Catalog & Stock`, `R&D Lab`, `AI Strategist`, `Operations`, `Evaluations`) plus tautan `Storefront`. Bagi pengguna pertama kali, 6 menu sejajar membuat alur utama tidak langsung terlihat.
-
-**Rekomendasi Perampingan (6 Menu menjadi 4 Menu Alur Kerja):**
-
-| Urutan | Menu Rekomendasi | Menggabungkan Menu Lama | Alasan UX |
+| Urutan | Nama Menu Baru | Menggabungkan Menu Lama | Peran Utama |
 |---|---|---|---|
-| **1** | **Ringkasan** (`/dashboard`) | `Dashboard` | Titik masuk tunggal untuk melihat kondisi toko hari ini dan memicu investigasi |
-| **2** | **Katalog & Stok** (`/catalog`) | `Catalog & Stock` + `R&D Lab` (sub-tab/aksi sekunder) | Data bahan, batch kedaluwarsa, catatan *waste*, dan menu ada di satu tempat |
-| **3** | **Strategi AI (HITL)** (`/agent`) | `AI Strategist` | Pusat pengambilan keputusan utama (persetujuan pemilik sebelum perubahan live) |
-| **4** | **Operasional & Evaluasi** (`/operations`) | `Operations` + `Evaluations` (sub-tab) | Pemantauan promo aktif, simulator *What-If*, dan evaluasi dampak Hari+3 |
-| **Tautan Bawah** | **Storefront** (`/toko/:slug`) | `Storefront` | Tetap di bawah garis pemisah sebagai tautan cepat untuk membuka halaman pembeli |
+| **1** | **Ringkasan** (`/dashboard`) | `Dashboard` | Melihat risiko uang hari ini, memicu investigasi, dan membuka pintasan **Simulasi Harga (*What-If*)** |
+| **2** | **Katalog & Stok** (`/catalog`) | `Catalog & Stock` + `R&D Lab` (sebagai sub-tab sekunder) | Mengelola bahan, *batch* kedaluwarsa, catatan bahan terbuang (*waste*), resep menu, dan ide menu baru |
+| **3** | **Strategi AI** (`/agent`) | `AI Strategist` | Pusat persetujuan pemilik sebelum perubahan diterapkan ke halaman pembeli |
+| **4** | **Operasional & Evaluasi** (`/operations`) | `Operations` + `Evaluations` (sebagai sub-tab) | Memantau promo aktif, menjalankan simulasi *What-If*, dan melihat evaluasi simulasi Hari+3 |
+| **Tautan Bawah** | **Storefront** (`/toko/:slug`) | `Storefront` | Tautan cepat untuk membuka halaman pembeli di tab baru |
 
-*Alur inti langsung terbaca dalam 3 detik:* **Deteksi (Ringkasan) -> Putuskan (Strategi AI) -> Terapkan (Storefront) -> Ukur (Evaluasi).**
+**Alur kerja dalam satu kalimat:** Deteksi (**Ringkasan**) -> Putuskan (**Strategi AI**) -> Terapkan (**Storefront**) -> Ukur (**Operasional & Evaluasi**).
+
+**Tombol "Atur ulang data contoh" (P0 #5):** Ditempatkan di kanan atas halaman **Ringkasan** dan **Strategi AI** sebagai tombol *outline* kecil yang sopan. Tujuannya agar tim atau juri bisa mengembalikan kondisi data toko ke titik awal yang bersih sebelum mencoba skenario lain atau merekam video. *(Status kode: endpoint `POST /api/presets/:mode/load` dengan mode `baseline_reset` sudah tersedia di `be/src/app.ts` baris 1037, tetapi fungsi pemanggilnya belum ada di `fe/src/services/api.ts` sehingga perlu ditambahkan.)*
+
+**Pintasan Simulasi *What-If* (P1 #8):** Karena menu samping dirampingkan, letakkan tombol pintasan **"Simulasi Harga (*What-If*)"** di bagian atas halaman **Ringkasan** (dan di samping baris *Tanya AI*) agar pemilik langsung bisa mencoba simulasi perubahan harga bahan, promo, dan komisi tanpa harus mencari di dalam submenu.
 
 ### Strategi Navigasi & *Breakpoint*
 
-| Elemen | Mobile (`360-767 px`) | Tablet (`768-1023 px`) | Desktop (`>= 1024 px`) |
+| Elemen | Ponsel (`360-767 px`) | Tablet (`768-1023 px`) | Komputer (`>= 1024 px`) |
 |---|---|---|---|
-| **Header / Top Bar** | Ringkas: tombol menu *drawer*, nama toko, tautan cepat `Storefront` | Sama dengan tambahan ruang judul halaman | Navigasi pindah ke *sidebar* kiri tetap (`w-56`), area konten `max-w-[1200px]` |
-| **Navigasi Pemilik** | *Slide-over Drawer* (atau *Bottom Nav* 4 ikon untuk alur utama) | *Slide-over Drawer* / tab horizontal | *Sidebar* kiri tetap dengan 4 menu utama + indikator titik biru saat ada HITL menunggu |
-| **Aksi Utama Pembeli** | *Sticky Bottom Cart Bar* + *Smart Upsell* berbentuk *Bottom Sheet* | *Drawer* samping `380 px` | *Cart Sidebar* tetap di kanan (`w-80 lg:w-96`) + *Smart Upsell Drawer* |
-| **Target Sentuh** | Minimal `44 x 44 px` untuk semua tombol, *stepper*, dan kartu | Minimal `44 x 44 px` | Minimal `36-40 px` dengan hover state halus |
+| **Bilah Atas** | Tombol menu geser, nama toko, tautan cepat `Storefront` | Sama, dengan ruang tambahan untuk judul | Pindah ke menu samping kiri tetap (`w-56`), lebar konten `max-w-[1200px]` |
+| **Navigasi Pemilik** | Menu geser (*drawer*) berisi 4 menu utama | Menu geser (*drawer*) atau tab mendatar | Menu samping kiri tetap + titik biru jika ada persetujuan menunggu |
+| **Aksi Utama HITL** | Bilah keputusan menempel di bawah: **Setujui**, **Ubah Kuota**, **Tolak** | Panel kanan atau bilah bawah | Panel keputusan tetap (*sticky*) di kolom kanan |
+| **Aksi Utama Pembeli** | Bilah keranjang menempel di bawah + *Bottom Sheet* | Panel geser samping `380 px` | Panel keranjang tetap di kanan (`w-80 lg:w-96`) |
+| **Ukuran Area Sentuh** | Minimal `44 x 44 px` | Minimal `44 x 44 px` | Minimal `36-40 px` |
 
 ---
 
-## 3. Audit UI/UX Desain Saat Ini & Rencana Perombakan (*First-Time User Experience*)
+## 3. Audit Tampilan Saat Ini, Rencana Perombakan & Pemetaan Bahasa
 
-Berdasarkan tinjauan langsung terhadap tampilan `Dashboard` dan `AI Strategist` saat ini (contoh toko *Roti Wangi Bakery*), fondasi warna dan kerapian komponen sudah sangat baik. Namun, **kepadatan informasi dan bahasa teknis membuat layar terasa penuh serta membingungkan saat pertama kali dibuka**.
+### 5 Masalah Utama pada Pemakaian Pertama Kali
 
-| # | Masalah Saat Ini | Solusi Perombakan | Dampak ke Pengguna |
+| No | Masalah Saat Ini | Solusi Perombakan | Dampak ke Pengguna |
 |---|---|---|---|
-| **1** | **Overload menu sidebar (6 item setara):** `R&D Lab` dan `Evaluations` bersaing perhatian dengan fitur inti penyelamatan margin dan *waste*. | Rampingkan menjadi **4 menu utama berurutan sesuai alur kerja** (lihat tabel Bagian 2). Pindahkan `R&D Lab` menjadi sub-tab/aksi sekunder di `Katalog & Stok`. | Pengguna baru & juri langsung paham harus mulai dari mana dalam 3 detik. |
-| **2** | **Metrik teknis & jargon developer bocor ke pemilik kafe:** KPI ke-4 di `Dashboard` menampilkan `Agent Tool Tokens (713 / Cap 2,500 tok)`. Label seperti `DOI exceeds DTE`, `DOI 19.03d / DTE 4d`, `Anchor M01 -> Upsell M04`, dan `Avg CM` memaksa pemilik menerjemahkan istilah teknis. | Ganti KPI ke-4 menjadi metrik bisnis: **Nilai Stok Berisiko Waste** (atau **Rata-Rata Margin / Porsi**). Ubah istilah stok ke bahasa sehari-hari (*"Stok cukup 19 hari, kedaluwarsa dalam 4 hari"*). Simpan kode SKU dan angka token di *tooltip* atau panel detail teknis. | Pemilik UMKM langsung mengerti risiko uang yang hilang tanpa perlu belajar istilah akuntansi/AI. |
-| **3** | **Kepadatan ekstrem di layar `AI Strategist` (HITL):** Satu layar memuat judul, penawaran, status 4 kanal, draf PO restok, 6 badge guardrail, 8 langkah *Agent Trace*, grafik + tabel sebelum/sesudah, kartu *Protected Shared Stock*, input stok fisik, input kuota, webhook, dan 3 tombol keputusan sekaligus. | Terapkan ***Progressive Disclosure* 2 Lapis** (di Desktop maupun Mobile): **Lapisan Utama (Selalu Terlihat)** hanya menampilkan Judul Keputusan, Estimasi Dampak Laba, Ringkasan Keamanan (`6/6 Aman · Stok Utama Terlindungi · 4 Kanal Dicek`), Cek Stok Fisik 1 Menit + Kuota, dan 3 Tombol Keputusan. **Lapisan Detail (Accordion Tertutup Default)** menyimpan *Agent Trace* 8 langkah, rincian Draf PO Restok, daftar kandidat ditolak, dan pengaturan *webhook*. | Mengurangi beban kognitif secara drastis; waktu keputusan turun di bawah 1 menit dan layar jauh lebih rapi. |
-| **4** | **Bahasa campur aduk (Inggris + Indonesia):** Header layar dan label UI memakai Bahasa Inggris (`OVERSTOCK CLEARANCE`, `Physical Stock Check & Quota`), sedangkan isi analisis agen memakai Bahasa Indonesia (`Keamanan Pangan & Blokir Kedaluwarsa`, `Draf PO Restok`). | Standarisasi ke **satu bahasa konsisten**. Untuk target UMKM F&B Indonesia dan juri lokal, direkomendasikan **Bahasa Indonesia penuh** di seluruh label UI dan respons agen (istilah teknis ringan tetap boleh dalam *italic* bila perlu). | Pengalaman baca terasa natural, utuh, dan tidak terasa seperti aplikasi yang setengah diterjemahkan. |
-| **5** | **Hierarki fokus `Dashboard` kurang tegas:** 4 kartu KPI, kotak `Ask AI Strategist`, daftar `Watchdog Alerts`, `Stock Radar` yang harus di-*scroll* di dalam kartu kecil, dan `Menu Engineering Matrix` semuanya berteriak di tingkat kontras yang sama. | Terapkan aturan **"1 Tugas Utama di Atas Lipatan"**: tempatkan 1 banner/kartu aksi prioritas (*"Perlu Keputusan Hari Ini: 3,99 L Krim Kental berisiko terbuang"* + tombol biru primer `Investigasi Sekarang`), ringkas *Ask AI* menjadi 1 baris ringkas, dan batasi `Stock Radar` default **3-5 bahan paling kritis** dengan tombol `Lihat semua`. | Mata langsung jatuh ke tindakan terpenting tanpa harus memindai lima kotak sekaligus. |
+| **1** | Terlalu banyak menu sejajar (6 menu) sehingga alur utama tidak langsung terlihat | Rampingkan menjadi 4 menu sesuai urutan kerja; masukkan *R&D Lab* sebagai sub-tab di **Katalog & Stok** | Pengguna baru langsung paham mulai dari **Ringkasan** |
+| **2** | Istilah teknis pengembang tampil ke pemilik (contoh: KPI ke-4 `Agent Tool Tokens` di `OverviewPage.tsx`, `DOI exceeds DTE`, `Anchor M01 -> Upsell M04`) | Ganti KPI ke-4 dengan metrik bisnis (**Nilai Stok Berisiko *Waste*** atau **Rata-Rata Margin / Porsi**); terjemahkan istilah stok menjadi *"Stok cukup 19 hari, basi dalam 4 hari"* | Pemilik kafe langsung mengerti risiko uang tanpa belajar istilah teknis |
+| **3** | Layar **Strategi AI** terlalu padat karena seluruh detail terbuka sekaligus | Pisahkan menjadi **lapisan utama** (5 komponen inti keputusan) dan **lapisan detail** (panel lipat tertutup *default*) | Layar terasa jauh lebih tenang dan keputusan bisa diambil dalam waktu kurang dari 1 menit |
+| **4** | Bahasa tercampur antara label Inggris di `formatters.ts` dan isi analisis berbahasa Indonesia | Terapkan Bahasa Indonesia penuh untuk seluruh label antarmuka; istilah asing yang dipertahankan ditulis *miring* | Pengalaman baca terasa utuh dan profesional |
+| **5** | Tidak ada satu fokus utama di halaman **Ringkasan** | Tampilkan 1 kartu prioritas paling atas (**Perlu Keputusan Hari Ini**), ringkas bar *Tanya AI*, batasi Radar Stok *default* 3 sampai 5 bahan paling kritis + tautan `Lihat semua` | Mata langsung tertuju ke masalah yang paling mendesak |
 
-> **Catatan Aturan Desain:** Mekanisme pengaman/fallback backend wajib berjalan diam-diam di balik layar dan tidak pernah diekspos sebagai banner atau badge peringatan teknis di UI. Pastikan juga tidak ada label *"Demo"* / *"Mode Demo"* di antarmuka web.
+### Tabel Pemetaan Kode Status ke Label Manusia (P0 #4)
+Seluruh kode mentah dari `fe/src/lib/formatters.ts` wajib diterjemahkan ke Bahasa Indonesia yang ramah dan konsisten sebelum tampil di layar:
 
----
-
-## 4. Blueprint Detail Layar NALARIS v2.1 (Desktop & Mobile)
-
-### Layar 1: `Ringkasan` (`OverviewPage.tsx`)
-**Tujuan:** Dalam **5 detik**, pemilik langsung mengetahui: *berapa rupiah risiko hari ini, bahan apa yang paling mendesak, dan satu tombol untuk meminta analisis agen.*
-
-* **Desktop Layout (`max-w-[1200px]`):**
-  1. **Baris KPI Bisnis (4 Kartu Sejajar):** Menu Aktif, Bahan Kritis (segera kedaluwarsa), Peringatan Aktif, dan **Nilai Stok Berisiko Waste** (atau **Rata-Rata Margin / Porsi**) sebagai pengganti KPI token developer.
-  2. **Kartu Prioritas Teratas (*Proactive Anomaly Watchdog*):** Menampilkan 1 temuan paling mendesak dalam bahasa uang nyata (mis. *"Surplus 3,99 L Krim Kental mendekati kedaluwarsa (1 hari) · Nilai berisiko: Rp179.460"*) dengan satu tombol biru primer **`Investigasi Sekarang`**.
-  3. **Bar *Ask AI Strategist* (1 Baris Ringkas):** Input teks bebas (mis. *"Harga susu naik 20%, cari opsi bundling aman"*) + tombol `Jalankan`, disertai 2 *quick chip* skenario cepat.
-  4. **Grid 2 Kolom (`50 / 50`):**
-     * **Kiri (Radar Stok):** Default menampilkan 3-5 bahan paling kritis dengan *progress bar* berwarna (`Hijau = Aman`, `Merah = Kritis`, `Abu bergaris = Kedaluwarsa / Diblokir`) dan kalimat sederhana (*"Cukup 19 hari, basi dalam 4 hari"*), plus tautan `Lihat semua`.
-     * **Kanan (Matriks 4 Kuadran Kasavana-Smith):** *Scatter chart* interaktif dengan garis batas popularitas dan rata-rata tertimbang margin kontribusi. Menu *Traffic Driver* diberi cincin aksen hangat (`#D97706`) dan keterangan singkat saat di-*hover*.
-* **Adaptasi Mobile (`< 768 px`):**
-  * Urutan vertikal satu kolom: Kartu Prioritas Watchdog -> Bar *Ask AI* -> Grid KPI `2x2` -> Radar Stok (3 bahan paling kritis) -> **Matriks 4 Kuadran otomatis berubah menjadi *Quadrant Filter Cards*** (4 tab pil: `Stars`, `Plowhorses`, `Puzzles`, `Dogs`) karena *scatter plot* penuh selalu terlalu sempit di layar `360 px`.
-
----
-
-### Layar 2: `Katalog & Stok` (`CatalogPage.tsx`)
-**Tujuan:** Tempat tunggal yang cepat bagi pemilik untuk mengelola bahan baku, memantau tanggal kedaluwarsa batch, mencatat *waste*, dan menyusun resep menu.
-
-* **Tab Navigasi *Sticky*:** Tab tetap menempel di atas saat halaman di-*scroll* (`Bahan Baku & Batch`, `Menu & Resep`, `Profil Toko`), disertai formulir tambah menu yang *sticky* di layar besar agar pemilik tidak perlu bolak-balik menggulir ke atas.
-* **Fitur Inti & Pembaruan v2.1:**
-  * Impor data bahan baku dari Excel/spreadsheet (`ingredientSheet.ts`) dengan templat unduhan langsung dan edit harga beli *inline*.
-  * **Kartu Analisis Akar Masalah Waste & Stok Kedaluwarsa (`wasteAnalyticsService`):** Batch yang telah melewati tanggal kedaluwarsa otomatis ditandai `EXPIRED_BLOCKED` dan tidak boleh dipakai dalam promo. Pemilik dapat mencatat alasan pemborosan ke dalam 5 kategori (`OVER_ORDERING`, `LOW_TRAFFIC`, `STORAGE_ISSUE`, `SUPPLIER_DEFECT`, `OVER_PREP`) dan melihat ringkasan total nilai *waste* untuk mencegah pengulangan bulan depan.
-  * **R&D Menu (Tab Sekunder):** Analisis ide menu baru atau tren musiman ditempatkan rapi di sini sebagai alat eksplorasi, bukan menu utama yang mengganggu alur harian.
-
----
-
-### Layar 3: `Strategi AI & Gerbang HITL` (`AgentHitlPage.tsx`)
-**Tujuan:** Membangun kepercayaan pemilik melalui transparansi keputusan berbasis angka dan gerbang persetujuan manusia (*Human-in-the-Loop*) dalam **kurang dari 1 menit**.
-
-* **Desktop Layout (2 Kolom Asimetris `7 / 5` dengan *Progressive Disclosure*):**
-  * **Lapisan Utama (Selalu Terlihat di Atas Lipatan):**
-    1. **Ringkasan Rekomendasi:** Judul promo yang diajukan, satu kalimat alasan bisnis, dan penawaran yang disiapkan.
-    2. **Ringkasan Aman (1 Baris Padat):** Badge **`Skor 100/100 · 6/6 Guardrails Lolos`** (Keamanan Pangan, Anti-Kanibalisasi, Batas Margin, Kuota & Jam Operasional, Umur Simpan PO, dan Cek ke-6 **`SHARED_INGREDIENT_PROTECTION`**).
-    3. **Panel Perlindungan Stok Bersama (*Protected Shared Stock*, 3 Kolom Ringkas):** Memperlihatkan secara transparan: *Stok Layak Pakai*, *Terkunci untuk Menu Utama*, dan *Surplus Aman Promo* sehingga pemilik yakin menu favorit tidak akan kehabisan bahan.
-    4. **Panel Keamanan Margin Lintas Kanal (*Channel Margin Safety*, 4 Kanal):** Evaluasi kelayakan promo di `Direct / Web (0%)`, `ShopeeFood (15%)`, `GoFood (20%)`, dan `GrabFood (20%)` dengan badge jelas: `Aman`, `Khusus Clearance`, atau `Risiko Rugi · Hindari`.
-    5. **Proyeksi Sebelum vs Sesudah (3 Skenario):** Grafik batang ringkas + tabel `10%` / `20%` / `40%` disertai label permanen **`Skenario Simulasi`**.
-    6. **Cek Stok Fisik 1 Menit & Kuota Harian:** Stepper besar `-` / `+` untuk memverifikasi stok fisik bahan kritis dan mengubah kuota promo harian. Bila stok fisik diubah jadi `0` (atau tidak melebihi kebutuhan reguler), muncul peringatan merah dan tombol `Approve` otomatis terkunci.
-    7. **3 Tombol Keputusan Jelas:** **`Setujui & Terapkan`** (biru primer `#043FA5`), **`Ubah Kuota & Setujui`** (outline biru), dan **`Tolak`** (outline merah -> membuka modal alasan wajib untuk penyusunan ulang rencana).
-  * **Lapisan Detail (Accordion Tertutup Default):**
-    * **Jejak Analisis (`Agent Trace` 8 Langkah):** Dibuka satu klik bila pemilik atau juri ingin memeriksa urutan penalaran dan fakta angka di tiap langkah.
-    * **Kandidat Ditolak:** Daftar menu yang disaring otomatis beserta alasan manusiawi (*"Sesama minuman utama, berisiko kanibalisasi"*, *"Memakai bahan yang sedang naik harga"*, *"Sudah sering dibeli bersama > 25%"*).
-    * **Draf PO Restok** & **Pengaturan Webhook POS**: Dirapikan ke dalam panel lipat agar tidak membanjiri pandangan pertama.
-* **Adaptasi Mobile (`< 768 px`):**
-  * Ringkasan dampak laba (`+Rp...`) di bagian paling atas -> accordion tertutup default untuk *Agent Trace*, *Kandidat Ditolak*, *Channel Margin*, dan *Draf PO* -> kartu Cek Stok Fisik dengan tombol `-` / `+` minimal `48 px` -> ***Sticky Bottom Decision Bar*** (`Setujui`, `Ubah Kuota`, `Tolak`).
-
----
-
-### Layar 4: `Operasional & Simulator What-If` (`OperationsPage.tsx`)
-**Tujuan:** Memantau promo yang sedang berjalan dan menguji skenario harga bahan, diskon, serta komisi kanal secara instan tanpa risiko mengubah data toko asli.
-
-* **Tab 1 · Promo & Aturan Aktif:** Daftar aturan promo/*upsell* yang sedang berjalan dengan tombol `Jeda` / `Aktifkan` serta sisa kuota langsung.
-* **Tab 2 · Simulator *What-If* Multi-Kanal (`< 1 ms`):** Perhitungan berjalan instan di sisi klien (`fe/src/lib/whatIfEngine.ts`) dengan paritas 100% terhadap kalkulasi backend. Slider kenaikan harga pangan, perubahan harga jual, nilai voucher, dan pilihan 4 kanal (`Direct / Web`, `ShopeeFood`, `GoFood`, `GrabFood`) langsung memperbarui grafik margin tanpa menunggu loading.
-* **Tab 3 · Telemetri Model Statistik (*Progressive Disclosure*):** Metrik lanjutan (Holt-Winters, Z-Score & MAD, Apriori Lift) diletakkan dalam tab/panel lipat bertanda *"Statistik Lanjutan"* agar pemilik awam tidak merasa kewalahan saat membuka menu Operasional.
-
----
-
-### Layar 5: `Evaluasi Pasca-Promo (Simulasi Hari+3)` (`EvaluationsPage.tsx`)
-**Tujuan:** Menutup siklus kolaborasi manusia-AI dengan menunjukkan perbandingan proyeksi terhadap hasil simulasi serta dampak keberlanjutan bisnis.
-
-* **Banner Permanen (Wajib Terlihat):** Strip kuning lembut di atas halaman: `DATA SIMULASI HARI+3: Angka di bawah adalah simulasi ilustratif untuk evaluasi proyeksi, bukan transaksi riil 3 hari.`
-* **Desktop Layout (`2x2`) / Mobile (`1 kolom`):**
-  1. Konversi *Upsell* (proyeksi vs simulasi)
-  2. *Waste* Bahan Terselamatkan (unit & Rupiah)
-  3. *Blended Margin* Menu Terdampak
-  4. Status Anti-Kanibalisasi (badge hijau `AMAN`)
-* **Keterkaitan Dampak Berkelanjutan (Untuk Narasi Proposal & Pemilik):** Ringkasan singkat bagaimana pengurangan *waste* bahan pangan dan perlindungan margin UMKM selaras dengan **SDG 12 (Target 12.3: pengurangan *food waste*)** dan **SDG 8 (Target 8.2 & 8.3: produktivitas ekonomi dan ketahanan UMKM)**.
-
----
-
-### Layar 6: `Storefront Pembeli` (`/toko/:slug`)
-**Tujuan:** Membuktikan bahwa keputusan pemilik yang disetujui di gerbang HITL **langsung aktif secara nyata** di pengalaman belanja pembeli dengan hitung mundur kuota dan pemotongan stok FEFO otomatis.
-
-* **Bar Simulasi Jam Operasional:** Diberi garis putus-putus halus (`border-dashed border-amber-300 bg-amber-50/70`) untuk membedakan kontrol jam (`09.00 Jam Ramai` vs `15.00 Jam Sepi 14.00-17.00`) dari katalog toko asli, tanpa menggunakan label *"Demo"* atau *"Mode Demo"*.
-* **Desktop Layout (`8 / 4`):**
-  * **Kiri:** Grid 3 kolom kartu menu dengan kategori rapi, harga reguler (dicoret jika promo jam sepi aktif), dan tombol `+ Tambah`.
-  * **Kanan:** *Cart Sidebar* tetap dengan kartu penawaran **`Rekomendasi Hemat`** (mis. *"Tambah Rp5.000 dapat Mini Milk Pudding"*) dan hitung mundur kuota *real-time* (`Sisa 40 / 40 kuota`). Saat kuota mencapai `0`, tawaran otomatis menghilang.
-* **Adaptasi Mobile (`< 768 px`):**
-  * Katalog tampil ringkas (1 kolom *list card* horizontal dengan gambar `72x72 px` di kiri agar nyaman di `360 px`).
-  * ***Sticky Bottom Cart Bar*** muncul saat keranjang terisi (`1 item · Rp20.000`), membuka ***Bottom Sheet* Keranjang + *Smart Upsell Drawer*** di area jangkauan jempol.
-
----
-
-## 5. 10 Tips Praktis Senior UI/UX Agar Terlihat Natural (Bukan Template AI Kaku)
-
-1. **Hindari Estetika "AI Klise" (Ungu Neon, *Glassmorphism*, *Sparkle* Berlebihan):** Gunakan satu warna brand biru royal (`#043FA5`) di atas kanvas terang `#F4F7FC` dan kartu putih `#FFFFFF` ala PATRA. Pemilik bisnis lebih percaya tampilan yang bersih seperti aplikasi finansial modern.
-2. **Gunakan *Microcopy* Bahasa Indonesia Sehari-Hari:** Ganti istilah robotik (`EXECUTE_RULE`, `SAME_CATEGORY_MAIN_DRINK`, `DOI exceeds DTE`) menjadi bahasa manusia (*"Terapkan ke Toko"*, *"Sesama minuman utama, berisiko kanibalisasi"*, *"Stok cukup 19 hari, basi dalam 4 hari"*). Kode teknis cukup disimpan di *tooltip* atau log backend.
-3. **Terapkan *Progressive Disclosure* di Desktop & Mobile:** Jangan membuka seluruh 8 langkah *Agent Trace*, draf PO, *webhook*, dan tabel detail sekaligus. Utamakan **1 keputusan utama & angka dampaknya** di atas lipatan, lalu sediakan *accordion* untuk inspeksi mendalam.
-4. **Pastikan *Touch Target* Minimal `44 x 44 px`:** Terutama untuk tombol `-` / `+` **Cek Stok Fisik 1 Menit**, tombol `+ Tambah` menu, dan tombol `Setujui` di *bottom bar* ponsel.
-5. **Bangun Hierarki Angka 3 Tingkat:**
-   * *Tier 1 (Hero):* `text-2xl font-bold tabular-nums` -> `+Rp112.000` / `Sisa 40/40`
-   * *Tier 2 (Pendukung):* `text-sm font-semibold text-slate-800` -> `HPP Rp14.600`
-   * *Tier 3 (Konteks):* `text-xs text-slate-500` -> `Asumsi konversi 40% dari 80 porsi`
-6. **Rancang State Lengkap Tanpa Membuka Rahasia Mesin Internal:** Siapkan *skeleton loading* yang halus, *empty state* ramah (*"Belum ada promo aktif, jalankan analisis dari Ringkasan"*), dan pesan error manusiawi saat kuota habis (`409`). **Jangan pernah** menampilkan banner status fallback internal di UI; penanganan cadangan cukup bekerja diam-diam di backend/log.
-7. **Desain untuk Keterbacaan Video *1-Take* (720p/1080p) & Poster 4:5:** Hindari font `< 12 px` pada tabel penting. Pastikan jarak antarkartu lega dan kontras teks tinggi (`WCAG AA >= 4.5:1`) supaya angka `Rp542.000` dan `Sisa 40 -> 39` tetap terbaca tajam saat juri menonton video di layar kecil.
-8. **Ubah *Scatter Chart* Menjadi *Filter Cards* di Mobile:** Grafik kuadran yang memaksa *pinch-zoom* di HP merusak UX. *Responsive fallback* berbasis 4 tab kartu (`Stars`, `Plowhorses`, `Puzzles`, `Dogs`) jauh lebih natural dan cepat dipahami.
-9. **Animasi Mikro Ringan & Fungsional (`150-250 ms`):** Gunakan transisi lembut hanya untuk memberi *feedback* nyata: *fade-in* tiap langkah *Agent Trace*, *slide-up* pada *Smart Upsell Bottom Sheet*, dan efek *pulse* singkat saat angka kuota berubah `40 -> 39`.
-10. **Satu Keluarga Ikon Konsisten (`lucide-react`):** Gunakan *stroke width* seragam (`1.75` atau `2`), tanpa mencampur ikon 3D, emoji warna-warni berlebihan, dan ikon *filled/outlined* berbeda-beda.
-
----
-
-## 6. Panduan *Handoff* & Prioritas Perombakan Frontend (`fe/`)
-
-### Ringkasan *Breakpoint* Utama
-* `default` (`< 640px`): Mobile 1 kolom, *Drawer* / *Bottom Nav*, *Sticky Cart Bar*, *Bottom Sheet*, *Quadrant Cards*.
-* `md:` (`768px-1023px`): Tablet 2 kolom ringkas, *Drawer* samping.
-* `lg:` / `xl:` (`>= 1024px`): Desktop `max-w-[1200px]`, sidebar tetap `w-56`, 2 kolom asimetris (`7/5` di HITL, `8/4` di Storefront), *Scatter Chart* Kasavana-Smith penuh.
-
-### Prioritas Perombakan UI (Quick Wins Sebelum Proposal & Rekaman *1-Take*)
-
-| Prioritas | Target File | Perombakan yang Dilakukan | Estimasi Dampak |
+| Kelompok | Kode di Sistem | Label Lama (Inggris) | Label Baru (Bahasa Indonesia) |
 |---|---|---|---|
-| **P0** | `fe/src/components/layout/OwnerLayout.tsx` | Rampingkan sidebar dari 6 menjadi **4 menu utama berurutan** sesuai alur kerja; terjemahkan label navigasi ke Bahasa Indonesia konsisten | Pengguna baru langsung paham alur aplikasi |
-| **P0** | `fe/src/pages/OverviewPage.tsx` | Ganti kartu KPI `Agent Tool Tokens` menjadi KPI bisnis (`Nilai Stok Berisiko Waste`); terjemahkan label `DOI/DTE`; batasi `Stock Radar` default 3-5 item kritis + `Lihat semua` | Dashboard langsung tenang dan fokus pada uang/aksi |
-| **P0** | `fe/src/pages/AgentHitlPage.tsx` | Terapkan *progressive disclosure* 2 lapis: lipat *Agent Trace* 8 langkah, *Kandidat Ditolak*, *Draf PO Restok*, dan *Webhook* menjadi accordion tertutup default; pertahankan ringkasan dampak, 6 guardrail, *Protected Shared Stock*, *Channel Margin Safety*, dan cek stok fisik di lapisan atas | Mengurangi kepadatan visual > 40% di layar paling penting |
-| **P1** | `fe/src/pages/OperationsPage.tsx` | Beri label *"Statistik Lanjutan"* atau accordion pada tab model ML (`Holt-Winters`, `Z-Score`, `Apriori`) dan samakan bahasa UI | Pemilik non-teknis tidak terintimidasi istilah statistik |
-| **P1** | Seluruh `fe/src/pages/*` | Pastikan konsistensi Bahasa Indonesia, ketiadaan label *"Demo"* maupun banner fallback teknis, serta audit kontras `WCAG AA` untuk tangkapan layar Proposal & Poster 4:5 | Siap presentasi dan rekaman video *1-take* |
+| **Status Persetujuan** | `PENDING_APPROVAL` | `Pending Approval` | Menunggu persetujuan |
+| **Status Persetujuan** | `APPROVED` | `Approved & Live` | Disetujui & aktif |
+| **Status Persetujuan** | `MODIFIED_APPROVED` (`modified_approved`) | `Modified & Live` | Disetujui dengan perubahan |
+| **Status Persetujuan** | `REJECTED` | `Rejected` | Ditolak |
+| **Status Proses Agen** | `RUNNING` | `Running` | Sedang berjalan |
+| **Status Proses Agen** | `COMPLETED_APPROVED` | `Active on Storefront` | Selesai & aktif di toko |
+| **Status Proses Agen** | `COMPLETED_REJECTED` | `Rejected` | Selesai (ditolak) |
+| **Status Proses Agen** | `COMPLETED_READONLY` | `Read-only Analysis` | Selesai (analisis saja) |
+| **Status Proses Agen** | `FAILED` | `Failed` | Gagal diproses |
+| **Status Aturan Promo** | `ACTIVE` | `Active` | Aktif |
+| **Status Aturan Promo** | `PAUSED` | `Paused` | Dijeda |
+| **Status Aturan Promo** | `EXHAUSTED` | `Quota Reached` | Kuota habis |
+| **Status Aturan Promo** | `DRAFT_STAGED` | `Staged Draft` | Draf siap tinjau |
+| **Status Stok Bahan** | `KRITIS` | `Critical` | Kritis (segera habis/basi) |
+| **Status Stok Bahan** | `EXPIRED_BLOCKED` | `Expired (Blocked)` | Kedaluwarsa (diblokir) |
+| **Status Stok Bahan** | `AMAN` | `Healthy` | Aman |
+| **Status Evaluasi** | `ON_TRACK` | `On Track` | Sesuai target |
+| **Status Evaluasi** | `ABOVE_TARGET` | `Above Target` | Di atas target |
+| **Status Evaluasi** | `WATCH` | `Watch` | Perlu dipantau |
+| **Kanal Penjualan** | `DIRECT_WEB` | `Direct / Web` | Langsung / Web |
+| **Kanal Penjualan** | `GOFOOD` / `GRABFOOD` / `SHOPEEFOOD` | `GoFood` / `GrabFood` / `ShopeeFood` | *GoFood* / *GrabFood* / *ShopeeFood* (tetap nama merek) |
+| **Arah Tren** | `NAIK` / `STABIL` / `TURUN` | `Rising` / `Stable` / `Falling` | Naik / Stabil / Turun |
+| **Tingkat Peringatan** | `NORMAL` / `WATCH` / `ANOMALY` | `Normal` / `Watch` / `Attention` | Normal / Waspada / Perlu perhatian |
+| **Alasan Penolakan** | `SAME_CATEGORY_MAIN_DRINK` | *Same main category...* | Kategori minuman utama sama (risiko kanibalisasi) |
+| **Alasan Penolakan** | `HIGH_BASELINE_ATTACH_RATE` | *Already frequently co-purchased...* | Sudah sering dibeli bersamaan (> 25%) |
+| **Alasan Penolakan** | `USES_SPIKED_INGREDIENT` | *Uses an ingredient experiencing...* | Memakai bahan yang sedang naik harga |
+| **Alasan Penolakan** | `BELOW_NORMAL_FLOOR` | *Promo price below full recipe HPP* | Harga promo di bawah HPP penuh |
+| **Alasan Penolakan** | `BELOW_EMERGENCY_FLOOR` | *Promo price below incremental...* | Harga promo di bawah biaya bahan tambahan |
+| **Alasan Penolakan** | `EXCLUDED_BY_OWNER` | *Excluded by store owner* | Dikecualikan oleh pemilik toko |
+| **Alasan Penolakan** | `EXPIRED_BLOCKED` | *Batch past food-safety...* | *Batch* melewati batas aman konsumsi |
+| **Kategori Menu** | `MAIN_DRINK` / `FOOD_SNACK` / `DESSERT` / `ADD_ON` | *Main Drinks / Snacks...* | Minuman utama / Camilan / Pencuci mulut / Tambahan |
+| **Kuadran Menu** | `STAR` / `PLOWHORSE` / `PUZZLE` / `DOG` | *Stars / Plowhorses...* | *Stars* (laku, untung besar) / *Plowhorses* (laku, untung tipis) / *Puzzles* (jarang laku, untung besar) / *Dogs* (jarang laku, untung tipis) |
 
-### Daftar Aset Visual Minimal
-* 1 logo sederhana NALARIS (SVG bersih, bekerja baik di ukuran `24 px` *favicon* maupun *header* Poster 4:5).
-* Thumbnail menu kafe/bakery bergaya fotografi hangat seragam (*aspect-ratio* `4:3` atau `1:1`, atau ilustrasi ikon kategori minimalis jika waktu produksi ketat).
-* 1 komponen badge kategori bersih (`MAIN_DRINK`, `FOOD_SNACK`, `DESSERT`, `ADD_ON`) agar jenis menu langsung terbedakan sekilas.
+---
+
+## 4. Blueprint Detail 6 Layar NALARIS v2.1, *Wireframe* Teks & Visualisasi Mockup
+
+### Layar 1: **Ringkasan** (`OverviewPage.tsx`)
+**Tujuan:** Dalam 5 detik, pemilik tahu risiko terbesar hari ini, bisa langsung meminta investigasi, membuka pintasan simulasi harga, atau mengatur ulang data contoh.
+
+* **Komponen Utama (Urutan Atas ke Bawah):**
+  1. **Bilah Judul + Pintasan:** Judul `Ringkasan`, tombol pintasan **`Simulasi Harga (What-If)`** (P1 #8), dan tombol kecil **`Atur ulang data contoh`** (P0 #5).
+  2. **4 Kartu KPI Bisnis:** Menu Aktif, Bahan Kritis (segera kedaluwarsa), Peringatan Aktif, dan **Nilai Stok Berisiko *Waste*** (menggantikan `Agent Tool Tokens`).
+  3. **1 Kartu Fokus Utama (*Perlu Keputusan Hari Ini*):** Menyorot satu masalah paling mendesak dalam nominal Rupiah dan tombol biru primer **`Investigasi Sekarang`**.
+  4. **Bar *Tanya AI* (1 Baris Ringkas):** Input pertanyaan cepat (contoh: *"Harga susu naik 20%, cari bundling aman"*) + tombol `Jalankan`.
+  5. **Grid 2 Kolom:**
+     * **Kiri (Radar Stok):** Default 3 sampai 5 bahan paling kritis dengan kalimat sederhana (*"Stok cukup 19 hari, basi dalam 4 hari"*) + tautan `Lihat semua`.
+     * **Kanan (Matriks 4 Kuadran Menu):** Grafik sebar di komputer; otomatis berubah menjadi **4 tab kartu saring** (*Stars*, *Plowhorses*, *Puzzles*, *Dogs*) di layar ponsel.
+
+### Layar 2: **Katalog & Stok** (`CatalogPage.tsx`)
+**Tujuan:** Satu tempat untuk mengelola bahan baku, *batch* kedaluwarsa, catatan *waste*, resep menu, dan ide menu baru.
+
+* **Tab *Sticky* di Atas:** `Bahan Baku & Batch`, `Menu & Resep`, `R&D Menu` (dipindah dari menu samping utama), dan `Profil Toko`.
+* **Fitur Kunci:** Impor Excel/spreadsheet (`ingredientSheet.ts`), edit harga beli langsung (*inline*), penanda otomatis `Kedaluwarsa (diblokir)` agar tidak dipakai dalam promo, serta **Kartu Analisis Penyebab *Waste*** dengan 5 kategori penyebab (`ORDER_BERLEBIH`, `TRAFIK_RENDAH`, `PENYIMPANAN`, `KUALITAS_PEMASOK`, `PRODUKSI_BERLEBIH`). *(Catatan: nama kode kategori di kode saat ini masih berbahasa Inggris `OVER_ORDERING`, `LOW_TRAFFIC`, `STORAGE_ISSUE`, `SUPPLIER_DEFECT`, `OVER_PREP`; terjemahkan label tampilannya di UI tanpa mengubah nilai enum backend.)*
+
+---
+
+### Layar 3: **Strategi AI & Gerbang HITL** (`AgentHitlPage.tsx`)
+**Tujuan:** Membantu pemilik mengambil keputusan yang aman dan percaya diri dalam kurang dari 1 menit dengan **2 lapisan tampilan** (lapisan utama ringkas + lapisan detail tertutup *default*).
+
+#### Aturan Lapisan Utama (P0 #1: Hanya 5 Komponen)
+1. **Estimasi Dampak Laba:** Judul promo singkat, nilai tambahan laba utama (contoh: `+Rp39.000`), dan penanda jelas **`Data Simulasi`**.
+2. **Ringkasan Pemeriksaan Keamanan:** Satu kartu ringkas berisi status `6 / 6 Lolos` (Keamanan Pangan, Anti-Kanibalisasi, Batas Margin, Stok Bahan Bersama, Kuota & Jam, Umur Simpan PO).
+3. **Stok Bahan Bersama:** 3 kotak berdampingan (*Stok Layak Pakai*, *Terkunci Menu Utama*, *Surplus Aman Promo*). *Catatan kode: komponen ini tampil saat kasus stok berlebih (`MODE_2_OVERSTOCK`) aktif.*
+4. **Cek Stok Fisik & Kuota:** Tombol `-` dan `+` berukuran besar untuk memverifikasi stok asli di kulkas dan menyesuaikan kuota promo harian. Jika stok fisik diisi `0` atau tidak mencukupi kebutuhan menu utama, tombol **Setujui & Terapkan** otomatis dikunci.
+5. **Tombol Keputusan:** **Setujui & Terapkan** (`#043FA5`), **Ubah Kuota & Setujui** (outline `#043FA5`), dan **Tolak & Susun Ulang** (outline `#DC2626`).
+
+#### Aturan Lapisan Detail (P0 #1, P0 #2 & P0 #3: Tertutup *Default*, Buka 1 Klik)
+Semua elemen di bawah ini **dilipat secara *default*** dan bisa dibuka satu klik:
+1. **Jejak Analisis Agen (P0 #2):** Menampilkan **urutan langkah**, nama ***tool* yang dipanggil**, **ringkasan hasil** (bahasa manusia + fakta angka), dan **status** langkah.
+   * **Penanganan Jalur Cadangan (P0 #3, Opsi B):** Tidak ada banner teknis dan tidak ada kata *"fallback"*, *"mode aman"*, atau *"engine backend"*. Jika jalur cadangan aktif di belakang layar, cukup tampilkan **satu baris netral** di bagian atas atau bawah daftar jejak analisis: *"Ringkasan disusun langsung dari perhitungan data toko."*
+2. **Keamanan Margin Lintas Kanal:** Tabel 4 kanal (*Langsung/Web*, *ShopeeFood*, *GoFood*, *GrabFood*) lengkap label **`Asumsi`** pada persentase komisi.
+3. **Tabel Proyeksi 3 Skenario:** Rincian perbandingan sebelum vs sesudah untuk asumsi konversi `10%`, `20%`, dan `40%` (berlabel `Data Simulasi`).
+4. **Draf Pesanan Pembelian (PO):** Usulan restok bahan yang mulai menipis.
+5. **Pengaturan Notifikasi *Webhook* (Opsional):** Alamat tautan untuk mengirim ringkasan ke Discord, Slack, atau sistem lain.
+
+#### *Wireframe* Teks Layar HITL (Desktop)
+
+```text
++---------------------------------------------------------------------------------------------------+
+| [nalaris]       | Strategi AI  [Menunggu Persetujuan]                 [Atur ulang data contoh]    |
+|                 |---------------------------------------------------------------------------------|
+| > Ringkasan     |  KOLOM KIRI (Lapisan Utama ~60%)           |  KOLOM KANAN (Keputusan ~40%)      |
+| > Katalog & Stok|                                            |                                    |
+| [*Strategi AI*] |  +--------------------------------------+  |  +------------------------------+  |
+| > Operasional   |  | PENYELAMATAN STOK BERLEBIH           |  |  | Cek Stok Fisik & Kuota       |  |
+|   & Evaluasi    |  | Tambah Rp9.000 dapat Choux Cream     |  |  |                              |  |
+|                 |  | +----------------------------------+ |  |  | Stok fisik Krim Kental (L)   |  |
+|-----------------|  | | +Rp39.000       [Data Simulasi]  | |  |  |  [ - ]     4,5      [ + ]    |  |
+| > Storefront -> |  | | Estimasi tambahan laba (40%)     | |  |  |                              |  |
+|                 |  | +----------------------------------+ |  |  | Kuota promo harian (porsi)   |  |
+|                 |  +--------------------------------------+  |  |  [ - ]      42      [ + ]    |  |
+|                 |                                            |  |                              |  |
+|                 |  +--------------------------------------+  |  | (Info: stok 0 mengunci       |  |
+|                 |  | Ringkasan Keamanan       [6/6 Lolos] |  |  |  tombol Setujui)             |  |
+|                 |  | [v Pangan] [v Anti-Kanib.] [v Margin]|  |  |                              |  |
+|                 |  | [v Stok Bersama] [v Kuota] [v PO]    |  |  | [   Setujui & Terapkan     ] |  |
+|                 |  +--------------------------------------+  |  | [  Ubah Kuota & Setujui    ] |  |
+|                 |                                            |  | [   Tolak & Susun Ulang    ] |  |
+|                 |  +--------------------------------------+  |  +------------------------------+  |
+|                 |  | Stok Bahan Bersama (Krim Kental)     |  |                                    |
+|                 |  | Layak Pakai | Terkunci | Surplus Aman|  |                                    |
+|                 |  |    4,5 L    |   0,5 L  |    4,0 L    |  |                                    |
+|                 |  +--------------------------------------+  |                                    |
+|                 |                                            |                                    |
+|                 |  DETAIL PENDUKUNG (Tertutup default)       |                                    |
+|                 |  [>] Jejak Analisis Agen (8 langkah)       |                                    |
+|                 |      (Urutan, tool, hasil, status +        |                                    |
+|                 |       1 baris netral bila cadangan aktif)  |                                    |
+|                 |  [>] Keamanan Margin Kanal (4 · Asumsi)    |                                    |
+|                 |  [>] Tabel Proyeksi 3 Skenario (Simulasi)  |                                    |
+|                 |  [>] Draf Pesanan Pembelian (PO)           |                                    |
+|                 |  [>] Pengaturan Webhook (Opsional)         |                                    |
++---------------------------------------------------------------------------------------------------+
+```
+
+#### *Wireframe* Teks Layar HITL (Ponsel `360-430 px`)
+
+```text
++-----------------------------------+
+| [=] Strategi AI  [Menunggu...]    |
++-----------------------------------+
+| +-------------------------------+ |
+| | PENYELAMATAN STOK BERLEBIH    | |
+| | Tambah Rp9.000 dpt Choux Cream| |
+| | +Rp39.000    [Data Simulasi]  | |
+| | [v 6/6 Pemeriksaan Lolos]     | |
+| +-------------------------------+ |
+|                                   |
+| +-------------------------------+ |
+| | [>] Jejak Analisis (8)        | |
+| | [>] Margin Kanal (4 · Asumsi) | |
+| | [>] Stok Bahan Bersama        | |
+| | [>] Skenario, Draf PO, Webhook| |
+| +-------------------------------+ |
+|                                   |
+| +-------------------------------+ |
+| | Cek Stok Fisik Krim (L)       | |
+| |  [ - ]     4,5      [ + ]     | |
+| | Kuota promo harian (porsi)    | |
+| |  [ - ]      42      [ + ]     | |
+| +-------------------------------+ |
++-----------------------------------+
+| [ Setujui ] [Ubah Kuota] [Tolak]  |  <-- menempel di bawah (min. 44 px)
++-----------------------------------+
+```
+
+#### Visualisasi Mockup Desain Baru (Gaya PATRA)
+
+![Mockup Layar Strategi AI dan Gerbang HITL Desktop](mockups/hitl-desktop-v2.png)
+
+*Gambar 1. Usulan tampilan **Strategi AI (HITL)** di desktop: lapisan utama hanya memuat 5 komponen keputusan inti, sementara 5 panel detail pendukung dilipat rapi dan bisa dibuka satu klik.*
+
+![Mockup Layar Ringkasan Desktop dan Strategi AI Mobile](mockups/dashboard-mobile-hitl-v2.png)
+
+*Gambar 2. Kiri: **Ringkasan** desktop dengan 4 menu samping, KPI bisnis (tanpa angka token), kartu prioritas utama, pintasan **Simulasi Harga (*What-If*)**, dan tombol **Atur ulang data contoh**. Kanan: **Strategi AI** di ponsel lengkap bilah keputusan 3 tombol menempel di bawah.*
+
+---
+
+### Layar 4: **Operasional & Evaluasi** (`OperationsPage.tsx` & `EvaluationsPage.tsx`)
+**Tujuan:** Memantau promo yang sedang aktif, menguji skenario harga sebelum diterapkan, dan meninjau hasil evaluasi simulasi.
+
+* **Sub-tab 1 · Promo Aktif:** Daftar promo dan penawaran tambahan yang sedang berjalan, dilengkapi tombol `Jeda` / `Aktifkan` serta sisa kuota.
+* **Sub-tab 2 · Simulator *What-If* Multikanal:**
+  * Pengatur kenaikan harga bahan, perubahan harga jual, nilai voucer, dan pilihan kanal penjualan.
+  * **Komisi Kanal Berlabel Asumsi (P1 #6):** Nilai komisi bawaan (`Langsung / Web 0%`, `ShopeeFood 15%`, `GoFood 20%`, `GrabFood 20%`) wajib diberi label **`Asumsi (dapat diubah)`** beserta kotak isian persen komisi agar pemilik bisa menyesuaikan dengan kontrak masing-masing. *(Status kode: saat ini nilai komisi di `fe/src/pages/OperationsPage.tsx` baris 43-48 masih tetap/hardcoded, sehingga input ubah komisi oleh pengguna perlu ditambahkan pada tahap P1.)*
+  * **Kejujuran Pengukuran Performa (P1 #9):** Klaim waktu respon `"< 1 ms"` dan `"paritas 100%"` antara perhitungan lokal (`fe/src/lib/whatIfEngine.ts`) dan *backend* **dihapus sampai ada bukti uji terukur**. Saat ini statusnya ditulis **belum diuji** (tambahkan pengujian dan catat angka hasil ukur sebelum final).
+  * **Label Data Simulasi (P1 #6):** Pertahankan penanda **`Data Simulasi`** di dekat grafik proyeksi.
+* **Sub-tab 3 · Evaluasi Pasca-Promo (Simulasi Hari+3):**
+  * **Banner Wajib Terlihat:** `DATA SIMULASI HARI+3: Angka di bawah adalah simulasi ilustratif, bukan transaksi riil 3 hari.`
+  * 4 kartu perbandingan (`Konversi Penawaran`, `Bahan Terselamatkan`, `Margin Gabungan`, `Status Anti-Kanibalisasi`).
+  * **Dampak Keberlanjutan (untuk narasi proposal):** Penurunan *waste* pangan mendukung **SDG 12 (Target 12.3)** dan perlindungan margin UMKM mendukung **SDG 8 (Target 8.2 & 8.3)**.
+* **Sub-tab 4 · Statistik Lanjutan (*Progressive Disclosure*):** Metrik statistik *Holt-Winters*, *Z-Score & MAD*, dan *Apriori Lift* disimpan terpisah di balik panel lipat agar tidak membingungkan pemilik toko.
+
+---
+
+### Layar 5: **Storefront Pembeli** (`/toko/:slug`)
+**Tujuan:** Membuktikan bahwa promo yang disetujui pemilik langsung aktif secara nyata di halaman pembeli dengan hitung mundur kuota otomatis.
+
+* **Pengatur Jam Operasional:** Gunakan bingkai garis putus-putus lembut (`border-dashed border-amber-300 bg-amber-50/70`) untuk membedakan pengatur jam (`09.00 Jam Ramai` vs `15.00 Jam Sepi 14.00-17.00`) dari katalog toko asli, tanpa memakai label *"Demo"*.
+* **Komputer (`8 / 4`):** Kiri grid 3 kolom katalog menu; kanan panel keranjang dengan kartu **Rekomendasi Hemat** dan hitung mundur kuota (`Sisa 40 / 40`). Saat kuota mencapai `0`, tawaran otomatis menghilang.
+* **Ponsel (`< 768 px`):** Kartu menu mendatar dengan foto kotak `72 x 72 px` di kiri, bilah keranjang menempel di bawah, dan *Bottom Sheet* untuk keranjang serta penawaran tambahan.
+
+---
+
+## 5. 10 Tips Praktis Agar Tampilan Terasa Natural
+
+1. **Tetap Setia pada Gaya PATRA:** Gunakan biru royal `#043FA5` di atas kanvas terang `#F4F7FC` dan kartu putih `#FFFFFF`. Hindari ungu neon atau efek kaca berlebihan.
+2. **Gunakan Bahasa Sehari-Hari:** Ubah istilah teknis menjadi kalimat yang langsung dipahami pemilik kafe, dan terjemahkan seluruh kode status menggunakan tabel pemetaan pada Bagian 3.
+3. **Buka Detail Seperlunya (*Progressive Disclosure*):** Di komputer maupun ponsel, tampilkan ringkasan keputusan dan angka dampak dulu; detail teknis dibuka satu klik.
+4. **Area Sentuh Nyaman di Ponsel:** Pastikan tombol `-`, `+`, `Setujui`, `Ubah Kuota`, dan `Tolak` minimal `44 x 44 px`.
+5. **Hierarki Angka 3 Tingkat:** Angka utama besar (`text-2xl font-bold tabular-nums`), angka pendukung sedang (`text-sm font-semibold`), dan keterangan kecil (`text-xs text-slate-500`).
+6. **Jaga Ketenangan Saat Jalur Cadangan Aktif:** Jangan tampilkan banner peringatan teknis atau istilah mesin internal. Jika jalur cadangan aktif, cukup satu baris netral di dalam jejak analisis: *"Ringkasan disusun langsung dari perhitungan data toko."*
+7. **Siapkan untuk Rekaman 720p/1080p:** Hindari teks lebih kecil dari `12 px` pada tabel penting dan jaga kontras warna agar tetap tajam saat ditonton juri di layar kecil.
+8. **Ubah Grafik Sebar di Ponsel:** Ganti grafik kuadran menjadi 4 tab kartu saring di layar `360 px` agar tidak perlu mencubit layar (*pinch-zoom*).
+9. **Animasi Seperlunya (`150-250 ms`):** Gunakan hanya untuk memberi umpan balik nyata seperti membuka panel lipat atau saat sisa kuota turun `40 -> 39`.
+10. **Satu Keluarga Ikon (`lucide-react`):** Pertahankan ketebalan garis seragam di seluruh halaman.
+
+---
+
+## 6. Tabel Perubahan, Panduan *Handoff* & *Checklist* Pra-Rekam Video
+
+### Tabel Perubahan Lengkap (Sebelum vs Sesudah)
+
+| Prioritas | Sebelum | Sesudah | Alasan | File Terdampak & Status Kode |
+|---|---|---|---|---|
+| **P0** | 6 menu sejajar di sidebar (`Dashboard`, `Catalog & Stock`, `R&D Lab`, `AI Strategist`, `Operations`, `Evaluations`) | 4 menu berurutan sesuai alur kerja (`Ringkasan`, `Katalog & Stok`, `Strategi AI`, `Operasional & Evaluasi`) + `Storefront` | Menghilangkan kebingungan saat pertama kali dibuka | `fe/src/components/layout/OwnerLayout.tsx` (belum diubah) |
+| **P0** | Layar HITL menampilkan semua panel terbuka sekaligus (judul, kanal, PO, 6 *guardrail*, 8 langkah jejak, grafik, tabel, stok bersama, kuota, *webhook*, 3 tombol) | Lapisan utama hanya 5 komponen (dampak laba, ringkasan keamanan, stok bersama, cek stok & kuota, tombol keputusan). Lipat margin kanal, tabel skenario, draf PO, dan *webhook* | Menurunkan kepadatan visual dan mempercepat keputusan pemilik | `fe/src/pages/AgentHitlPage.tsx` (sebagian sudah ada *accordion* mobile; perlu diterapkan *default* tertutup di desktop juga) |
+| **P0** | Jejak agen terbuka penuh di desktop tanpa ringkasan 1 baris | Panel lipat 1 klik yang menampilkan urutan langkah, *tool* yang dipanggil, ringkasan hasil, dan status | Memudahkan juri mengecek bukti *tool calling* tanpa memenuhi layar | `fe/src/pages/AgentHitlPage.tsx` (`TraceAccordionList`, **perlu dicek** struktur field *tool* & status) |
+| **P0** | Status/penanganan jalur cadangan tidak distandardisasi | Jika jalur cadangan aktif, tampilkan **1 baris netral** di dalam jejak analisis tanpa banner teknis: *"Ringkasan disusun langsung dari perhitungan data toko."* | Menjaga ketenangan pemilik sekaligus mematuhi aturan proyek | `fe/src/pages/AgentHitlPage.tsx` & payload API agen (**perlu dicek** field penanda di respons `GET /api/agent/runs/:id`) |
+| **P0** | Label UI & status masih berbahasa Inggris (`Pending Approval`, `Modified & Live`, `Critical`, dll.) | Seluruh label berbahasa Indonesia sesuai Tabel Pemetaan Bagian 3 (contoh: `modified_approved` -> `"Disetujui dengan perubahan"`); istilah asing ditulis *miring* | Menghilangkan tampilan bahasa campur aduk | `fe/src/lib/formatters.ts` dan seluruh `fe/src/pages/*.tsx` (belum diterjemahkan) |
+| **P0** | Belum ada tombol reset di antarmuka pemilik | Tombol **"Atur ulang data contoh"** di **Ringkasan** dan **Strategi AI** | Memudahkan pengulangan uji & persiapan rekaman video bersih | `be/src/app.ts` baris 1037 (endpoint **sudah ada**); `fe/src/services/api.ts` (*wrapper* **belum ada**); `OverviewPage.tsx` & `AgentHitlPage.tsx` (**perlu ditambahkan**) |
+| **P1** | KPI ke-4 **Ringkasan** menampilkan `Agent Tool Tokens (713 / Cap 2,500 tok)` dan istilah `DOI exceeds DTE` | KPI ke-4 diganti **Nilai Stok Berisiko *Waste***; `DOI/DTE` diubah ke kalimat awam (*"Stok cukup X hari, basi dalam Y hari"*) | Pemilik fokus pada uang dan risiko, bukan metrik pengembang | `fe/src/pages/OverviewPage.tsx` baris 266 (KPI token masih tampil) |
+| **P1** | Komisi kanal (`0%/15%/20%/20%`) tidak berlabel asumsi dan tidak bisa diubah | Tambah label **`Asumsi`** + input ubah persentase komisi per kanal; pertahankan label **`Data Simulasi`** | Transparansi perhitungan untuk tiap kontrak kafe/restoran | `fe/src/pages/OperationsPage.tsx` baris 43-48 (masih nilai tetap, input **belum ada**); `fe/src/lib/whatIfEngine.ts` (**perlu dicek** dukungan parameter komisi kustom) |
+| **P1** | Ketidakcocokan warna di dokumen lama (`#059669` ditulis `emerald-700`, dst.) | Disamakan tepat: `#059669` = `emerald-600`, `#D97706` = `amber-600`, `#DC2626` = `red-600` | Konsistensi spesifikasi desain ke kode Tailwind | Dokumen ini & audit kelas Tailwind di `fe/src/` (**perlu dicek**) |
+| **P1** | Tidak ada pintasan langsung dari **Ringkasan** ke simulator *What-If* | Tombol **`Simulasi Harga (What-If)`** di bilah atas **Ringkasan** | Menjaga akses cepat fitur simulasi setelah menu dirampingkan | `fe/src/pages/OverviewPage.tsx` & tab awal `fe/src/pages/OperationsPage.tsx` (**perlu dicek** dukungan *query param* `?tab=whatif`) |
+| **P1** | Klaim `"< 1 ms"` dan `"paritas 100%"` ditulis tanpa bukti uji | Dihapus dan ditandai jujur **"belum diuji"** sampai ada hasil benchmark otomatis | Menjaga kredibilitas saat tanya jawab juri Final | Dokumen ini & penambahan tes paritas/benchmark di `fe/` atau `be/` |
+| **P2** | Bilah keputusan bawah di ponsel (`AgentHitlPage.tsx` baris 1095-1121) baru punya `Reject` dan `Approve & Publish` | Lengkapi menjadi 3 tombol sentuh `>= 44 px`: **Setujui**, **Ubah Kuota**, **Tolak**; tambah *padding* bawah agar konten tidak tertutup bilah | Kemudahan penggunaan satu tangan di ponsel | `fe/src/pages/AgentHitlPage.tsx` (belum punya tombol Ubah Kuota di bilah bawah) |
+| **P2** | Grafik sebar kuadran di ponsel berpotensi sempit | Pastikan 4 tab kartu saring berfungsi mulus di lebar `360 px` tanpa geser ke samping | Pengalaman ponsel lebih rapi | `fe/src/pages/OverviewPage.tsx` (**perlu dicek** perilaku aktual di layar `360 px`) |
+
+### *Checklist* Uji Sebelum Rekam Video (90 Detik sampai 3 Menit, Satu *Take*)
+Lakukan seluruh pengecekan ini minimal 1 kali sebelum menekan tombol rekam:
+
+- [ ] **1. Reset Data Awal:** Klik tombol **Atur ulang data contoh**, muat ulang halaman, dan pastikan stok bahan kritis, daftar menu, serta status awal kembali bersih.
+- [ ] **2. Resolusi & Keterbacaan:** Atur layar `1280x720` (atau `1920x1080` dengan *zoom* browser `110%`), pastikan tidak ada teks penting terpotong atau lebih kecil dari `12 px`.
+- [ ] **3. Konsistensi Bahasa & Aturan Tampilan:** Cek tidak ada teks Inggris tersisa di label utama (termasuk `modified_approved` yang harus tampil `"Disetujui dengan perubahan"`), tidak ada label `"Demo"`, tidak ada banner teknis jalur cadangan, dan seluruh tombol utama berwarna biru royal `#043FA5`.
+- [ ] **4. Alur **Ringkasan** (0.00-0.25):** Tampilkan 4 KPI bisnis (bukan token), kartu **Perlu Keputusan Hari Ini**, pintasan **Simulasi Harga (*What-If*)**, lalu klik **Investigasi Sekarang**.
+- [ ] **5. Alur **Strategi AI / HITL** (0.25-1.15):**
+  - [ ] Lapisan utama rapi (estimasi laba + `Data Simulasi`, ringkasan `6/6 Lolos`, stok bahan bersama, cek stok fisik & kuota, 3 tombol).
+  - [ ] Klik 1 kali **Jejak Analisis Agen** untuk menunjukkan urutan langkah, *tool*, ringkasan hasil, dan status (lalu tutup lagi bila perlu).
+  - [ ] Tunjukkan sekilas 1 panel lipat **Keamanan Margin Kanal** (label `Asumsi`) lalu coba ubah kuota atau stok fisik.
+  - [ ] Klik **Setujui & Terapkan** dan pastikan status berubah ke `"Disetujui & aktif"` (atau `"Disetujui dengan perubahan"` jika kuota diubah).
+- [ ] **6. Alur **Storefront** (1.15-2.00):** Buka tab `/toko/:slug`, pilih jam sepi (`15.00`), tambahkan menu utama, pastikan penawaran tambahan muncul, selesaikan pesanan, dan buktikan **sisa kuota langsung berkurang 1** (contoh `42 -> 41`).
+- [ ] **7. Alur **Operasional & Evaluasi** (2.00-2.30):** Buka simulator *What-If* (pastikan label `Data Simulasi` & `Asumsi` terlihat) dan buka sub-tab Evaluasi Hari+3 (pastikan *banner* data simulasi terlihat jelas).
+- [ ] **8. Uji Kesiapan Error (Sebelum Rekam):** Pastikan tidak ada pesan error merah di konsol browser (*DevTools Console*), koneksi database stabil, dan bila respon AI melambat, alur tetap berjalan tenang dengan satu baris netral di jejak analisis.
+- [ ] **9. Durasi Latihan:** Latih sekali dengan *stopwatch* agar durasi pas di rentang **1 menit 45 detik sampai 2 menit 30 detik** (aman di dalam batas 90 detik sampai 3 menit tanpa potongan layar).
