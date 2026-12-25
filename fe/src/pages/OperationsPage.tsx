@@ -75,7 +75,8 @@ export default function OperationsPage() {
   const [costShockPct, setCostShockPct] = useState(20);
   const [priceChangePct, setPriceChangePct] = useState(0);
   const [channel, setChannel] = useState<ChannelKey>('DIRECT_WEB');
-  const [voucherRp, setVoucherRp] = useState(0);
+  const [voucherInput, setVoucherInput] = useState('');
+  const voucherRp = Math.max(0, Math.min(100000, Number(voucherInput) || 0));
 
   const opsQuery = useQuery({
     queryKey: ['operations-live', store?.id],
@@ -546,17 +547,22 @@ export default function OperationsPage() {
                   </div>
 
                   <div>
-                    <label htmlFor="whatif-voucher" className="text-xs font-medium text-slate-700">
-                      Extra Voucher Discount (Rp)
+                    <label htmlFor="whatif-voucher" className="text-xs font-medium text-[#2B211C]">
+                      Tambahan Diskon Voucer (Rp)
                     </label>
                     <input
                       id="whatif-voucher"
-                      type="number"
-                      min={0}
-                      step={500}
-                      value={voucherRp}
-                      onChange={(e) => setVoucherRp(Math.max(0, Number(e.target.value) || 0))}
-                      className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAF8F1] px-3 text-xs tabular-nums text-slate-900 focus:border-[#7C5649] focus:bg-white focus:outline-none"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="0"
+                      value={voucherInput}
+                      onChange={(e) => {
+                        const cleaned = e.target.value
+                          .replace(/[^0-9]/g, '')
+                          .replace(/^0+(?=\d)/, '');
+                        setVoucherInput(cleaned);
+                      }}
+                      className="mt-1 h-10 w-full rounded-[10px] border border-[#E4DFD3] bg-[#FAF8F1] px-3 text-xs tabular-nums text-[#2B211C] placeholder:text-[#8A7D74] focus:border-[#7C5649] focus:bg-white focus:outline-none"
                     />
                   </div>
                 </div>
