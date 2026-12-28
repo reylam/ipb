@@ -625,6 +625,14 @@ export interface LiveOperationsResponse {
       weekendMultiplier: number;
       trendDirection: 'NAIK' | 'TURUN' | 'STABIL';
       trendSlopePct: number;
+      tunedAlpha?: number;
+      tunedBeta?: number;
+      isAutoTuned?: boolean;
+      validationMapePct?: number | null;
+      validationRmse?: number | null;
+      naiveBaselineMapePct?: number | null;
+      validationSampleDays?: number;
+      trainingDays?: number;
     }[];
     basketRules: {
       anchorCode: string;

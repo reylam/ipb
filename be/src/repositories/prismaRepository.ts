@@ -1411,13 +1411,25 @@ export class PrismaStoreRepository implements StoreRepository {
       input.physicalStockConfirmed !== undefined &&
       existing.targetIngredientId
     ) {
+      const targetIng = await this.prisma.ingredient.findUnique({
+        where: { id: existing.targetIngredientId },
+        select: { unit: true },
+      });
+      const divisor =
+        targetIng && (targetIng.unit === 'ml' || targetIng.unit === 'g') ? 1000 : 1;
       const usageRows = await this.prisma.$queryRaw<{ avg_daily: number }[]>`
-        SELECT COALESCE(SUM(oi.qty * mr.qty_per_serving) / 30.0, 0)::float AS avg_daily
+        WITH span AS (
+          SELECT GREATEST(1, COALESCE(EXTRACT(DAY FROM (MAX(ordered_at) - MIN(ordered_at))) + 1, 60))::float AS days
+          FROM orders
+          WHERE store_id = ${this.storeId}
+        )
+        SELECT COALESCE(SUM(oi.qty * mr.qty_per_serving) / (SELECT days FROM span), 0)::float AS avg_daily
         FROM order_items oi
+        JOIN orders o ON o.id = oi.order_id
         JOIN menu_recipes mr ON mr.menu_id = oi.menu_id
-        WHERE mr.ingredient_id = ${existing.targetIngredientId}
+        WHERE o.store_id = ${this.storeId} AND mr.ingredient_id = ${existing.targetIngredientId}
       `;
-      const targetDailyLarge = (usageRows[0]?.avg_daily ?? 0) / 1000;
+      const targetDailyLarge = (usageRows[0]?.avg_daily ?? 0) / divisor;
       if (
         input.physicalStockConfirmed <= 0 ||
         (targetDailyLarge > 0 && input.physicalStockConfirmed <= targetDailyLarge)

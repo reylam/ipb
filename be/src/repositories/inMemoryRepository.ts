@@ -960,22 +960,34 @@ export class InMemoryStoreRepository implements StoreRepository {
       input.physicalStockConfirmed !== undefined
     ) {
       const targetCode = stored.targetIngredientCode ?? 'ING-01';
+      const targetIng = b.ingredients.find((i) => i.code === targetCode);
+      const divisor =
+        targetIng && (targetIng.unit === 'ml' || targetIng.unit === 'g') ? 1000 : 1;
       let dailyQty = 0;
       const recipeMap = new Map<string, number>();
       for (const m of b.menus) {
         const rec = m.recipes.find((r) => r.ingredientCode === targetCode);
         if (rec) recipeMap.set(m.code, rec.qtyPerServing);
       }
+      let minTs = Infinity;
+      let maxTs = -Infinity;
       for (const o of b.orders) {
+        const ts = o.orderedAt.getTime();
+        if (ts < minTs) minTs = ts;
+        if (ts > maxTs) maxTs = ts;
         for (const it of o.items) {
           const per = recipeMap.get(it.menuCode);
           if (per) dailyQty += it.qty * per;
         }
       }
-      const targetDailyLarge = dailyQty / 60 / 1000;
+      const daySpan =
+        b.orders.length > 0 && Number.isFinite(minTs) && Number.isFinite(maxTs)
+          ? Math.max(1, Math.round((maxTs - minTs) / 86_400_000) + 1)
+          : 60;
+      const targetDailyLarge = dailyQty / daySpan / divisor;
       if (
         input.physicalStockConfirmed <= 0 ||
-        input.physicalStockConfirmed <= targetDailyLarge
+        (targetDailyLarge > 0 && input.physicalStockConfirmed <= targetDailyLarge)
       ) {
         throw new StoreConflictError(
           'INSUFFICIENT_PHYSICAL_STOCK',

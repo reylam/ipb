@@ -28,6 +28,7 @@ import {
   whatIfSimulationSchema,
 } from './shared/index.js';
 import {
+  resolveGeminiModel,
   runAgentInvestigation,
   type OrchestratorOptions,
 } from './agent/orchestrator.js';
@@ -39,6 +40,7 @@ import {
   verifyToken,
 } from './lib/auth.js';
 import { parsePosOrdersCsv } from './lib/csvOrders.js';
+import { createRateLimiter } from './lib/rateLimiter.js';
 import { fetchIngredientsFromGoogleSheet } from './lib/sheetImport.js';
 import { dispatchApprovalWebhook } from './lib/webhook.js';
 import {
@@ -70,6 +72,8 @@ export interface AppDependencies {
   orchestratorOptions?: OrchestratorOptions;
   /** Defaults to true for Prisma (Supabase) production mode, false for isolated unit tests. */
   requireAuth?: boolean;
+  /** Defaults to requireAuth so production enables rate limiting automatically. */
+  enableRateLimit?: boolean;
   /** Optional fetch override for testing outbound approval webhooks. */
   webhookFetch?: typeof fetch;
   /** Optional fetch override for testing Google Sheets ingredient imports. */
@@ -92,6 +96,19 @@ function sendError(
 
 function getCurrentWibHour(): number {
   return (new Date().getUTCHours() + 7) % 24;
+}
+
+function isPureScenarioUpdateReason(reason?: string | null): boolean {
+  if (!reason) return false;
+  const hasScenarioUpdate =
+    /(naik|turun|harga|%|persen|rp\.?\s*\d|\d+\s*(?:rb|ribu|k)|stok|basi|overstock)/i.test(
+      reason
+    );
+  const hasMenuRejection =
+    /(kurang\s+cocok|tidak\s+cocok|ga\s+cocok|gak\s+cocok|ganti|jangan|kecuali|hindari|tidak\s+mau|gamau|skip|batal|hapus|buang)/i.test(
+      reason
+    );
+  return hasScenarioUpdate && !hasMenuRejection;
 }
 
 function serializeStore(store: {
@@ -128,6 +145,7 @@ export function createApp({
   repo,
   orchestratorOptions,
   requireAuth = repo.kind === 'prisma',
+  enableRateLimit = requireAuth,
   webhookFetch,
   sheetFetch,
 }: AppDependencies) {
@@ -140,7 +158,25 @@ export function createApp({
       exposedHeaders: ['Content-Disposition'],
     })
   );
-  app.use(express.json());
+  app.use(express.json({ limit: '1mb' }));
+
+  const noopLimiter = (_req: Request, _res: Response, next: NextFunction) => next();
+  const aiRateLimit = enableRateLimit
+    ? createRateLimiter({
+        windowMs: 60_000,
+        maxRequests: 15,
+        keyPrefix: 'ai',
+        message: 'Batas permintaan agen AI sementara tercapai. Tunggu sebentar lalu coba lagi.',
+      })
+    : noopLimiter;
+  const publicRateLimit = enableRateLimit
+    ? createRateLimiter({
+        windowMs: 60_000,
+        maxRequests: 40,
+        keyPrefix: 'pub',
+        message: 'Terlalu banyak permintaan dalam satu menit. Silakan coba lagi sebentar.',
+      })
+    : noopLimiter;
 
   const getStoreRepo = (req: AuthedRequest): StoreRepository => {
     if (req.auth?.storeId) {
@@ -197,13 +233,13 @@ export function createApp({
     res.json({
       status: 'ok',
       repository: repo.kind,
-      model: process.env.GEMINI_MODEL ?? 'gemini-2.5-flash',
+      model: resolveGeminiModel(process.env.GEMINI_MODEL),
       timestamp: new Date().toISOString(),
     });
   });
 
   // 2. Auth: Register SME + Create Store + Optional Starter Catalog
-  app.post('/api/auth/register', async (req: Request, res: Response) => {
+  app.post('/api/auth/register', publicRateLimit, async (req: Request, res: Response) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       sendError(
@@ -248,7 +284,7 @@ export function createApp({
   });
 
   // 2b. Auth: Login
-  app.post('/api/auth/login', async (req: Request, res: Response) => {
+  app.post('/api/auth/login', publicRateLimit, async (req: Request, res: Response) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
       sendError(
@@ -861,7 +897,7 @@ export function createApp({
     });
   });
 
-  app.post('/api/rnd/ideate', authMiddleware, async (req: AuthedRequest, res: Response) => {
+  app.post('/api/rnd/ideate', authMiddleware, aiRateLimit, async (req: AuthedRequest, res: Response) => {
     const parsed = rndIdeateSchema.safeParse(req.body);
     if (!parsed.success) {
       sendError(
@@ -1312,7 +1348,7 @@ export function createApp({
   });
 
   // 4. Trigger Agent Investigation
-  app.post('/api/agent/runs', authMiddleware, async (req: AuthedRequest, res: Response) => {
+  app.post('/api/agent/runs', authMiddleware, aiRateLimit, async (req: AuthedRequest, res: Response) => {
     const parsed = createAgentRunSchema.safeParse(req.body);
     if (!parsed.success) {
       sendError(
@@ -1394,13 +1430,45 @@ export function createApp({
             const baseTrigger = prevRun.triggerText
               .replace(/\s*\(Re-plan:[\s\S]*$/i, '')
               .trim();
+
+            const excludedSet = new Set<string>(parsed.data.excluded_menu_codes ?? []);
+            const visitedRunIds = new Set<string>();
+            let cursor: typeof prevRun | null = prevRun;
+            let depth = 0;
+
+            while (cursor && depth < 10 && !visitedRunIds.has(cursor.id)) {
+              visitedRunIds.add(cursor.id);
+              const approval = await storeRepo.getApprovalByRunId(cursor.id);
+              const reasonForRun =
+                cursor.id === prevRun.id
+                  ? parsed.data.rejection_reason
+                  : approval?.rejectionReason;
+              const shouldExcludeUpsells = !isPureScenarioUpdateReason(reasonForRun);
+              if (
+                approval &&
+                shouldExcludeUpsells &&
+                (approval.status === 'REJECTED' || cursor.id === prevRun.id)
+              ) {
+                for (const upsell of approval.proposedPayload.upsellActions ?? []) {
+                  if (upsell.upsellMenuCode) {
+                    excludedSet.add(upsell.upsellMenuCode);
+                  }
+                }
+              }
+              cursor = cursor.parentRunId
+                ? await storeRepo.getAgentRun(cursor.parentRunId)
+                : null;
+              depth += 1;
+            }
+
+            const accumulatedExcludedCodes = Array.from(excludedSet);
             const replanRun = await runAgentInvestigation(
               storeRepo,
               {
                 triggerType: prevRun.triggerType,
                 triggerText: `${baseTrigger} (Re-plan: ${parsed.data.rejection_reason})`,
                 parentRunId: prevRun.id,
-                excludedMenuCodes: parsed.data.excluded_menu_codes,
+                excludedMenuCodes: accumulatedExcludedCodes,
               },
               orchestratorOptions
             );
@@ -1533,7 +1601,7 @@ export function createApp({
     });
   });
 
-  app.post('/api/toko/:slug/checkout', async (req: Request, res: Response) => {
+  app.post('/api/toko/:slug/checkout', publicRateLimit, async (req: Request, res: Response) => {
     const slug = String(req.params.slug ?? '');
     const store = await repo.getStoreBySlug(slug);
     if (!store) {
@@ -1596,7 +1664,7 @@ export function createApp({
     res.json(await buildStorefrontPayload(repo, parsed.data.simHour));
   });
 
-  app.post('/api/storefront/checkout', async (req: Request, res: Response) => {
+  app.post('/api/storefront/checkout', publicRateLimit, async (req: Request, res: Response) => {
     const parsed = checkoutSchema.safeParse(req.body);
     if (!parsed.success) {
       sendError(
@@ -1689,14 +1757,36 @@ export function createApp({
       ? (await storeRepo.getApprovalById(requestedApprovalId)) ?? approvedList[0] ?? null
       : approvedList[0] ?? null;
 
-    const evaluation = approval ? buildDay3Simulation(approval) : null;
-
     const recentOrders = [...orders]
       .sort((a, b) => b.orderedAt.getTime() - a.orderedAt.getTime())
       .slice(0, 25);
     const recentRevenueRp = recentOrders.reduce((s, o) => s + o.totalNetRp, 0);
     const totalQuotaUsed = upsells.reduce((s, u) => s + u.usedQuota, 0);
     const totalQuotaMax = upsells.reduce((s, u) => s + u.maxQuota, 0);
+
+    const menuNames = Object.fromEntries(menus.map((m) => [m.code, m.name]));
+    const targetIng = approval?.targetIngredientCode
+      ? ingredients.find((i) => i.code === approval.targetIngredientCode)
+      : undefined;
+    const firstUpsellMenu = approval?.proposedPayload.upsellActions[0]
+      ? menus.find((m) => m.code === approval.proposedPayload.upsellActions[0]!.upsellMenuCode)
+      : undefined;
+    const upsellRecipeQty =
+      targetIng && firstUpsellMenu
+        ? firstUpsellMenu.recipes.find((r) => r.ingredientCode === targetIng.code)?.qtyPerServing
+        : undefined;
+
+    const evaluation = approval
+      ? buildDay3Simulation(approval, {
+          menuNames,
+          ingredientUnit: targetIng?.unit,
+          ingredientUnitCostRp: targetIng?.currentUnitCostRp,
+          upsellQtyPerServing: upsellRecipeQty,
+          liveOrdersCount: orders.length,
+          liveUpsellUsedQuota: totalQuotaUsed,
+          liveRevenueRp: recentRevenueRp,
+        })
+      : null;
 
     const safeSlug = (store?.slug ?? 'toko').replace(/[^a-z0-9-]/gi, '');
     const filename = `Laporan-Eksekutif-NALARIS-${safeSlug}.pdf`;
@@ -1734,7 +1824,32 @@ export function createApp({
         sendError(res, 404, 'APPROVAL_NOT_FOUND', 'Data approval tidak ditemukan.');
         return;
       }
-      const report = buildDay3Simulation(approval);
+      const [menus, ingredients, upsells, orders] = await Promise.all([
+        storeRepo.getMenus(),
+        storeRepo.getIngredients(),
+        storeRepo.getUpsellRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
+        storeRepo.getOrders(),
+      ]);
+      const menuNames = Object.fromEntries(menus.map((m) => [m.code, m.name]));
+      const targetIng = approval.targetIngredientCode
+        ? ingredients.find((i) => i.code === approval.targetIngredientCode)
+        : undefined;
+      const firstUpsellMenu = approval.proposedPayload.upsellActions[0]
+        ? menus.find((m) => m.code === approval.proposedPayload.upsellActions[0]!.upsellMenuCode)
+        : undefined;
+      const upsellRecipeQty =
+        targetIng && firstUpsellMenu
+          ? firstUpsellMenu.recipes.find((r) => r.ingredientCode === targetIng.code)?.qtyPerServing
+          : undefined;
+      const totalQuotaUsed = upsells.reduce((s, u) => s + u.usedQuota, 0);
+      const report = buildDay3Simulation(approval, {
+        menuNames,
+        ingredientUnit: targetIng?.unit,
+        ingredientUnitCostRp: targetIng?.currentUnitCostRp,
+        upsellQtyPerServing: upsellRecipeQty,
+        liveOrdersCount: orders.length,
+        liveUpsellUsedQuota: totalQuotaUsed,
+      });
       await storeRepo.saveEvaluationSnapshot(
         approval.id,
         report as unknown as Record<string, unknown>

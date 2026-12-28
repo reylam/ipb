@@ -62,12 +62,12 @@ export async function runCriticAuditAndRevise(
   });
   checks.push({
     code: 'ANTI_CANNIBALIZATION',
-    label: 'Anti-Cannibalization Guard',
+    label: 'Perlindungan Anti-Kanibalisasi',
     passed: filteredUpsells.length === revisedUpsells.length,
     note:
       filteredUpsells.length === revisedUpsells.length
-        ? 'No main-drink upsell paired against a main-drink anchor.'
-        : 'Cannibalizing upsell pair was automatically removed.',
+        ? 'Tidak ada upsell sesama minuman utama pada menu jangkar.'
+        : 'Pasangan upsell yang berisiko kanibalisasi dihapus otomatis.',
   });
 
   // Check 3: Margin Floor (upsell promo price covers incremental variable cost)
@@ -103,11 +103,11 @@ export async function runCriticAuditAndRevise(
   }
   checks.push({
     code: 'MARGIN_FLOOR',
-    label: 'Contribution Margin Floor',
+    label: 'Batas Aman Margin Kontribusi',
     passed: marginFloorOk,
     note: marginFloorOk
-      ? 'All promo and upsell prices maintain positive unit margin.'
-      : 'Promo price automatically adjusted above the safe margin floor.',
+      ? 'Seluruh harga promo dan upsell tetap menjaga margin per porsi positif.'
+      : 'Harga promo dinaikkan otomatis ke atas batas margin aman.',
   });
 
   // Check 4: Window Capacity vs Quota (Guardrail 4 self-correction applies to overstock clearance, never overrides intentional Mode 1 off-peak restriction)
@@ -121,17 +121,17 @@ export async function runCriticAuditAndRevise(
       u.activeEndHour = 21;
       capacityOk = false;
       revisionsApplied.push(
-        `Memperluas jendela upsell ${u.upsellMenuCode} menjadi 08.00–21.00 WIB karena kuota (${u.maxQuota}) melebihi kapasitas jam sepi (${offpeakCap} cup/hari).`
+        `Memperluas jendela upsell ${u.upsellMenuCode} menjadi 08.00-21.00 WIB karena kuota (${u.maxQuota}) melebihi kapasitas jam sepi (${offpeakCap} cup/hari).`
       );
     }
   }
   checks.push({
     code: 'WINDOW_CAPACITY',
-    label: 'Operating Window & Quota Fit',
+    label: 'Kesesuaian Jam Operasional & Kuota',
     passed: capacityOk,
     note: capacityOk
-      ? 'Daily quota fits customer traffic in the active window.'
-      : 'Upsell window expanded to match daily quota capacity.',
+      ? 'Kuota harian sesuai dengan trafik pelanggan pada jam aktif.'
+      : 'Jam aktif upsell diperluas otomatis agar sesuai kapasitas kuota.',
   });
 
   // Check 5: PO Restock Shelf-Life Guardrail

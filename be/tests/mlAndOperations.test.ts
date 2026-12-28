@@ -8,6 +8,8 @@ import {
 } from '../src/shared/index.js';
 import { createApp } from '../src/app.js';
 import { runCriticAuditAndRevise } from '../src/agent/criticAgent.js';
+import { signToken } from '../src/lib/auth.js';
+import { buildDay3Simulation } from '../src/services/evaluationService.js';
 import { InMemoryStoreRepository } from '../src/repositories/inMemoryRepository.js';
 import { buildSafeDatabaseUrl, CachedStoreRepository } from '../src/repositories/index.js';
 import {
@@ -472,5 +474,191 @@ describe('Local ML Engine, Multi-Agent Critic & Live Operations Control Center',
       daySpan: 60,
       byMenu: {},
     });
+  });
+
+  it('Auto-Tuned Holt 80/20 optimizes (alpha, beta) with MAPE/RMSE and handles short series safely', () => {
+    // 60-day upward trending series with weekend spike
+    const sixtyDays = Array.from({ length: 60 }, (_, i) => ({
+      dayIndex: i,
+      qty: (1200 + i * 25) * (i % 7 >= 5 ? 1.25 : 1),
+      isWeekend: i % 7 >= 5,
+    }));
+    const tuned = forecastIngredientDemand({
+      ingredientCode: 'ING-01',
+      ingredientName: 'Susu Segar',
+      unit: 'ml',
+      currentUsableQty: 20000,
+      dailySeries: sixtyDays,
+    });
+    expect(tuned.isAutoTuned).toBe(true);
+    expect(tuned.trainingDays).toBe(60);
+    expect(tuned.validationSampleDays).toBeGreaterThanOrEqual(3);
+    expect([0.15, 0.25, 0.35, 0.5, 0.65]).toContain(tuned.tunedAlpha);
+    expect([0.05, 0.15, 0.25, 0.35]).toContain(tuned.tunedBeta);
+    expect(tuned.validationMapePct).not.toBeNull();
+    expect(tuned.validationMapePct!).toBeGreaterThanOrEqual(0);
+    expect(tuned.validationRmse).not.toBeNull();
+    expect(tuned.naiveBaselineMapePct).not.toBeNull();
+
+    // Short series (< 10 days) falls back gracefully without auto-tuning error
+    const shortSeries = Array.from({ length: 5 }, (_, i) => ({
+      dayIndex: i,
+      qty: 500,
+      isWeekend: false,
+    }));
+    const fallback = forecastIngredientDemand({
+      ingredientCode: 'ING-02',
+      ingredientName: 'Kopi',
+      unit: 'g',
+      currentUsableQty: 3000,
+      dailySeries: shortSeries,
+    });
+    expect(fallback.isAutoTuned).toBe(false);
+    expect(fallback.validationMapePct).toBeNull();
+    expect(fallback.validationRmse).toBeNull();
+    expect(fallback.trainingDays).toBe(5);
+  });
+
+  it('Dynamic evaluation uses store menu names without hardcoded coffee copy', async () => {
+    const repo = new InMemoryStoreRepository();
+    const { store } = await repo.createUserWithStore({
+      email: 'bakery-eval@example.com',
+      passwordHash: 'hash',
+      fullName: 'Owner Bakery',
+      storeName: 'Roti Wangi Test',
+      storeSlug: 'roti-wangi-test',
+      businessType: 'BAKERY_PASTRY',
+      includeStarterCatalog: true,
+    });
+    const scoped = repo.forStore(store.id);
+    const menus = await scoped.getMenus();
+    const m0 = menus[0]!;
+    const m1 = menus[1]!;
+    const run = await scoped.createAgentRun({
+      mode: 'MODE_2_OVERSTOCK',
+      triggerType: 'PRESET_MODE_2',
+      triggerText: 'Croissant dough berlebih',
+    });
+    const approval = await scoped.createStagedApproval({
+      runId: run.id,
+      proposedPayload: {
+        headline: 'Promo Roti',
+        businessSummary: 'Ringkasan',
+        upsellActions: [
+          {
+            anchorMenuCode: m0.code,
+            upsellMenuCode: m1.code,
+            title: `Tambah ${m1.name}`,
+            promoPriceRp: 12000,
+            maxQuota: 20,
+            activeStartHour: 8,
+            activeEndHour: 21,
+          },
+        ],
+      },
+      rejectedCandidates: [],
+      projection: {
+        mode: 'MODE_2_OVERSTOCK',
+        anchorQtyPerDay: 40,
+        surplusMl: 20,
+        maxQuota: 20,
+        wasteBeforeRp: 150000,
+        beforeNetProfitRp: 500000,
+        scenarios: [
+          { key: 'CONSERVATIVE', label: 'Konservatif', conversionRatePct: 10, soldPortions: 4, ingredientSavedMl: 4, remainingWasteMl: 16, remainingWasteRp: 120000, afterNetProfitRp: 520000, deltaVsBeforeRp: 20000 },
+          { key: 'MODERATE', label: 'Moderat', conversionRatePct: 20, soldPortions: 8, ingredientSavedMl: 8, remainingWasteMl: 12, remainingWasteRp: 90000, afterNetProfitRp: 540000, deltaVsBeforeRp: 40000 },
+          { key: 'OPTIMISTIC', label: 'Optimis', conversionRatePct: 40, soldPortions: 16, ingredientSavedMl: 16, remainingWasteMl: 4, remainingWasteRp: 30000, afterNetProfitRp: 580000, deltaVsBeforeRp: 80000 },
+        ],
+      },
+      targetIngredientCode: 'ING-01',
+      proposedMaxQuota: 20,
+    });
+
+    const report = buildDay3Simulation(approval, {
+      menuNames: Object.fromEntries(menus.map((m) => [m.code, m.name])),
+      ingredientUnit: 'pcs',
+      ingredientUnitCostRp: 7500,
+      upsellQtyPerServing: 1,
+      liveOrdersCount: 5,
+      liveUpsellUsedQuota: 3,
+    });
+
+    expect(report.bannerLabel).toContain('DAY+3 SIMULATION');
+    expect(report.antiCannibalizationNote).toContain(m1.name);
+    expect(report.antiCannibalizationNote).not.toContain('Choco Milkshake');
+    expect(report.antiCannibalizationNote).not.toContain('Matcha Latte');
+    expect(report.metrics[1]?.actualSimulated).toContain('pcs');
+  });
+
+  it('Hardening: rate limiter returns 429 and AUTH_SECRET is enforced in production', async () => {
+    const repo = new InMemoryStoreRepository();
+    const app = createApp({ repo, enableRateLimit: true, orchestratorOptions: { geminiClient: null } });
+
+    // Send 15 allowed POST /api/agent/runs requests, 16th must return 429 RATE_LIMITED
+    for (let i = 0; i < 15; i += 1) {
+      await request(app)
+        .post('/api/agent/runs')
+        .send({ trigger_type: 'FREE_TEXT', trigger_text: 'cek stok susu' })
+        .expect(202);
+    }
+    const blocked = await request(app)
+      .post('/api/agent/runs')
+      .send({ trigger_type: 'FREE_TEXT', trigger_text: 'cek stok susu' })
+      .expect(429);
+    expect(blocked.body.error.code).toBe('RATE_LIMITED');
+    expect(blocked.headers['retry-after']).toBeDefined();
+
+    // AUTH_SECRET production guard
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.AUTH_SECRET;
+    try {
+      process.env.NODE_ENV = 'production';
+      delete process.env.AUTH_SECRET;
+      expect(() =>
+        signToken({ userId: 'u1', storeId: 's1', email: 'a@b.com' })
+      ).toThrow(/AUTH_SECRET/);
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      if (prevSecret !== undefined) process.env.AUTH_SECRET = prevSecret;
+      else delete process.env.AUTH_SECRET;
+    }
+  });
+
+  it('Unit-safe physical stock check validates pcs ingredients without dividing by 1000', async () => {
+    const repo = new InMemoryStoreRepository();
+    const run = await repo.createAgentRun({
+      mode: 'MODE_2_OVERSTOCK',
+      triggerType: 'PRESET_MODE_2',
+      triggerText: 'Croissant dough surplus',
+    });
+    await repo.createStagedApproval({
+      runId: run.id,
+      proposedPayload: { headline: 'Promo Croissant', businessSummary: 'Test', upsellActions: [] },
+      rejectedCandidates: [],
+      projection: {
+        mode: 'MODE_2_OVERSTOCK',
+        anchorQtyPerDay: 20,
+        surplusMl: 10,
+        maxQuota: 10,
+        wasteBeforeRp: 75000,
+        beforeNetProfitRp: 200000,
+        scenarios: [
+          { key: 'CONSERVATIVE', label: 'Konservatif', conversionRatePct: 10, soldPortions: 2, ingredientSavedMl: 2, remainingWasteMl: 8, remainingWasteRp: 60000, afterNetProfitRp: 210000, deltaVsBeforeRp: 10000 },
+          { key: 'MODERATE', label: 'Moderat', conversionRatePct: 20, soldPortions: 4, ingredientSavedMl: 4, remainingWasteMl: 6, remainingWasteRp: 45000, afterNetProfitRp: 220000, deltaVsBeforeRp: 20000 },
+          { key: 'OPTIMISTIC', label: 'Optimis', conversionRatePct: 40, soldPortions: 8, ingredientSavedMl: 8, remainingWasteMl: 2, remainingWasteRp: 15000, afterNetProfitRp: 240000, deltaVsBeforeRp: 40000 },
+        ],
+      },
+      targetIngredientCode: 'ING-07',
+      proposedMaxQuota: 10,
+    });
+
+    // If mistakenly divided by 1000, 1 pcs would falsely pass; with raw pcs check, small stock below daily usage must reject
+    await expect(
+      repo.applyHitlDecision({
+        runId: run.id,
+        decision: 'APPROVE',
+        physicalStockConfirmed: 1,
+      })
+    ).rejects.toThrow(/Stok fisik/);
   });
 });

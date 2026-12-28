@@ -43,8 +43,15 @@ export async function runLocalMlTelemetry(
   const menuByCode = new Map(menus.map((m) => [m.code, m]));
   const menuNames = Object.fromEntries(menus.map((m) => [m.code, m.name]));
 
-  // Build 30-day daily buckets for Holt-Winters & Z-Score/MAD anomaly detection
-  const dayCount = 30;
+  // Dynamic 30..365-day window covering full 60-day benchmark or up to 1-year imported POS CSV
+  let minOrderTs = now;
+  for (const order of orders) {
+    const ts = order.orderedAt.getTime();
+    if (ts < minOrderTs) minOrderTs = ts;
+  }
+  const detectedSpan =
+    orders.length > 0 ? Math.ceil((now - minOrderTs) / 86_400_000) + 1 : 60;
+  const dayCount = Math.min(365, Math.max(30, detectedSpan));
   const dayStartMs = now - dayCount * 86_400_000;
   const revenueByDay = new Array<number>(dayCount).fill(0);
   const ordersByDay = new Array<number>(dayCount).fill(0);
@@ -114,7 +121,7 @@ export async function runLocalMlTelemetry(
 
   return {
     computeMs: Math.max(1, Date.now() - start),
-    engineLabel: 'NALARIS Local Quantitative ML (Holt-Winters + Z-Score/MAD + Apriori Lift)',
+    engineLabel: 'NALARIS Local ML (Auto-Tuned Holt 80/20 + Z-Score/MAD + Apriori Lift)',
     forecasts: forecasts.slice(0, 10),
     basketRules,
     anomalies,

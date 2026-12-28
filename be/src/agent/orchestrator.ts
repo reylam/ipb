@@ -58,6 +58,7 @@ export interface GeminiClientLike {
 export interface OrchestratorOptions {
   geminiClient?: GeminiClientLike | null;
   model?: string;
+  fallbackModels?: string[];
   maxRetries?: number;
   retryBaseDelayMs?: number;
   timeoutMs?: number;
@@ -216,6 +217,10 @@ export function createGenerateContentClient(
 }
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+export const FALLBACK_GEMINI_MODELS = [
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
+] as const;
 
 /**
  * Normalizes deprecated Gemini model aliases (1.5 / 2.0 / 2.5) to the current
@@ -232,6 +237,54 @@ export function resolveGeminiModel(rawModel?: string): string {
     return DEFAULT_GEMINI_MODEL;
   }
   return candidate;
+}
+
+export function resolveFallbackGeminiModels(
+  primaryModel: string,
+  customFallbacks?: string[]
+): string[] {
+  const envList = process.env.GEMINI_FALLBACK_MODELS
+    ? process.env.GEMINI_FALLBACK_MODELS.split(',').map((s) => s.trim())
+    : undefined;
+  const rawFallbacks = customFallbacks ?? (envList && envList.length > 0 ? envList : [...FALLBACK_GEMINI_MODELS]);
+
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  for (const candidate of [primaryModel, ...rawFallbacks]) {
+    const trimmed = candidate.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    ordered.push(trimmed);
+  }
+  return ordered;
+}
+
+const MODEL_COOLDOWN_MS = 5 * 60 * 1000;
+const modelCooldownUntil = new Map<string, number>();
+
+export function clearModelCooldowns(): void {
+  modelCooldownUntil.clear();
+}
+
+export function getActiveModelCooldowns(now: number = Date.now()): Record<string, number> {
+  const active: Record<string, number> = {};
+  for (const [m, until] of modelCooldownUntil.entries()) {
+    if (until > now) active[m] = until;
+    else modelCooldownUntil.delete(m);
+  }
+  return active;
+}
+
+function isQuotaExhaustedError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  return /(429|RESOURCE_EXHAUSTED|quota)/i.test(raw);
+}
+
+function shouldRotateModel(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  return /(429|RESOURCE_EXHAUSTED|503|UNAVAILABLE|404|NOT_FOUND|TIMEOUT|rate\s*limit|quota)/i.test(
+    raw
+  );
 }
 
 function defaultGeminiClient(): GeminiClientLike | null {
@@ -278,52 +331,185 @@ export function detectModeFromTrigger(
   return 'MODE_1_COST_SPIKE';
 }
 
+const INGREDIENT_SYNONYMS: Record<string, string[]> = {
+  cokelat: ['chocolat', 'chocolate', 'coklat', 'cokelat', 'cocoa', 'kakao'],
+  coklat: ['chocolat', 'chocolate', 'coklat', 'cokelat', 'cocoa', 'kakao'],
+  cocoa: ['chocolat', 'chocolate', 'coklat', 'cokelat', 'cocoa', 'kakao'],
+  chocolate: ['chocolat', 'chocolate', 'coklat', 'cokelat', 'cocoa', 'kakao'],
+  susu: ['milk', 'dairy', 'susu'],
+  tepung: ['flour', 'terigu', 'tepung'],
+  gula: ['sugar', 'aren', 'gula'],
+  kopi: ['coffee', 'espresso', 'kopi'],
+  mentega: ['butter', 'margarin', 'mentega'],
+  butter: ['butter', 'mentega'],
+  keju: ['cheese', 'cheddar', 'mozzarella', 'keju'],
+};
+
+function normalizeIngredientMatchTokens(name: string): string[] {
+  const lower = name.toLowerCase();
+  const baseWords = lower
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3);
+  const tokens = new Set<string>([lower, ...baseWords]);
+  for (const w of baseWords) {
+    const syns = INGREDIENT_SYNONYMS[w];
+    if (syns) {
+      for (const s of syns) tokens.add(s);
+    }
+  }
+  return Array.from(tokens);
+}
+
+function parseCostChangeInClause(
+  clause: string,
+  currentUnitCostRp: number
+): number | undefined {
+  const pctMatch = clause.match(
+    /(?:naik|tambah|meningkat|jadi|\+|plus|harga)[^0-9]{0,20}(\d+(?:[.,]\d+)?)\s*(?:%|persen)/i
+  ) ?? clause.match(/(\d+(?:[.,]\d+)?)\s*(?:%|persen)/i);
+  if (pctMatch?.[1]) {
+    const pct = Number(pctMatch[1].replace(',', '.'));
+    if (Number.isFinite(pct) && pct > 0 && pct <= 500) {
+      return Math.round(currentUnitCostRp * (1 + pct / 100));
+    }
+  }
+
+  const priceMatch = clause.match(/(?:rp\.?\s*)?([\d.,]+)\s*(rb|ribu|k)?/i);
+  if (priceMatch?.[1]) {
+    const rawNum = Number(priceMatch[1].replace(/[.,]/g, ''));
+    if (Number.isFinite(rawNum) && rawNum > 0) {
+      const hasK = Boolean(priceMatch[2]);
+      const parsedCost = rawNum < 1000 && hasK ? rawNum * 1000 : rawNum;
+      if (parsedCost >= 1000) return parsedCost;
+    }
+  }
+  return undefined;
+}
+
+export function extractSpikedTargets(
+  triggerText: string,
+  ingredients: { code: string; name: string; currentUnitCostRp?: number }[],
+  menus: { code: string; name: string; recipes: { ingredientCode: string }[] }[]
+): {
+  primary: {
+    ingredientCode: string;
+    newUnitCostRp?: number;
+    anchorMenuCode: string;
+  };
+  priceOverrides: { ingredient_code: string; new_unit_cost_rp: number }[];
+} {
+  const baseText = triggerText.split(/\(re-plan:/i)[0]?.trim() ?? triggerText;
+  const replanMatch = triggerText.match(/\(re-plan:\s*([\s\S]*?)\)\s*$/i);
+  const replanText = replanMatch?.[1]?.trim() ?? '';
+
+  // Only inspect re-plan text for cost increases; skip pure exclusion/rejection notes
+  const costClauseRegex =
+    /(naik|harga|mahal|%|persen|rp\.?\s*\d|\d+\s*(?:rb|ribu|k))/i;
+  const negativeExclusionRegex =
+    /^(?!.*(naik|harga|mahal|%|persen|rp)).*(jangan|kecuali|hindari|kurang\s+cocok|ganti|batal|skip)/i;
+
+  const clauses: string[] = [baseText];
+  if (replanText) {
+    const subClauses = replanText
+      .split(/[,;\n]|\bdan\b/i)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const sc of subClauses) {
+      if (costClauseRegex.test(sc) && !negativeExclusionRegex.test(sc)) {
+        clauses.push(sc);
+      }
+    }
+  }
+
+  const overridesMap = new Map<string, number>();
+  let primaryIngredientCode: string | undefined;
+  let primaryNewUnitCostRp: number | undefined;
+
+  for (const clause of clauses) {
+    const lowerClause = clause.toLowerCase();
+    for (const ing of ingredients) {
+      const tokens = normalizeIngredientMatchTokens(ing.name);
+      const codeLower = ing.code.toLowerCase();
+      const matched =
+        lowerClause.includes(codeLower) ||
+        tokens.some((t) => t.length >= 3 && lowerClause.includes(t));
+      if (!matched) continue;
+
+      if (!primaryIngredientCode) {
+        primaryIngredientCode = ing.code;
+      }
+
+      const currentCost = ing.currentUnitCostRp ?? 0;
+      const parsedNewCost =
+        currentCost > 0
+          ? parseCostChangeInClause(clause, currentCost)
+          : parseCostChangeInClause(clause, 1000);
+      if (parsedNewCost && parsedNewCost > 0) {
+        overridesMap.set(ing.code, parsedNewCost);
+        if (primaryIngredientCode === ing.code && primaryNewUnitCostRp === undefined) {
+          primaryNewUnitCostRp = parsedNewCost;
+        }
+      }
+    }
+  }
+
+  const lowerBase = baseText.toLowerCase();
+  const hasIng10 = ingredients.some((i) => i.code === 'ING-10');
+  const hasM11 = menus.some((m) => m.code === 'M11');
+  if (
+    !primaryIngredientCode &&
+    hasIng10 &&
+    hasM11 &&
+    (lowerBase.includes('kentang') ||
+      lowerBase.includes('french fries') ||
+      lowerBase.includes('m11'))
+  ) {
+    primaryIngredientCode = 'ING-10';
+    return {
+      primary: {
+        ingredientCode: 'ING-10',
+        newUnitCostRp: primaryNewUnitCostRp,
+        anchorMenuCode: 'M11',
+      },
+      priceOverrides: [],
+    };
+  }
+
+  const ingredientCode = primaryIngredientCode ?? ingredients[0]?.code ?? 'ING-01';
+  const menuUsingIng = menus.find((m) =>
+    m.recipes.some((r) => r.ingredientCode === ingredientCode)
+  );
+  const matchedMenu = menus.find((m) => lowerBase.includes(m.name.toLowerCase()));
+  const anchorMenuCode =
+    matchedMenu?.code ?? menuUsingIng?.code ?? menus[0]?.code ?? 'M01';
+
+  const priceOverrides = Array.from(overridesMap.entries()).map(
+    ([ingredient_code, new_unit_cost_rp]) => ({
+      ingredient_code,
+      new_unit_cost_rp,
+    })
+  );
+
+  return {
+    primary: {
+      ingredientCode,
+      newUnitCostRp: primaryNewUnitCostRp,
+      anchorMenuCode,
+    },
+    priceOverrides,
+  };
+}
+
 function extractSpikedTarget(
   triggerText: string,
-  ingredients: { code: string; name: string }[],
+  ingredients: { code: string; name: string; currentUnitCostRp?: number }[],
   menus: { code: string; name: string; recipes: { ingredientCode: string }[] }[]
 ): {
   ingredientCode: string;
   newUnitCostRp?: number;
   anchorMenuCode: string;
 } {
-  // Ignore "(Re-plan: ...)" notes so excluded menu names never hijack anchor detection
-  const primaryText = triggerText.split(/\(re-plan:/i)[0] ?? triggerText;
-  const lower = primaryText.toLowerCase();
-  if (lower.includes('kentang') || lower.includes('french fries') || lower.includes('m11')) {
-    return { ingredientCode: 'ING-10', anchorMenuCode: 'M11' };
-  }
-  const priceMatch = primaryText.match(/(?:rp\.?\s*)?([\d.,]+)\s*(?:rb|ribu|k)?/i);
-  let parsedCost: number | undefined;
-  if (priceMatch?.[1]) {
-    const rawNum = Number(priceMatch[1].replace(/[.,]/g, ''));
-    if (Number.isFinite(rawNum) && rawNum > 0) {
-      parsedCost = rawNum < 1000 && /rb|ribu|k/i.test(priceMatch[0])
-        ? rawNum * 1000
-        : rawNum;
-    }
-  }
-
-  // Dynamic match against the store's actual catalog (prefer full name, then first word)
-  const matchedIng =
-    ingredients.find((i) => lower.includes(i.name.toLowerCase()) || lower.includes(i.code.toLowerCase())) ??
-    ingredients.find((i) => {
-      const firstWord = i.name.toLowerCase().split(' ')[0];
-      return Boolean(firstWord && firstWord.length >= 3 && lower.includes(firstWord));
-    });
-  const ingredientCode = matchedIng?.code ?? ingredients[0]?.code ?? 'ING-01';
-  const menuUsingIng = menus.find((m) =>
-    m.recipes.some((r) => r.ingredientCode === ingredientCode)
-  );
-  const matchedMenu = menus.find((m) => lower.includes(m.name.toLowerCase()));
-  const anchorMenuCode =
-    matchedMenu?.code ?? menuUsingIng?.code ?? menus[0]?.code ?? 'M01';
-
-  return {
-    ingredientCode,
-    newUnitCostRp: parsedCost && parsedCost >= 1000 ? parsedCost : undefined,
-    anchorMenuCode,
-  };
+  return extractSpikedTargets(triggerText, ingredients, menus).primary;
 }
 
 export function extractMenuExclusionsFromReasons(
@@ -727,21 +913,15 @@ async function executeDeterministicFallback(params: {
   if (storeMenus.length === 0) {
     return 'Toko belum memiliki menu. Tambahkan bahan baku dan menu terlebih dahulu di halaman Katalog & Stok.';
   }
-  const target = extractSpikedTarget(run.triggerText, storeIngredients, storeMenus);
+  const extracted = extractSpikedTargets(run.triggerText, storeIngredients, storeMenus);
+  const target = extracted.primary;
   const roles = await executeSingleTool(
     repo,
     run.id,
     'analyze_menu_roles',
     {
       target_menu_codes: [target.anchorMenuCode],
-      price_overrides: target.newUnitCostRp
-        ? [
-            {
-              ingredient_code: target.ingredientCode,
-              new_unit_cost_rp: target.newUnitCostRp,
-            },
-          ]
-        : [],
+      price_overrides: extracted.priceOverrides,
     },
     cache
   );
@@ -825,16 +1005,23 @@ async function executeDeterministicFallback(params: {
       : '';
 
   const anchorLabel = primary?.name ?? target.anchorMenuCode;
-  const spikedIngName =
-    storeIngredients.find((i) => i.code === target.ingredientCode)?.name ?? 'Bahan Utama';
+  const spikedCodes =
+    extracted.priceOverrides.length > 0
+      ? extracted.priceOverrides.map((ov) => ov.ingredient_code)
+      : [target.ingredientCode];
+  const spikedIngNames = spikedCodes
+    .map((code) => storeIngredients.find((i) => i.code === code)?.name)
+    .filter((n): n is string => Boolean(n));
+  const spikedIngLabel =
+    spikedIngNames.length > 0 ? spikedIngNames.join(' & ') : 'Bahan Utama';
 
   await executeSingleTool(
     repo,
     run.id,
     'stage_store_actions',
     {
-      headline: `Lindungi ${anchorLabel}: Promo Jam Sepi 14.00-17.00 + Upsell Tanpa ${spikedIngName}`,
-      business_summary: `${anchorLabel} adalah Traffic Driver (${Math.round((primary?.newCustBasketShare ?? 0.64) * 100)}% pelanggan baru). Voucher dibatasi jam sepi 14.00-17.00 WIB dan dipasangkan dengan ${approved.map((a) => a.name).join(' / ') || 'kandidat alternatif'}.${memoryHint}`,
+      headline: `Lindungi ${anchorLabel}: Promo Jam Sepi 14.00-17.00 + Upsell Tanpa ${spikedIngLabel}`,
+      business_summary: `${anchorLabel} adalah Traffic Driver (${Math.round((primary?.newCustBasketShare ?? 0.64) * 100)}% pelanggan baru). Kenaikan biaya terdeteksi pada ${spikedIngLabel}. Voucher dibatasi jam sepi 14.00-17.00 WIB dan dipasangkan dengan ${approved.map((a) => a.name).join(' / ') || 'kandidat alternatif'}.${memoryHint}`,
       promo_action: {
         rule_type: 'OFFPEAK_DISCOUNT',
         target_menu_code: target.anchorMenuCode,
@@ -912,8 +1099,8 @@ export async function runAgentInvestigation(
       : defaultGeminiClient();
   const model = resolveGeminiModel(options.model ?? process.env.GEMINI_MODEL);
   const maxRetries = options.maxRetries ?? 2;
-  const retryBaseDelayMs = options.retryBaseDelayMs ?? 1000;
-  const timeoutMs = options.timeoutMs ?? 8000;
+  const retryBaseDelayMs = options.retryBaseDelayMs ?? 600;
+  const timeoutMs = options.timeoutMs ?? 25000;
 
   let usedFallback = false;
   let summaryText = '';
@@ -936,7 +1123,7 @@ export async function runAgentInvestigation(
     const catalogContext = [
       store ? `TOKO: ${store.name} (${store.businessType})` : '',
       storeIngredients.length > 0
-        ? `BAHAN: ${storeIngredients.slice(0, 15).map((i) => `${i.code}=${i.name}(${i.unit})`).join(', ')}`
+        ? `BAHAN: ${storeIngredients.slice(0, 15).map((i) => `${i.code}=${i.name}(${i.unit},Rp${i.currentUnitCostRp})`).join(', ')}`
         : '',
       storeMenus.length > 0
         ? `MENU: ${storeMenus.slice(0, 15).map((m) => `${m.code}=${m.name}[${m.category}]`).join(', ')}`
@@ -945,10 +1132,64 @@ export async function runAgentInvestigation(
       .filter(Boolean)
       .join('\n');
 
+    // Pre-fetch initial read-only deterministic analytics (<5 ms locally) to cut 1-2 LLM round-trips
+    const prefetchedParts: string[] = [];
+    try {
+      if (mode === 'MODE_1_COST_SPIKE' && storeMenus.length > 0) {
+        const extracted = extractSpikedTargets(
+          effectiveTriggerText,
+          storeIngredients,
+          storeMenus
+        );
+        const rolesRes = await executeSingleTool(
+          repo,
+          run.id,
+          'analyze_menu_roles',
+          {
+            target_menu_codes: [extracted.primary.anchorMenuCode],
+            price_overrides: extracted.priceOverrides,
+          },
+          cache
+        );
+        prefetchedParts.push(`analyze_menu_roles: ${JSON.stringify(rolesRes.compactOutput)}`);
+
+        const primaryRole = cache.lastRoleAnalysis?.items.find(
+          (i) => i.code === extracted.primary.anchorMenuCode
+        );
+        if (primaryRole?.isTrafficDriver) {
+          const hourlyRes = await executeSingleTool(
+            repo,
+            run.id,
+            'analyze_hourly_traffic',
+            { anchor_menu_code: extracted.primary.anchorMenuCode },
+            cache
+          );
+          prefetchedParts.push(`analyze_hourly_traffic: ${JSON.stringify(hourlyRes.compactOutput)}`);
+        }
+      } else if (mode === 'MODE_2_OVERSTOCK' && storeIngredients.length > 0) {
+        const radarRes = await executeSingleTool(
+          repo,
+          run.id,
+          'scan_inventory_radar',
+          { only_overstock: true },
+          cache
+        );
+        prefetchedParts.push(`scan_inventory_radar: ${JSON.stringify(radarRes.compactOutput)}`);
+      }
+    } catch (prefetchErr) {
+      console.warn(`[Agent Prefetch Skipped] run=${run.id}`, prefetchErr);
+    }
+
+    const prefetchedContext =
+      prefetchedParts.length > 0
+        ? `DATA AWAL TERVERIFIKASI (sudah dijalankan, langsung lanjut ke langkah berikutnya tanpa mengulang tool ini kecuali parameter berubah):\n${prefetchedParts.join('\n')}`
+        : '';
+
     const initialInput = [
       `MODE TERDETEKSI: ${mode}`,
       catalogContext,
       `INSTRUKSI PEMILIK: ${effectiveTriggerText}`,
+      prefetchedContext,
       explicitExclusions.length > 0
         ? `EXCLUDED_MENU_CODES: ${explicitExclusions.join(', ')}`
         : '',
@@ -957,16 +1198,31 @@ export async function runAgentInvestigation(
       .filter(Boolean)
       .join('\n\n');
 
+    const rawCandidates = resolveFallbackGeminiModels(model, options.fallbackModels);
+    const nowTs = Date.now();
+    const availableCandidates = rawCandidates.filter(
+      (m) => (modelCooldownUntil.get(m) ?? 0) <= nowTs
+    );
+    const cooledCandidates = rawCandidates.filter(
+      (m) => (modelCooldownUntil.get(m) ?? 0) > nowTs
+    );
+    const candidateModels =
+      availableCandidates.length > 0
+        ? [...availableCandidates, ...cooledCandidates]
+        : rawCandidates;
+    let activeModelIndex = 0;
+
     const callWithRetry = async (payload: {
       input: unknown;
       previous_interaction_id?: string;
     }): Promise<InteractionResponseLike> => {
       let lastErr: unknown;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        const currentModel = candidateModels[activeModelIndex] ?? model;
         try {
           return await withTimeout(
             client.createInteraction({
-              model,
+              model: currentModel,
               system_instruction: AGENT_SYSTEM_PROMPT,
               tools: AGENT_FUNCTION_TOOLS,
               input: payload.input,
@@ -976,8 +1232,20 @@ export async function runAgentInvestigation(
           );
         } catch (err) {
           lastErr = err;
+          if (isQuotaExhaustedError(err)) {
+            modelCooldownUntil.set(currentModel, Date.now() + MODEL_COOLDOWN_MS);
+          }
           if (attempt < maxRetries) {
-            await sleep(retryBaseDelayMs * Math.pow(2, attempt));
+            if (shouldRotateModel(err) && activeModelIndex + 1 < candidateModels.length) {
+              const nextModel = candidateModels[activeModelIndex + 1]!;
+              console.warn(
+                `[Agent] Model "${currentModel}" gagal (${err instanceof Error ? err.message : 'unknown error'}), beralih otomatis ke "${nextModel}".`
+              );
+              activeModelIndex += 1;
+              await sleep(Math.min(retryBaseDelayMs, 200));
+            } else {
+              await sleep(retryBaseDelayMs * Math.pow(2, attempt));
+            }
           }
         }
       }
@@ -986,7 +1254,7 @@ export async function runAgentInvestigation(
 
     try {
       let interaction = await callWithRetry({ input: initialInput });
-      const maxTurns = 6;
+      const maxTurns = 8;
 
       for (let turn = 0; turn < maxTurns; turn++) {
         llmInputTokens +=
@@ -1045,6 +1313,20 @@ export async function runAgentInvestigation(
           })
         );
 
+        // Short-circuit immediately once stage_store_actions succeeds to save 1 LLM round-trip
+        // and prevent a late timeout/503 from overwriting Gemini's valid staged plan.
+        const stagedCall = fnCalls.find((fc) => fc.name === 'stage_store_actions');
+        if (stagedCall && cache.lastApprovalId && mode !== 'MODE_3_READONLY_QUERY') {
+          const args = (stagedCall.arguments ?? {}) as Record<string, unknown>;
+          summaryText = String(
+            args.business_summary ??
+              args.headline ??
+              interaction.output_text ??
+              'Draf rekomendasi telah disiapkan untuk ditinjau.'
+          );
+          break;
+        }
+
         interaction = await callWithRetry({
           previous_interaction_id: interaction.id,
           input: results,
@@ -1067,16 +1349,24 @@ export async function runAgentInvestigation(
     } catch (err) {
       // Log full diagnostic details server-side only; keep user-facing flow calm and valid
       console.error(`[Agent Orchestrator Fallback] run=${run.id}`, err);
-      usedFallback = true;
-      summaryText = await executeDeterministicFallback({
-        repo,
-        run,
-        mode,
-        explicitExclusions,
-        memoryExclusions,
-        feedbackMemoryNote,
-        cache,
-      });
+      if (mode !== 'MODE_3_READONLY_QUERY' && cache.lastApprovalId) {
+        const staged = await repo.getApprovalByRunId(run.id);
+        summaryText =
+          staged?.proposedPayload.businessSummary ??
+          staged?.proposedPayload.headline ??
+          'Draf rekomendasi telah disiapkan untuk ditinjau.';
+      } else {
+        usedFallback = true;
+        summaryText = await executeDeterministicFallback({
+          repo,
+          run,
+          mode,
+          explicitExclusions,
+          memoryExclusions,
+          feedbackMemoryNote,
+          cache,
+        });
+      }
     }
   }
 

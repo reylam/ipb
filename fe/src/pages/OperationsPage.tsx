@@ -680,7 +680,7 @@ export default function OperationsPage() {
                     {ops.ml_telemetry.engineLabel}
                   </p>
                   <p className="mt-0.5 text-xs text-slate-700">
-                    All 7-day demand forecasts, Z-Score/MAD anomaly scans, and market basket lift rules execute locally with zero LLM token overhead.
+                    Prediksi permintaan 7 hari (validasi otomatis 80/20), deteksi anomali Z-Score/MAD, dan analisis keranjang belanja berjalan lokal tanpa biaya token LLM.
                   </p>
                 </div>
                 <span className="shrink-0 rounded-md bg-white px-3 py-1 text-xs font-semibold tabular-nums text-[#7C5649]">
@@ -688,23 +688,30 @@ export default function OperationsPage() {
                 </span>
               </div>
 
+              {ops.ml_telemetry.forecasts.length > 0 &&
+                ops.ml_telemetry.forecasts.every((f) => f.historicalAvgDaily === 0) && (
+                  <div className="rounded-[14px] border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                    Belum ada riwayat transaksi yang cukup untuk kalibrasi otomatis. Unggah minimal 10 sampai 30 hari data penjualan CSV POS di halaman <b>Katalog &amp; Stok</b> agar akurasi prediksi (MAPE/RMSE) aktif optimal.
+                  </div>
+                )}
+
               <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-                {/* Holt-Winters 7-Day Forecast Table */}
+                {/* Auto-Tuned Holt 7-Day Forecast Table */}
                 <section className="rounded-[16px] border border-slate-200/80 bg-white p-5 lg:col-span-7">
                   <h2 className="text-[15px] font-semibold text-slate-900">
-                    7-Day Ingredient Demand Forecast (Holt-Winters)
+                    Prediksi Permintaan Bahan 7 Hari (Auto-Tuned Holt 80/20)
                   </h2>
                   {ops.ml_telemetry.forecasts.length === 0 ? (
-                    <p className="mt-4 text-xs text-slate-500">No ingredients available to forecast yet.</p>
+                    <p className="mt-4 text-xs text-slate-500">Belum ada bahan baku yang dapat diprediksi.</p>
                   ) : (
                     <div className="mt-3 overflow-x-auto">
-                      <table className="w-full min-w-[520px] text-xs tabular-nums">
+                      <table className="w-full min-w-[560px] text-xs tabular-nums">
                         <thead className="border-b border-slate-200 text-[11px] text-slate-500">
                           <tr>
-                            <th className="py-2 text-left font-medium">Ingredient</th>
-                            <th className="py-2 text-right font-medium">7-Day Demand</th>
-                            <th className="py-2 text-right font-medium">Forecast DOI</th>
-                            <th className="py-2 text-right font-medium">Trend</th>
+                            <th className="py-2 text-left font-medium">Bahan Baku</th>
+                            <th className="py-2 text-right font-medium">Prediksi 7 Hari</th>
+                            <th className="py-2 text-right font-medium">DOI Prediksi</th>
+                            <th className="py-2 text-right font-medium">Akurasi / Tren</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -713,30 +720,43 @@ export default function OperationsPage() {
                               <td className="py-2.5">
                                 <p className="font-medium text-slate-900">{f.ingredientName}</p>
                                 <p className="text-[10.5px] text-slate-400">
-                                  Stock {formatQty(f.currentUsableQty, f.unit)} · Weekend factor{' '}
+                                  Stok {formatQty(f.currentUsableQty, f.unit)} · Faktor akhir pekan{' '}
                                   {f.weekendMultiplier}×
+                                  {f.isAutoTuned && f.tunedAlpha !== undefined && f.tunedBeta !== undefined
+                                    ? ` · α=${f.tunedAlpha} β=${f.tunedBeta} (${f.trainingDays ?? 0}h)`
+                                    : ''}
                                 </p>
                               </td>
                               <td className="py-2.5 text-right font-medium text-slate-800">
                                 {formatQty(f.forecastNext7DaysTotal, f.unit)}
                               </td>
                               <td className="py-2.5 text-right font-semibold text-[#7C5649]">
-                                {f.forecastedDoiDays >= 90 ? '90+ d' : `${f.forecastedDoiDays} d`}
+                                {f.forecastedDoiDays >= 90 ? '90+ h' : `${f.forecastedDoiDays} h`}
                               </td>
                               <td className="py-2.5 text-right">
-                                <span
-                                  className={cn(
-                                    'rounded-md px-2 py-0.5 text-[10.5px] font-medium',
-                                    f.trendDirection === 'NAIK'
-                                      ? 'bg-emerald-50 text-emerald-700'
-                                      : f.trendDirection === 'TURUN'
-                                        ? 'bg-amber-50 text-amber-800'
-                                        : 'bg-slate-100 text-slate-600'
+                                <div className="flex flex-col items-end gap-1">
+                                  <span
+                                    className={cn(
+                                      'rounded-md px-2 py-0.5 text-[10.5px] font-medium',
+                                      f.trendDirection === 'NAIK'
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : f.trendDirection === 'TURUN'
+                                          ? 'bg-amber-50 text-amber-800'
+                                          : 'bg-slate-100 text-slate-600'
+                                    )}
+                                  >
+                                    {formatStatusLabel(f.trendDirection)} ({f.trendSlopePct > 0 ? '+' : ''}
+                                    {f.trendSlopePct}%)
+                                  </span>
+                                  {f.validationMapePct !== null && f.validationMapePct !== undefined && (
+                                    <span className="text-[10px] text-slate-500">
+                                      MAPE {f.validationMapePct}%
+                                      {f.naiveBaselineMapePct !== null && f.naiveBaselineMapePct !== undefined
+                                        ? ` vs naive ${f.naiveBaselineMapePct}%`
+                                        : ''}
+                                    </span>
                                   )}
-                                >
-                                  {formatStatusLabel(f.trendDirection)} ({f.trendSlopePct > 0 ? '+' : ''}
-                                  {f.trendSlopePct}%)
-                                </span>
+                                </div>
                               </td>
                             </tr>
                           ))}

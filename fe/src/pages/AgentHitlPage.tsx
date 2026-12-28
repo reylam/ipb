@@ -213,8 +213,10 @@ export default function AgentHitlPage() {
   const targetRadar = overviewQuery.data?.inventory_radar.find(
     (r) => r.code === (approval?.target_ingredient_code ?? 'ING-01')
   );
+  const stockUnitDivisor =
+    targetRadar?.unit === 'ml' || targetRadar?.unit === 'g' ? 1000 : 1;
   const dailyUsageL = targetRadar
-    ? Math.round((targetRadar.avgDailyUsage / 1000) * 10) / 10
+    ? Math.round((targetRadar.avgDailyUsage / stockUnitDivisor) * 10) / 10
     : 0;
 
   useEffect(() => {
@@ -222,13 +224,16 @@ export default function AgentHitlPage() {
     if (approval.physical_stock_confirmed !== null) {
       setPhysicalStockL(Math.round(approval.physical_stock_confirmed * 100) / 100);
     } else if (targetRadar) {
-      setPhysicalStockL(Math.round((targetRadar.usableQty / 1000) * 10) / 10);
+      const val = targetRadar.usableQty / stockUnitDivisor;
+      setPhysicalStockL(
+        stockUnitDivisor === 1 ? Math.round(val) : Math.round(val * 10) / 10
+      );
     }
     setQuotaValue(approval.modified_max_quota ?? approval.proposed_max_quota ?? 40);
     setExcludedCodes([]);
     setRejectReason('');
     setRejectError(null);
-  }, [approval?.id, targetRadar?.usableQty]);
+  }, [approval?.id, targetRadar?.usableQty, stockUnitDivisor]);
 
   const decisionMutation = useMutation({
     mutationFn: (payload: Parameters<typeof api.submitDecision>[1]) =>
@@ -1203,7 +1208,7 @@ export default function AgentHitlPage() {
                           id="hitl-physical-stock"
                           name="physicalStock"
                           type="number"
-                          step="0.1"
+                          step={stockUnitDivisor === 1 ? '1' : '0.1'}
                           min="0"
                           disabled={!isPending}
                           value={physicalStockL}
@@ -1452,10 +1457,15 @@ export default function AgentHitlPage() {
                     setRejectReason(e.target.value);
                     if (rejectError) setRejectError(null);
                   }}
-                  placeholder="Contoh: stok bahan pelengkap sedang menipis minggu ini"
+                  placeholder="Contoh: 'kurang cocok, ganti menu lain' untuk opsi baru, atau 'coklat naik 10%' untuk tambah asumsi harga"
                   className="mt-1.5 w-full rounded-xl border border-[#E4DFD3] bg-[#FAF8F1] p-3 text-sm text-[#2B211C] focus:border-[#7C5649] focus:bg-white focus:outline-none"
                 />
                 {rejectError && <p className="mt-1 text-xs font-medium text-rose-600">{rejectError}</p>}
+                {decisionMutation.isPending && (
+                  <p className="mt-1.5 text-[11px] font-medium text-[#7C5649]">
+                    Menyusun ulang strategi dan memverifikasi 6 guardrail keamanan...
+                  </p>
+                )}
               </div>
 
               {approval.proposed_payload.upsellActions.length > 0 && (
@@ -1464,7 +1474,7 @@ export default function AgentHitlPage() {
                     Kecualikan menu saat menyusun ulang
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#6B5E56]">
-                    Jika tidak dipilih manual, menu yang sedang diusulkan otomatis dikecualikan saat menekan <b>Tolak &amp; Susun Ulang</b>.
+                    Jika alasanmu menolak menu, usulan saat ini otomatis dikecualikan. Jika hanya menambah info harga/stok baru (mis. &quot;coklat naik 10%&quot;), menu yang masih valid tetap dipertahankan.
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {approval.proposed_payload.upsellActions.map((u) => {
