@@ -41,8 +41,26 @@ import {
   api,
   ApiError,
   type ParsedIngredientImportDto,
+  type PosCsvPreset,
   type WasteReasonCode,
 } from '@/services/api';
+
+const POS_CSV_PRESET_OPTIONS: { value: PosCsvPreset; label: string }[] = [
+  { value: 'AUTO', label: 'Deteksi Otomatis' },
+  { value: 'MOKA', label: 'Moka POS' },
+  { value: 'MAJOO', label: 'Majoo' },
+  { value: 'QASIR', label: 'Qasir' },
+  { value: 'OLSERA', label: 'Olsera' },
+  { value: 'NALARIS', label: 'Standar NALARIS' },
+];
+
+const POS_CSV_PRESET_LABELS: Record<Exclude<PosCsvPreset, 'AUTO'>, string> = {
+  NALARIS: 'Standar NALARIS',
+  MOKA: 'Moka POS',
+  MAJOO: 'Majoo',
+  QASIR: 'Qasir',
+  OLSERA: 'Olsera',
+};
 
 const WASTE_REASON_OPTIONS: { value: WasteReasonCode; label: string }[] = [
   { value: 'OVER_ORDERING', label: 'Over-Ordering' },
@@ -294,6 +312,15 @@ export default function CatalogPage() {
   };
 
   const [csvSummary, setCsvSummary] = useState<string | null>(null);
+  const [csvDetail, setCsvDetail] = useState<{
+    preset: Exclude<PosCsvPreset, 'AUTO'>;
+    mapped: string[];
+    unmatched: string[];
+  } | null>(null);
+  const [csvPreset, setCsvPreset] = useState<PosCsvPreset>('AUTO');
+  const [webhookTab, setWebhookTab] = useState<'inbound' | 'outbound'>('inbound');
+  const [copiedPayload, setCopiedPayload] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [sheetUrl, setSheetUrl] = useState('');
   const [importPreviewRows, setImportPreviewRows] = useState<ParsedIngredientImportDto[]>([]);
   const [importSourceLabel, setImportSourceLabel] = useState<string | null>(null);
@@ -373,12 +400,23 @@ export default function CatalogPage() {
     );
   };
   const importCsvMutation = useMutation({
-    mutationFn: api.importOrdersCsv,
+    mutationFn: (vars: { csvText: string; preset: PosCsvPreset }) =>
+      api.importOrdersCsv(vars.csvText, { preset: vars.preset }),
     onSuccess: async (res) => {
       await queryClient.invalidateQueries({ queryKey: ['overview'] });
       await queryClient.invalidateQueries({ queryKey: ['catalog'] });
-      const msg = `${res.imported_orders} struk (${res.imported_items} item) berhasil diimpor${res.skipped_receipts > 0 ? `, ${res.skipped_receipts} duplikat dilewati` : ''}.`;
+      await queryClient.invalidateQueries({ queryKey: ['operations-live'] });
+      const skipped = res.skipped_receipts ?? 0;
+      const msg = `${res.imported_orders ?? 0} struk (${res.imported_items ?? 0} item) berhasil diimpor${skipped > 0 ? `, ${skipped} duplikat dilewati` : ''}.`;
+      const mapped = Object.entries(res.mapped_columns)
+        .filter((entry): entry is [string, string] => Boolean(entry[1]))
+        .map(([key, col]) => `${key}: ${col}`);
       setCsvSummary(msg);
+      setCsvDetail({
+        preset: res.detected_preset,
+        mapped,
+        unmatched: res.unmatched_menus,
+      });
       pushToast({ variant: 'success', title: 'Impor Transaksi POS Berhasil', description: msg });
     },
     onError: (err) => {
@@ -390,31 +428,107 @@ export default function CatalogPage() {
     },
   });
 
+  const posPreviewQuery = useQuery({
+    queryKey: ['pos-integration-preview', store?.id],
+    queryFn: api.getPosIntegrationPreview,
+    enabled: tab === 'profile',
+    staleTime: 30_000,
+  });
+
+  const syncPosMutation = useMutation({
+    mutationFn: api.syncPosOrders,
+    onSuccess: async (res) => {
+      if (res.dry_run) {
+        const msg = `Validasi berhasil (${res.source_pos}): ${res.valid_orders ?? 0} struk dan ${res.valid_items ?? 0} item siap diterima.`;
+        setSyncStatus(msg);
+        pushToast({ variant: 'success', title: 'Payload POS Valid', description: msg });
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: ['overview'] });
+      await queryClient.invalidateQueries({ queryKey: ['catalog'] });
+      await queryClient.invalidateQueries({ queryKey: ['operations-live'] });
+      const msg = `${res.imported_orders ?? 0} struk (${res.imported_items ?? 0} item) tersinkronisasi dari ${res.source_pos}${res.skipped_receipts ? `, ${res.skipped_receipts} duplikat dilewati` : ''}.`;
+      setSyncStatus(msg);
+      pushToast({ variant: 'success', title: 'Sinkronisasi POS Berhasil', description: msg });
+    },
+    onError: (err) => {
+      pushToast({
+        variant: 'error',
+        title: 'Gagal sinkronisasi POS',
+        description: err instanceof ApiError ? err.message : 'Payload tidak valid.',
+      });
+    },
+  });
+
+  const handleCopyPayload = async (data: unknown) => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(data, null, 2));
+      setCopiedPayload(true);
+      setTimeout(() => setCopiedPayload(false), 1800);
+      pushToast({ variant: 'success', title: 'JSON disalin', description: 'Payload siap ditempel ke alat integrasi POS atau webhook.' });
+    } catch {
+      pushToast({ variant: 'error', title: 'Gagal menyalin', description: 'Salin teks JSON secara manual.' });
+    }
+  };
+
   const handleCsvFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     const text = await file.text();
-    importCsvMutation.mutate(text);
+    importCsvMutation.mutate({ csvText: text, preset: csvPreset });
   };
 
   const downloadSampleCsv = () => {
     const sampleMenus = menus.slice(0, 3);
-    const nowIso = new Date().toISOString();
-    const rows = [
-      'receipt_id,menu_code,qty,ordered_at,is_new_customer,sales_channel',
-      ...(sampleMenus.length > 0
-        ? sampleMenus.map(
-            (m, idx) =>
-              `POS-${Date.now().toString().slice(-4)}-${idx + 1},${m.code},${idx === 0 ? 2 : 1},${nowIso},${idx === 0 ? 'true' : 'false'},DIRECT_WEB`
-          )
-        : [`POS-1001,M01,2,${nowIso},true,DIRECT_WEB`]),
-    ];
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const suffix = Date.now().toString().slice(-4);
+    const fallbackMenu = [{ code: 'M01', name: 'Menu Contoh' }];
+    const items = sampleMenus.length > 0 ? sampleMenus : fallbackMenu;
+
+    let rows: string[];
+    let presetFileTag = 'nalaris';
+
+    if (csvPreset === 'MOKA') {
+      presetFileTag = 'moka';
+      rows = [
+        'Receipt Number,Items,Quantity,Date,Time,Sales Type',
+        ...items.map((m, idx) => `MK-${suffix}-${idx + 1},"${m.name}",${idx === 0 ? 2 : 1},${dd}/${mm}/${yyyy},14:3${idx},${idx === 0 ? 'Dine In' : 'GoFood'}`),
+      ];
+    } else if (csvPreset === 'MAJOO') {
+      presetFileTag = 'majoo';
+      rows = [
+        'No. Struk,Nama Produk,Jumlah,Tanggal Transaksi,Tipe Order',
+        ...items.map((m, idx) => `MJ-${suffix}-${idx + 1},"${m.name}",${idx === 0 ? 2 : 1},${dd}/${mm}/${yyyy} 14:3${idx},${idx === 0 ? 'Kasir' : 'GrabFood'}`),
+      ];
+    } else if (csvPreset === 'QASIR') {
+      presetFileTag = 'qasir';
+      rows = [
+        'Kode Transaksi,Nama Barang,Kuantitas,Waktu Transaksi,Tipe Pesanan',
+        ...items.map((m, idx) => `QS-${suffix}-${idx + 1},"${m.name}",${idx === 0 ? 2 : 1},${dd}-${mm}-${yyyy} 14:3${idx}:00,${idx === 0 ? 'Take Away' : 'ShopeeFood'}`),
+      ];
+    } else if (csvPreset === 'OLSERA') {
+      presetFileTag = 'olsera';
+      rows = [
+        'Order No,Product Name,Qty,Order Date,Sales Channel',
+        ...items.map((m, idx) => `OL-${suffix}-${idx + 1},"${m.name}",${idx === 0 ? 2 : 1},${yyyy}-${mm}-${dd} 14:3${idx},${idx === 0 ? 'POS' : 'GoFood'}`),
+      ];
+    } else {
+      rows = [
+        'receipt_id,menu_code,qty,ordered_at,is_new_customer,sales_channel',
+        ...items.map((m, idx) => `POS-${suffix}-${idx + 1},${m.code},${idx === 0 ? 2 : 1},${nowIso},${idx === 0 ? 'true' : 'false'},DIRECT_WEB`),
+      ];
+    }
+
     const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `template-pos-${store?.slug ?? 'toko'}.csv`;
+    a.download = `template-pos-${presetFileTag}-${store?.slug ?? 'toko'}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -1407,14 +1521,14 @@ export default function CatalogPage() {
             )}
           </div>
 
-          <div className="space-y-3 rounded-[16px] border border-slate-200/80 bg-white p-6 md:col-span-2">
+          <div className="space-y-4 rounded-[16px] border border-slate-200/80 bg-white p-6 md:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-[15px] font-semibold text-slate-900">
-                  Import POS Receipts (CSV)
+                  Impor Transaksi POS (CSV)
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Upload a POS CSV export to refresh your Kasavana-Smith menu matrix and local ML forecasts automatically.
+                  Unggah file ekspor CSV dari kasir Anda untuk memperbarui matriks menu Kasavana-Smith dan proyeksi stok otomatis.
                 </p>
               </div>
               <button
@@ -1423,9 +1537,28 @@ export default function CatalogPage() {
                 className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[#DFD3C8] bg-[#F2ECE7] px-3.5 text-xs font-medium text-[#7C5649] hover:bg-[#7C5649] hover:text-white"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>Download CSV Template</span>
+                <span>Unduh Template CSV</span>
               </button>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {POS_CSV_PRESET_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setCsvPreset(opt.value)}
+                  className={cn(
+                    'rounded-full border px-3 py-1 text-xs font-medium transition',
+                    csvPreset === opt.value
+                      ? 'border-[#7C5649] bg-[#7C5649] text-white'
+                      : 'border-slate-200 bg-[#FAF8F1] text-slate-600 hover:border-[#7C5649] hover:text-[#7C5649]'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
             <div className="flex flex-wrap items-center gap-3">
               <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] bg-[#7C5649] px-4 text-xs font-medium text-white transition hover:bg-[#634237]">
                 {importCsvMutation.isPending ? (
@@ -1433,7 +1566,7 @@ export default function CatalogPage() {
                 ) : (
                   <Upload className="h-4 w-4" />
                 )}
-                <span>Upload POS CSV File</span>
+                <span>Unggah File CSV POS</span>
                 <input
                   type="file"
                   accept=".csv,text/csv"
@@ -1443,12 +1576,170 @@ export default function CatalogPage() {
                 />
               </label>
               <span className="font-mono text-[11px] text-slate-500">
-                Columns: receipt_id, menu_code, qty, ordered_at
+                Format aktif: {csvPreset === 'AUTO' ? 'Deteksi otomatis (Moka, Majoo, Qasir, Olsera, Standar)' : POS_CSV_PRESET_LABELS[csvPreset]}
               </span>
             </div>
+
             {csvSummary && (
-              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-                {csvSummary}
+              <div className="space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900">
+                <p className="font-semibold">{csvSummary}</p>
+                {csvDetail && (
+                  <p className="text-[11px] text-emerald-800">
+                    Preset terdeteksi: <span className="font-semibold">{POS_CSV_PRESET_LABELS[csvDetail.preset]}</span>
+                    {csvDetail.mapped.length > 0 ? ` · Kolom dipetakan: ${csvDetail.mapped.join(', ')}` : ''}
+                  </p>
+                )}
+                {csvDetail && csvDetail.unmatched.length > 0 && (
+                  <p className="text-[11px] text-amber-800">
+                    Menu belum dikenali di katalog: {csvDetail.unmatched.join(', ')}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-4 rounded-[16px] border border-slate-200/80 bg-white p-6 md:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[15px] font-semibold text-slate-900">
+                  Integrasi POS &amp; Pratinjau Payload Webhook
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Kontrak JSON untuk sinkronisasi transaksi kasir masuk dan notifikasi webhook keluar saat keputusan disetujui pemilik.
+                </p>
+              </div>
+              <div className="flex items-center gap-1 rounded-[10px] border border-slate-200 bg-[#FAF8F1] p-1">
+                <button
+                  type="button"
+                  onClick={() => setWebhookTab('inbound')}
+                  className={cn(
+                    'rounded-lg px-3 py-1.5 text-xs font-medium transition',
+                    webhookTab === 'inbound'
+                      ? 'bg-[#7C5649] text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  )}
+                >
+                  Sinkronisasi POS Masuk
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWebhookTab('outbound')}
+                  className={cn(
+                    'rounded-lg px-3 py-1.5 text-xs font-medium transition',
+                    webhookTab === 'outbound'
+                      ? 'bg-[#7C5649] text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  )}
+                >
+                  Webhook Persetujuan HITL
+                </button>
+              </div>
+            </div>
+
+            {posPreviewQuery.isLoading ? (
+              <Skeleton className="h-44 w-full rounded-xl" />
+            ) : posPreviewQuery.data ? (
+              (() => {
+                const preview = posPreviewQuery.data;
+                const activePayload =
+                  webhookTab === 'inbound'
+                    ? preview.inbound_pos_sync.sample_payload
+                    : preview.outbound_hitl_webhook.sample_payload;
+                return (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-[#FAF8F1] px-3.5 py-2 text-[11.5px]">
+                      {webhookTab === 'inbound' ? (
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-slate-700">
+                          <span className="rounded bg-[#7C5649] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            {preview.inbound_pos_sync.method}
+                          </span>
+                          <span>{preview.inbound_pos_sync.endpoint}</span>
+                          <span className="text-slate-400">·</span>
+                          <span className="text-slate-500">{preview.inbound_pos_sync.auth_header}</span>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2 text-slate-700">
+                          <span className="rounded bg-emerald-700 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                            {preview.outbound_hitl_webhook.event}
+                          </span>
+                          <span>{preview.outbound_hitl_webhook.transport}</span>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyPayload(activePayload)}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 transition hover:border-[#7C5649] hover:text-[#7C5649]"
+                      >
+                        {copiedPayload ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                        <span>{copiedPayload ? 'Disalin' : 'Salin JSON'}</span>
+                      </button>
+                    </div>
+
+                    <pre className="max-h-72 overflow-auto rounded-xl border border-slate-200 bg-[#1F1A17] p-4 font-mono text-[11px] leading-relaxed text-[#F5EFE6]">
+                      {JSON.stringify(activePayload, null, 2)}
+                    </pre>
+
+                    {webhookTab === 'inbound' && (
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          disabled={syncPosMutation.isPending}
+                          onClick={() =>
+                            syncPosMutation.mutate({
+                              ...preview.inbound_pos_sync.sample_payload,
+                              dry_run: true,
+                              orders: preview.inbound_pos_sync.sample_payload.orders.map((o) => ({
+                                ...o,
+                                ordered_at: new Date().toISOString(),
+                              })),
+                            })
+                          }
+                          className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[#DFD3C8] bg-[#F2ECE7] px-3.5 text-xs font-medium text-[#7C5649] transition hover:bg-[#7C5649] hover:text-white disabled:opacity-50"
+                        >
+                          {syncPosMutation.isPending ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Check className="h-3.5 w-3.5" />
+                          )}
+                          <span>Validasi Payload</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={syncPosMutation.isPending}
+                          onClick={() =>
+                            syncPosMutation.mutate({
+                              ...preview.inbound_pos_sync.sample_payload,
+                              dry_run: false,
+                              orders: preview.inbound_pos_sync.sample_payload.orders.map((o) => ({
+                                ...o,
+                                receipt_id: `POS-SYNC-${Date.now().toString(36).toUpperCase()}`,
+                                ordered_at: new Date().toISOString(),
+                              })),
+                            })
+                          }
+                          className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[#7C5649] px-3.5 text-xs font-medium text-white transition hover:bg-[#634237] disabled:opacity-50"
+                        >
+                          {syncPosMutation.isPending ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Upload className="h-3.5 w-3.5" />
+                          )}
+                          <span>Uji Kirim Transaksi</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {syncStatus && webhookTab === 'inbound' && (
+                      <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-800">
+                        {syncStatus}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()
+            ) : (
+              <p className="rounded-xl border border-dashed border-slate-200 bg-[#FAF8F1] p-4 text-xs text-slate-500">
+                Pratinjau integrasi belum tersedia saat ini.
               </p>
             )}
           </div>

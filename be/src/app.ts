@@ -14,6 +14,7 @@ import {
   importOrdersCsvSchema,
   logBatchWasteSchema,
   loginSchema,
+  posSyncInboundSchema,
   presetLoadBodySchema,
   presetModeSchema,
   registerSchema,
@@ -39,10 +40,13 @@ import {
   verifyPassword,
   verifyToken,
 } from './lib/auth.js';
-import { parsePosOrdersCsv } from './lib/csvOrders.js';
+import { parsePosOrdersCsv, POS_CSV_PRESETS } from './lib/csvOrders.js';
 import { createRateLimiter } from './lib/rateLimiter.js';
 import { fetchIngredientsFromGoogleSheet } from './lib/sheetImport.js';
-import { dispatchApprovalWebhook } from './lib/webhook.js';
+import {
+  buildSampleWebhookPreview,
+  dispatchApprovalWebhook,
+} from './lib/webhook.js';
 import {
   StoreConflictError,
   StoreNotFoundError,
@@ -753,7 +757,11 @@ export function createApp({
       try {
         const storeRepo = getStoreRepo(req);
         const menus = await storeRepo.getMenus();
-        const csvResult = parsePosOrdersCsv(parsed.data.csv_text, menus);
+        const csvResult = parsePosOrdersCsv(
+          parsed.data.csv_text,
+          menus,
+          parsed.data.preset
+        );
         if (csvResult.orders.length === 0) {
           sendError(
             res,
@@ -766,6 +774,29 @@ export function createApp({
           return;
         }
 
+        if (parsed.data.dry_run) {
+          res.json({
+            dry_run: true,
+            detected_preset: csvResult.detectedPreset,
+            mapped_columns: csvResult.mappedColumns,
+            total_rows: csvResult.totalRows,
+            matched_rows: csvResult.matchedRows,
+            orders_detected: csvResult.orders.length,
+            preview_orders: csvResult.orders.slice(0, 5).map((order) => ({
+              receipt_id: order.receiptId,
+              sales_channel: order.salesChannel,
+              is_new_customer: order.isNewCustomer,
+              ordered_at: order.orderedAt.toISOString(),
+              items: order.items.map((it) => ({
+                menu_code: it.menuCode,
+                qty: it.qty,
+              })),
+            })),
+            unmatched_menus: csvResult.unmatchedMenus,
+          });
+          return;
+        }
+
         const saved = await storeRepo.importOrders(csvResult.orders);
         invalidateWhatIfBaselineCache(storeRepo.storeId);
         res.status(201).json({
@@ -775,6 +806,8 @@ export function createApp({
           imported_items: saved.importedItems,
           skipped_receipts: saved.skippedReceipts,
           unmatched_menus: csvResult.unmatchedMenus,
+          detected_preset: csvResult.detectedPreset,
+          mapped_columns: csvResult.mappedColumns,
         });
       } catch (err) {
         sendError(
@@ -1868,6 +1901,133 @@ export function createApp({
         anti_cannibalization_status: report.antiCannibalizationStatus,
         anti_cannibalization_note: report.antiCannibalizationNote,
         metrics: report.metrics,
+      });
+    }
+  );
+
+  // POS Integration: Preview supported CSV presets & webhook payload templates
+  app.get(
+    '/api/integrations/pos/preview',
+    authMiddleware,
+    async (req: AuthedRequest, res: Response) => {
+      const storeRepo = getStoreRepo(req);
+      const [store, menus, approved] = await Promise.all([
+        storeRepo.getStoreById(storeRepo.storeId),
+        storeRepo.getMenus(),
+        storeRepo.getApprovedApprovals(1),
+      ]);
+      const latestApproval = approved[0] ?? null;
+      const preview = buildSampleWebhookPreview({ store, menus, latestApproval });
+      res.json({
+        supported_csv_presets: POS_CSV_PRESETS,
+        ...preview,
+      });
+    }
+  );
+
+  // POS Integration: Inbound transaction sync (JSON webhook receiver)
+  app.post(
+    '/api/integrations/pos/sync',
+    authMiddleware,
+    publicRateLimit,
+    async (req: AuthedRequest, res: Response) => {
+      const parsed = posSyncInboundSchema.safeParse(req.body);
+      if (!parsed.success) {
+        sendError(
+          res,
+          400,
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message ?? 'Payload sinkronisasi POS tidak valid.',
+          parsed.error.issues
+        );
+        return;
+      }
+
+      const storeRepo = getStoreRepo(req);
+      const menus = await storeRepo.getMenus();
+      const menuByCode = new Map(menus.map((m) => [m.code.toLowerCase(), m]));
+      const menuByName = new Map(menus.map((m) => [m.name.toLowerCase(), m]));
+
+      const validOrders: {
+        receiptId: string;
+        salesChannel: 'DIRECT_WEB' | 'GOFOOD' | 'GRABFOOD' | 'SHOPEEFOOD';
+        isNewCustomer: boolean;
+        orderedAt: Date;
+        items: { menuCode: string; qty: number }[];
+      }[] = [];
+      const unmatchedSet = new Set<string>();
+      let validItems = 0;
+
+      for (const order of parsed.data.orders) {
+        const orderedAt = new Date(order.ordered_at);
+        if (Number.isNaN(orderedAt.getTime())) {
+          sendError(
+            res,
+            400,
+            'VALIDATION_ERROR',
+            `Format tanggal ordered_at tidak valid pada struk ${order.receipt_id}.`
+          );
+          return;
+        }
+
+        const matchedItems: { menuCode: string; qty: number }[] = [];
+        for (const item of order.items) {
+          const key = item.menu_code.trim().toLowerCase();
+          const matched = menuByCode.get(key) ?? menuByName.get(key);
+          if (!matched) {
+            unmatchedSet.add(item.menu_code);
+            continue;
+          }
+          const existing = matchedItems.find((it) => it.menuCode === matched.code);
+          if (existing) existing.qty += item.qty;
+          else matchedItems.push({ menuCode: matched.code, qty: item.qty });
+        }
+
+        if (matchedItems.length > 0) {
+          validItems += matchedItems.reduce((sum, it) => sum + it.qty, 0);
+          validOrders.push({
+            receiptId: order.receipt_id,
+            salesChannel: order.sales_channel,
+            isNewCustomer: order.is_new_customer,
+            orderedAt,
+            items: matchedItems,
+          });
+        }
+      }
+
+      const unmatchedMenus = Array.from(unmatchedSet).slice(0, 10);
+      if (validOrders.length === 0) {
+        sendError(
+          res,
+          400,
+          'POS_SYNC_NO_MATCHED_ITEMS',
+          unmatchedMenus.length > 0
+            ? `Tidak ada item yang cocok dengan katalog toko (tidak dikenal: ${unmatchedMenus.slice(0, 3).join(', ')}).`
+            : 'Tidak ada item transaksi valid pada payload.'
+        );
+        return;
+      }
+
+      if (parsed.data.dry_run) {
+        res.json({
+          dry_run: true,
+          source_pos: parsed.data.source_pos,
+          valid_orders: validOrders.length,
+          valid_items: validItems,
+          unmatched_menus: unmatchedMenus,
+        });
+        return;
+      }
+
+      const saved = await storeRepo.importOrders(validOrders);
+      invalidateWhatIfBaselineCache(storeRepo.storeId);
+      res.status(201).json({
+        dry_run: false,
+        source_pos: parsed.data.source_pos,
+        imported_orders: saved.importedOrders,
+        imported_items: saved.importedItems,
+        skipped_receipts: saved.skippedReceipts,
+        unmatched_menus: unmatchedMenus,
       });
     }
   );
