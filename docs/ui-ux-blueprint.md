@@ -3,11 +3,11 @@
 ## NALARIS · *Autonomous Merchandising, Inventory & Profit Strategist Agent*
 
 **Peran Penyusun:** *Senior UI/UX Designer & Frontend Reviewer*  
-**Tanggal Revisi:** 24 Desember 2026  
+**Tanggal Revisi:** 28 Desember 2026  
 **Kompetisi:** Tech League 2026 (GDG on Campus IPB University) · *Software Development*  
 **Batas Pengumpulan:** 6 Januari 2027, pukul 23.59 WIB (tanpa penambahan fitur besar)  
 **Tumpukan Teknologi:** React 18, Vite 6, Tailwind CSS 3.4, TanStack *React Query* 5 (`fe/`)  
-**Sinkronisasi Dokumen:** `docs/requirements.md` (`v2.1`), `docs/design.md` (`v2.1`), `docs/test-plan.md` (`v2.1`), basis kode `main` (`351f50f`)
+**Sinkronisasi Dokumen:** `docs/requirements.md` (`v2.2`), `docs/design.md` (`v2.2`), `docs/test-plan.md` (`v2.2`), basis kode `main` (`b87b568`)
 
 > **Ringkasan Singkat Revisi:** Dokumen ini merapikan tampilan **NALARIS** agar nyaman dan mudah dipahami saat pertama kali dibuka oleh pemilik UMKM F&B maupun juri. Fokus utamanya adalah memangkas kepadatan di layar **Strategi AI (HITL)**, menyeragamkan seluruh label ke **Bahasa Indonesia**, memperbaiki ketepatan kode warna Tailwind, dan menyiapkan daftar periksa sebelum rekaman video satu *take* (90 detik sampai 3 menit). Tidak ada fitur besar baru yang ditambahkan menjelang batas waktu 6 Januari 2027.
 
@@ -261,3 +261,21 @@ Lakukan seluruh pengecekan ini minimal 1 kali sebelum menekan tombol rekam:
 - [ ] **7. Alur **Operasional & Evaluasi** (2.00-2.30):** Buka simulator *What-If* (pastikan label `Data Simulasi` & `Asumsi` terlihat) dan buka sub-tab Evaluasi Hari+3 (pastikan *banner* data simulasi terlihat jelas).
 - [ ] **8. Uji Kesiapan Error (Sebelum Rekam):** Pastikan tidak ada pesan error merah di konsol browser (*DevTools Console*), koneksi database stabil, dan bila respon AI melambat, alur tetap berjalan tenang dengan satu baris netral di jejak analisis.
 - [ ] **9. Durasi Latihan:** Latih sekali dengan *stopwatch* agar durasi pas di rentang **1 menit 45 detik sampai 2 menit 30 detik** (aman di dalam batas 90 detik sampai 3 menit tanpa potongan layar).
+
+---
+
+## 7. Sinkronisasi Implementasi Aktual v2.2 (28 Desember 2026 · Commit `b87b568`)
+
+Pembaruan antarmuka dan keselarasan teks yang sudah aktif pada kode `fe/` dan output `be/`:
+
+1. **Halaman Strategi AI / HITL (`fe/src/pages/AgentHitlPage.tsx`):**
+   - Konversi **Cek Stok Fisik** sudah aman untuk seluruh satuan bahan (`ml`/`g` ditampilkan dalam `L`/`kg` dengan pembagi `1000` dan `step="0.1"`, sedangkan `pcs`/`lbr` ditampilkan apa adanya tanpa pembagi dengan `step="1"`).
+   - Modal **Tolak & Susun Ulang** kini menjelaskan perbedaan antara penolakan menu (contoh: *"kurang cocok, ganti menu lain"*) dan penambahan asumsi harga/stok (contoh: *"coklat naik 10%"*) yang tidak memblokir menu valid, dilengkapi indikator progres saat penyusunan ulang berjalan.
+2. **Halaman Operasional & Evaluasi (`fe/src/pages/OperationsPage.tsx`, `fe/src/services/api.ts`):**
+   - Panel *Local ML* diterjemahkan penuh ke Bahasa Indonesia dengan judul **Prediksi Permintaan Bahan 7 Hari (Auto-Tuned Holt 80/20)**.
+   - Menampilkan parameter hasil kalibrasi (`α`, `β`, jumlah hari latih) serta badge akurasi **`MAPE vs naive`** untuk setiap bahan baku.
+   - Menampilkan **panduan *cold start*** apabila toko baru belum memiliki riwayat transaksi CSV POS yang cukup.
+3. **Penyeragaman Bahasa Indonesia di Output Backend:**
+   - Label *guardrail* di `be/src/agent/criticAgent.ts`, katalog tren pasar di `be/src/services/rndService.ts`, dan teks evaluasi Hari+3 di `be/src/services/evaluationService.ts` sudah disusun dalam Bahasa Indonesia.
+4. **Catatan Keselarasan Palet Warna (Perlu Keputusan Final Tim):**
+   - Basis kode frontend aktual (`fe/src`) saat ini konsisten memakai tema hangat kafe (`#7C5649` / `#FAF8F1` / `#FFFFFF`), sedangkan Bagian 1 dokumen ini dan `AGENTS.md` mencatat acuan biru royal `#043FA5` / `#F4F7FC`. Pastikan tim menetapkan satu palet final sebelum ekspor tangkapan layar Proposal dan Poster 4:5 agar seluruh artefak seragam.

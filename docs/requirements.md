@@ -3,12 +3,12 @@
 
 | Atribut | Nilai |
 |---|---|
-| **Versi Dokumen** | `v2.1 (Sync with Split be/ + fe/, Guardrails & Perf Optimization)` |
-| **Tanggal** | 24 Desember 2026 |
+| **Versi Dokumen** | `v2.2 (Sync with Auto-Tuned ML, Multi-Model Fallback, Smart Re-plan & Production Hardening)` |
+| **Tanggal** | 28 Desember 2026 |
 | **Kompetisi** | Tech League 2026 (GDG on Campus IPB University), Cabang *Software Development* |
 | **Tema** | *"Agentic Era: Human-AI Collaboration in the Digital Economy"* |
 | **Status** | Terkunci & Tersinkronisasi dengan Implementasi Aktual |
-| **Dokumen Terkait** | `docs/design.md` (`v2.1`), `docs/test-plan.md` (`v2.1`), Proposal Teknis (terpisah) |
+| **Dokumen Terkait** | `docs/design.md` (`v2.2`), `docs/test-plan.md` (`v2.2`), `docs/ui-ux-blueprint.md` (`v2.2`) |
 
 ---
 
@@ -32,7 +32,7 @@ Seluruh bagian dokumen ini tetap menggunakan placeholder **`[Nama Produk Terpili
 Alih-alih sekadar menjadi *chatbot* pasif yang memberi saran umum, agen menyelidiki akar masalah melalui serangkaian *deterministic tools*, menerapkan disiplin *menu engineering* (*traffic driver protection* dan *anti-cannibalization*), menyusun proyeksi tiga skenario bebas halusinasi angka, lalu menyerahkan keputusan akhir kepada pemilik toko melalui gerbang *Human-in-the-Loop (HITL)* sebelum aturan promo aktif di *Mock Storefront*.
 
 ### 1.2 Satu Pelanggan Utama (*Ideal Customer Profile*)
-* **Segmen:** Pemilik UMKM F&B (kedai kopi, kafe, atau restoran cepat saji skala **1 sampai 10 cabang**).
+* **Segmen:** Pemilik UMKM F&B berkembang (kedai kopi *specialty*, *artisan bakery & pastry*, atau *beverage bar* skala **1 sampai 5 cabang**, sekitar **50 sampai 300+ transaksi/hari**) yang sudah memakai POS digital dan aplikasi pesan antar, tetapi belum memiliki analis data maupun sistem *enterprise* (bukan jaringan raksasa seperti Kopi Kenangan dan bukan warung manual tanpa POS).
 * **Karakteristik:** Aktif menjalankan promo dan voucher untuk menarik pelanggan (baik *direct/web order* maupun *delivery*), sudah memiliki pencatatan resep dasar dan stok harian, tetapi **belum memiliki analis finansial, *supply-chain planner*, atau sistem *enterprise* mahal**.
 * **Prinsip *Low-Friction UMKM* (Anti-*Data-Entry-Fatigue*):** Sistem dirancang agar pemilik tidak direpotkan input manual berlapis — cukup melacak **Pareto Top 10–15 bahan kritis**, membaca riwayat transaksi secara ***POS-agnostic*** (integrasi/ekspor CSV, bukan ketik struk satu per satu), memicu investigasi lewat **1 kalimat natural**, dan melakukan **cek stok fisik 1 menit** hanya untuk bahan yang sedang kritis.
 * **Konteks Demo MVP:** 1 kafe sintetis (**Kopi Ruang Rasa**), 12 menu inti, 100% data sintetis, dengan asumsi *channel* skenario demo **Direct/Web Order (komisi 0%)**. Struktur data tetap mendukung kolom komisi *channel* untuk skenario *delivery*.
@@ -521,3 +521,27 @@ Seluruh perubahan terbaru dari tim (termasuk restrukturisasi oleh Rey serta peng
    - What-If simulator berjalan instan (`< 1 ms`) di client-side (`fe/src/lib/whatIfEngine.ts`) dengan paritas 100% terhadap backend.
    - `resolveGeminiModel()` otomatis menormalisasi alias model lama (`gemini-2.5-*`, `gemini-2.0-*`, `gemini-1.5-*`) ke `gemini-4-hydrogen` dan menjaga pesan *trace* tetap ramah pemilik toko.
    - Optimasi Supabase pool (`connection_limit=5`, `pool_timeout=20`, auto `pgbouncer=true` di port `6543`), cache terpusat `CachedStoreRepository` (TTL 60 detik + *in-flight deduplication*), agregasi SQL `getOrderAnalyticsSummary()` untuk Dashboard, eliminasi N+1 (`getApprovalsByRunIds`) & `latest_run_detail` untuk `/agent`, serta optimasi penulisan log tool pada `Full Audit`.
+
+---
+
+## 11. Addendum Sinkronisasi v2.2 (Pembaruan 28 Desember 2026 · Commit `b87b568`)
+
+Ringkasan keputusan produk, arsitektur AI, dan pengerasan produksi yang telah diimplementasikan serta diverifikasi pada `main` (`b87b568`):
+
+1. **Penajaman Target 1 Pelanggan Utama (*Sweet Spot* UMKM F&B):**
+   - Menetapkan fokus segmen pada **UMKM F&B berkembang skala 1 sampai 5 cabang (50 sampai 300+ transaksi/hari)** yang sudah memakai POS digital & aplikasi pesan antar tetapi belum memiliki tim data atau ERP *enterprise* (menghindari jaringan ratusan cabang dan warung manual).
+2. **Keputusan Skala Dataset (60 Hari Bawaan, Siap 365 Hari Riil):**
+   - Dataset bawaan (*golden seed*) dipertahankan pada **60 hari (4.800 orders, ~9.360 `order_items`)** untuk menjaga stabilitas *query* Supabase/Vercel serta validitas 7 tes *Golden Benchmark*. Tidak diganti ke 1 tahun dummy agar evaluasi ML tidak sekadar menghafal generator sintetis.
+   - Mesin Local ML & impor CSV POS tetap mendukung jendela historis dinamis **30 sampai 365 hari** bila pemilik mengunggah data transaksi riil yang lebih panjang.
+3. **Upgrade Local ML ke Auto-Tuned Holt 80/20:**
+   - Menghilangkan parameter statis $\alpha = 0{,}35, \beta = 0{,}15$. Untuk seri $\ge 10$ hari, `forecastIngredientDemand()` menjalankan *grid search* 20 pasangan $(\alpha, \beta)$ menggunakan pemisahan kronologis **80% latih / 20% uji** dan membandingkan akurasi **MAPE / RMSE** terhadap *Naive Weekday/Weekend Baseline*.
+4. **Penguatan Orkestrator Agen AI & Reliabilitas Kuota:**
+   - Menaikkan `timeoutMs` (`8s` -> `25s`), `maxTurns` (`6` -> `8`), menambahkan *short-circuit* pasca-`stage_store_actions` (menghemat 1 putaran LLM dan mencegah timeout akhir menimpa draf Gemini), serta *pre-fetch* `DATA AWAL TERVERIFIKASI` (`analyze_menu_roles`/`analyze_hourly_traffic` atau `scan_inventory_radar`).
+   - Menambahkan **rotasi *multi-model fallback*** otomatis (`gemini-4-hydrogen` -> `gemini-3.6-flash` -> `gemini-3.5-flash-lite`, dapat diatur melalui `GEMINI_FALLBACK_MODELS`) dengan *pinning* per sesi dan ***cooldown* 5 menit** di memori saat model terkena `429`/`RESOURCE_EXHAUSTED`. Untuk Free Tier dan pengujian Preliminary direkomendasikan `GEMINI_MODEL=gemini-3.5-flash-lite` (500 RPD, latensi rendah).
+   - Parser prompt (`extractSpikedTargets`) kini mendukung **kenaikan persen (`10%`)**, **multi-bahan** lintas prompt awal dan catatan `(Re-plan: ...)`, serta sinonim bahan (`chocolat` -> `cokelat`).
+   - Akumulasi pengecualian re-plan lintas rantai `parentRunId` mencegah *ping-pong* (`M03 <-> M08`), ditambah `isPureScenarioUpdateReason()` agar penambahan kondisi harga baru (mis. *"coklat harga naik jadi 10%"*) tidak memblokir menu *upsell* yang masih valid.
+5. **Keamanan Satuan, Evaluasi Dinamis, Hardening Produksi & Bahasa:**
+   - Validasi dan input stok fisik kini aman untuk seluruh satuan (`ml`/`g` dibagi `1000`, `pcs`/`lbr` tetap utuh) dengan pembagi rentang hari aktual.
+   - Evaluasi Hari+3 (`evaluationService.ts`) sepenuhnya dinamis mengikuti katalog dan data live toko aktif (tanpa *hardcode* menu kopi).
+   - Produksi diperkeras dengan *rate limiter* (`15 req/menit` endpoint AI, `40 req/menit` auth & checkout publik), batas `express.json({ limit: '1mb' })`, dan kewajiban `AUTH_SECRET` pada `NODE_ENV=production`.
+   - Seluruh output Critic Agent, tren pasar R&D, evaluasi Hari+3, dan label panel ML diseragamkan ke Bahasa Indonesia.
