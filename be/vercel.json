@@ -5,6 +5,7 @@
     "sin1"
   ],
   "buildCommand": "npm run vercel-build",
+  "outputDirectory": "public",
   "functions": {
     "api/index.mjs": {
       "maxDuration": 30,
