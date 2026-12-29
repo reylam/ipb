@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
 import { Card, HeroCard, PageHeader, ProgressBar, usePageTitle } from '@/components/ds';
@@ -12,6 +12,7 @@ import { api, ApiError, type InventoryRadarItemDto, type MenuMatrixItemDto } fro
 
 /** Matrix tiles follow the axes: top = high margin, right = high popularity. */
 const QUADRANT_ORDER: MenuQuadrant[] = ['STAR', 'PLOWHORSE', 'PUZZLE', 'DOG'];
+const OVERVIEW_SCROLL_KEY = 'nalaris_overview_scroll_y';
 const RADAR_PREVIEW_COUNT = 4;
 const DECISION_PREVIEW_COUNT = 4;
 const TWO_COL = 'grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,607fr)_minmax(0,477fr)]';
@@ -75,14 +76,41 @@ export default function OverviewPage() {
   usePageTitle('Ringkasan');
   const { store } = useAuth();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
 
   const [promptText, setPromptText] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
-  const [detailQuadrant, setDetailQuadrant] = useState<MenuQuadrant | null>(null);
   const [showAllDecisions, setShowAllDecisions] = useState(false);
   const [showAllRadar, setShowAllRadar] = useState(false);
+  const shouldRestoreScrollRef = useRef(false);
+
+  const rawQuadrant = searchParams.get('quadrant');
+  const detailQuadrant: MenuQuadrant | null =
+    rawQuadrant && QUADRANT_ORDER.includes(rawQuadrant as MenuQuadrant)
+      ? (rawQuadrant as MenuQuadrant)
+      : null;
+
+  const saveOverviewScroll = () => {
+    try {
+      sessionStorage.setItem(OVERVIEW_SCROLL_KEY, String(Math.max(0, Math.round(window.scrollY))));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const openQuadrant = (quadrant: MenuQuadrant) => {
+    saveOverviewScroll();
+    setSearchParams({ quadrant });
+    window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'auto' }));
+  };
+
+  const closeQuadrant = () => {
+    shouldRestoreScrollRef.current = true;
+    setSearchParams({});
+  };
 
   const overviewQuery = useQuery({
     queryKey: ['overview', store?.id],
@@ -103,6 +131,7 @@ export default function OverviewPage() {
       trigger_text: string;
     }) => api.createAgentRun(params),
     onSuccess: async (res) => {
+      saveOverviewScroll();
       setInputError(null);
       setPromptText('');
       await queryClient.invalidateQueries({ queryKey: ['overview'] });
@@ -144,6 +173,26 @@ export default function OverviewPage() {
   const matrix = data?.menu_matrix;
   const pendingRunId = data?.pending_approval_run_id ?? null;
 
+  useEffect(() => {
+    if (detailQuadrant || !data) return;
+    if (!shouldRestoreScrollRef.current && navigationType !== 'POP') return;
+    shouldRestoreScrollRef.current = false;
+    try {
+      const saved = Number(sessionStorage.getItem(OVERVIEW_SCROLL_KEY) ?? '');
+      if (Number.isFinite(saved) && saved > 0) {
+        const restore = () => window.scrollTo({ top: saved, behavior: 'auto' });
+        const rafId = window.requestAnimationFrame(restore);
+        const timerId = window.setTimeout(restore, 100);
+        return () => {
+          window.cancelAnimationFrame(rafId);
+          window.clearTimeout(timerId);
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [detailQuadrant, data, navigationType]);
+
   const header = (
     <PageHeader
       title="Ringkasan"
@@ -173,7 +222,10 @@ export default function OverviewPage() {
             </button>
             <button
               type="button"
-              onClick={() => navigate(pendingRunId ? `/agent/${pendingRunId}` : '/agent')}
+              onClick={() => {
+                saveOverviewScroll();
+                navigate(pendingRunId ? `/agent/${pendingRunId}` : '/agent');
+              }}
               className="n-btn-primary px-8"
             >
               Tinjau keputusan
@@ -320,7 +372,7 @@ export default function OverviewPage() {
               ))
             )}
           </div>
-          <button type="button" onClick={() => setDetailQuadrant(null)} className="n-btn-primary mt-2 w-full">
+          <button type="button" onClick={closeQuadrant} className="n-btn-primary mt-2 w-full">
             Kembali ke Ringkasan
           </button>
         </Card>
@@ -338,6 +390,7 @@ export default function OverviewPage() {
   );
 
   const investigate = (ing: InventoryRadarItemDto) => {
+    saveOverviewScroll();
     const match = data.anomalies.find((a) => a.title.toLowerCase().includes(ing.name.toLowerCase()));
     runMutation.mutate({
       trigger_type: 'WATCHDOG',
@@ -365,7 +418,10 @@ export default function OverviewPage() {
           pendingRunId ? (
             <button
               type="button"
-              onClick={() => navigate(`/agent/${pendingRunId}`)}
+              onClick={() => {
+                saveOverviewScroll();
+                navigate(`/agent/${pendingRunId}`);
+              }}
               className="n-btn-lime h-12 whitespace-nowrap px-8"
             >
               Tinjau promo
@@ -589,7 +645,7 @@ export default function OverviewPage() {
                   <button
                     key={q}
                     type="button"
-                    onClick={() => setDetailQuadrant(q)}
+                    onClick={() => openQuadrant(q)}
                     className={cn(
                       'group flex h-[89px] items-center justify-between rounded-tile px-[17px] text-left transition-shadow hover:shadow-[0_6px_19px_rgba(15,23,42,0.08)]',
                       meta.bgClass

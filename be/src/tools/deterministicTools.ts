@@ -1,6 +1,7 @@
 import {
   classifyMenusKasavanaSmith,
   computeMenuEconomics,
+  computeSafeMode2MaxQuota,
   estimateTokens,
   evaluateChannelPromoSafety,
   evaluatePricingFloor,
@@ -543,9 +544,30 @@ export async function runFindUpsellCandidates(
 
   const approved: ApprovedUpsellCandidate[] = [];
   const rejected: RejectedCandidate[] = [];
+  const mode2ScoreByCode = new Map<
+    string,
+    {
+      optimisticDeltaRp: number;
+      moderateDeltaRp: number;
+      surplusQuota: number;
+      cappedByDemand: boolean;
+    }
+  >();
   const dteDays = args.dte_days ?? 1;
   const surplusQty = args.surplus_qty ?? 6000;
   const offpeakAnchorPerDay = cache.lastHourly?.offpeakAnchorQtyDay ?? 12;
+  let totalAnchorQty = 0;
+  for (const o of orders) {
+    for (const it of o.items) {
+      if (it.menuCode === anchor.code) {
+        totalAnchorQty += it.qty;
+      }
+    }
+  }
+  const anchorQtyPerDay =
+    totalAnchorQty > 0
+      ? Math.round(totalAnchorQty / 60)
+      : (cache.lastHourly?.avgDailyAnchorQty ?? 0);
 
   for (const cand of menus) {
     if (cand.code === anchor.code || !cand.isActive) continue;
@@ -645,8 +667,38 @@ export async function runFindUpsellCandidates(
         continue;
       }
 
-      const maxQuota = Math.max(1, Math.floor(surplusQty / overstockRec.qtyPerServing));
+      const quotaInfo = computeSafeMode2MaxQuota({
+        surplusQty,
+        qtyPerServing: overstockRec.qtyPerServing,
+        anchorQtyPerDay,
+        productionMode: cand.productionMode,
+      });
+      const maxQuota = Math.max(1, quotaInfo.maxQuota);
       const windowExpanded = offpeakAnchorPerDay * dteDays < maxQuota;
+
+      const sim = simulateMode2Overstock({
+        anchorQtyPerDay: Math.max(1, anchorQtyPerDay),
+        baselineCmTotalRp: 0,
+        surplusMl: surplusQty,
+        unitCostRpPerMl: args.overstock_ingredient_code
+          ? (unitCosts[args.overstock_ingredient_code] ?? 0)
+          : 0,
+        upsellMlPerServing: overstockRec.qtyPerServing,
+        upsellIncrementalNewCostRp: incrementalNewCostRp,
+        upsellPromoPriceRp: promoPriceRp,
+        dteDays,
+        productionMode: cand.productionMode,
+        maxQuotaOverride: maxQuota,
+      });
+      const optimisticDeltaRp =
+        sim.scenarios[sim.scenarios.length - 1]?.deltaVsBeforeRp ?? 0;
+      const moderateDeltaRp = sim.scenarios[1]?.deltaVsBeforeRp ?? 0;
+      mode2ScoreByCode.set(cand.code, {
+        optimisticDeltaRp,
+        moderateDeltaRp,
+        surplusQuota: quotaInfo.surplusQuota,
+        cappedByDemand: quotaInfo.cappedByDemand,
+      });
 
       approved.push({
         code: cand.code,
@@ -694,12 +746,30 @@ export async function runFindUpsellCandidates(
     }
   }
 
-  // Keep concise top 2 approved in Mode 1 (Butter Croissant & Extra Espresso Shot first)
+  // Mode 2: rank by highest projected net profit delta, then moderate delta, then stable code tie-breaker.
+  // Mode 1: keep M04 -> M05 preference for preset coffee store, then net contribution margin per serving.
+  const pref = (c: string) => (c === 'M03' ? 0 : c === 'M04' ? 1 : c === 'M05' ? 2 : 9);
   approved.sort((a, b) => {
-    const pref = (c: string) => (c === 'M03' ? 0 : c === 'M04' ? 1 : c === 'M05' ? 2 : 9);
-    return pref(a.code) - pref(b.code);
+    if (args.mode === 'MODE_2_OVERSTOCK') {
+      const sa = mode2ScoreByCode.get(a.code);
+      const sb = mode2ScoreByCode.get(b.code);
+      const optDiff = (sb?.optimisticDeltaRp ?? 0) - (sa?.optimisticDeltaRp ?? 0);
+      if (optDiff !== 0) return optDiff;
+      const modDiff = (sb?.moderateDeltaRp ?? 0) - (sa?.moderateDeltaRp ?? 0);
+      if (modDiff !== 0) return modDiff;
+      return pref(a.code) - pref(b.code);
+    }
+    const prefDiff = pref(a.code) - pref(b.code);
+    if (prefDiff !== 0) return prefDiff;
+    const cmA = a.promoPriceRp - a.fullHppRp;
+    const cmB = b.promoPriceRp - b.fullHppRp;
+    return cmB - cmA;
   });
   const topApproved = approved.slice(0, 2);
+  const topMode2Meta =
+    args.mode === 'MODE_2_OVERSTOCK' && topApproved[0]
+      ? mode2ScoreByCode.get(topApproved[0].code)
+      : undefined;
 
   const pricingFloorMode =
     args.mode === 'MODE_2_OVERSTOCK' && dteDays <= 2
@@ -759,9 +829,16 @@ export async function runFindUpsellCandidates(
     traceFacts: [
       `Lolos: ${topApproved.map((a) => `${a.name} (+Rp${a.promoPriceRp.toLocaleString('id-ID')})`).join(', ') || 'Tidak ada'}`,
       `Ditolak: ${rejected.map((r) => `${r.name} (${formatRejectReason(r.reason)})`).join(', ') || 'Tidak ada'}`,
+      ...(args.mode === 'MODE_2_OVERSTOCK' &&
+      topApproved[0] &&
+      topMode2Meta?.cappedByDemand
+        ? [
+            `Kuota ${topApproved[0].name} (PRE_BATCHED) dibatasi dari ${topMode2Meta.surplusQuota} menjadi ${topApproved[0].maxQuota} porsi agar selaras dengan penjualan harian (${anchorQtyPerDay} porsi/hari) dan mencegah penalti sisa produksi.`,
+          ]
+        : []),
       topApproved[0]?.windowExpanded
-        ? `Jam promo diperluas sepanjang hari (08.00–21.00 WIB) karena trafik jam sepi belum cukup menghabiskan kuota ${topApproved[0].maxQuota} porsi`
-        : 'Jendela jam promo difokuskan pada jam sepi (14.00–17.00 WIB)',
+        ? `Jam promo diperluas sepanjang hari (08.00-21.00 WIB) karena trafik jam sepi belum cukup menghabiskan kuota ${topApproved[0].maxQuota} porsi`
+        : 'Jendela jam promo difokuskan pada jam sepi (14.00-17.00 WIB)',
     ],
     traceRationale:
       'Semua kandidat wajib lolos 3 penyaringan utama (produk pendamping berbeda kategori, belum sering dibeli bareng, dan harga aman di atas biaya modal) serta penyesuaian kuota harian.',
@@ -840,6 +917,19 @@ export async function runSimulateProfitScenarios(
     }, 0);
 
     const anchorQtyPerDay = Math.round((qtyByMenu.get(args.anchor_menu_code) ?? 4800) / 60);
+    const matchedUpsell = cache.lastUpsell?.approved.find(
+      (a) => a.code === upsellCode
+    );
+    const safeQuota = computeSafeMode2MaxQuota({
+      surplusQty: surplusMl,
+      qtyPerServing: milkRec.qtyPerServing,
+      anchorQtyPerDay,
+      productionMode: upsellMenu.productionMode,
+    });
+    const effectiveMaxQuota =
+      args.max_quota ??
+      matchedUpsell?.maxQuota ??
+      (safeQuota.cappedByDemand ? safeQuota.maxQuota : undefined);
 
     const proj: Mode2ProjectionResult = simulateMode2Overstock({
       anchorQtyPerDay,
@@ -851,7 +941,7 @@ export async function runSimulateProfitScenarios(
       upsellPromoPriceRp: promoPriceRp,
       dteDays,
       productionMode: upsellMenu.productionMode,
-      maxQuotaOverride: args.max_quota,
+      maxQuotaOverride: effectiveMaxQuota,
     });
 
     const totalUsableQty = Math.round(cache.lastRadar?.usableStockMl ?? surplusMl);

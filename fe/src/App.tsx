@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, type ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ToastProvider } from '@/components/ui/Toast';
@@ -58,18 +58,84 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+const SCROLL_STORAGE_KEY = 'nalaris_scroll_positions';
+
+function readScrollPositions(): Record<string, number> {
+  try {
+    const raw = sessionStorage.getItem(SCROLL_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeScrollPosition(pathname: string, y: number): void {
+  try {
+    const map = readScrollPositions();
+    map[pathname] = Math.max(0, Math.round(y));
+    sessionStorage.setItem(SCROLL_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function ScrollManager() {
   const { pathname, hash } = useLocation();
+  const navigationType = useNavigationType();
+  const prevPathnameRef = useRef(pathname);
+
+  useEffect(() => {
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        writeScrollPosition(pathname, window.scrollY);
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      writeScrollPosition(pathname, window.scrollY);
+    };
+  }, [pathname]);
+
   useEffect(() => {
     if (hash) {
       const target = document.getElementById(hash.slice(1));
       if (target) {
         target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        prevPathnameRef.current = pathname;
         return;
       }
     }
+
+    const prevPathname = prevPathnameRef.current;
+    prevPathnameRef.current = pathname;
+
+    const isSameAgentSection =
+      prevPathname.startsWith('/agent') && pathname.startsWith('/agent');
+    if (isSameAgentSection) {
+      return;
+    }
+
+    if (navigationType === 'POP') {
+      const savedY = readScrollPositions()[pathname] ?? 0;
+      const restore = () => window.scrollTo({ top: savedY, behavior: 'auto' });
+      const rafId = window.requestAnimationFrame(restore);
+      const timerId = window.setTimeout(restore, 120);
+      return () => {
+        window.cancelAnimationFrame(rafId);
+        window.clearTimeout(timerId);
+      };
+    }
+
     window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [pathname, hash]);
+  }, [pathname, hash, navigationType]);
+
   return null;
 }
 

@@ -220,6 +220,7 @@ export function HeroCard({
   value,
   caption,
   photo,
+  photoSrc,
   badge,
   action,
   pill,
@@ -229,6 +230,8 @@ export function HeroCard({
   value: ReactNode;
   caption?: ReactNode;
   photo?: PhotoKey | null;
+  /** URL foto dinamis (mis. hasil menuPhoto()). Menggantikan prop photo bila diberikan. */
+  photoSrc?: string | null;
   /** @deprecated Stempel tidak dipakai di Page 1. */
   badge?: { top: string; bottom: string } | null;
   action?: ReactNode;
@@ -237,6 +240,7 @@ export function HeroCard({
   className?: string;
 }) {
   void badge;
+  const imgSrc = photoSrc ?? (photo ? PHOTOS[photo] : null);
   return (
     <section
       className={cn(
@@ -247,7 +251,7 @@ export function HeroCard({
       <div
         className={cn(
           'relative z-10 flex min-w-0 flex-1 flex-col justify-center px-[18px] py-5 sm:px-[30px] sm:py-6',
-          photo && 'pr-[124px] md:pr-[440px]'
+          imgSrc && 'pr-[124px] md:pr-[440px]'
         )}
       >
         {eyebrow && <p className="n-eyebrow text-[13px] sm:text-[16px]">{eyebrow}</p>}
@@ -265,9 +269,9 @@ export function HeroCard({
           </div>
         )}
       </div>
-      {photo && (
+      {imgSrc && (
         <div className="absolute inset-y-0 right-0 w-[110px] overflow-hidden rounded-card md:w-[403px]" aria-hidden="true">
-          <img src={PHOTOS[photo]} alt="" className="h-full w-full object-cover" loading="lazy" />
+          <img src={imgSrc} alt="" className="h-full w-full object-cover" loading="lazy" />
           {pill && (
             <span className="absolute bottom-5 right-7 hidden rounded-full bg-white px-9 py-2.5 text-[16px] font-bold text-n-navy md:inline-block">
               {pill}

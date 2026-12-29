@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { InMemoryStoreRepository } from '../src/repositories/inMemoryRepository.js';
 import {
   classifyMenusKasavanaSmith,
   computeFefoDeductionPlan,
   computeMenuEconomics,
+  computeSafeMode2MaxQuota,
   evaluatePricingFloor,
   simulateMode2Overstock,
 } from '../src/shared/index.js';
+import {
+  runFindUpsellCandidates,
+  type AgentContextCache,
+} from '../src/tools/deterministicTools.js';
 
 describe('Unit Test Ekonomi Deterministik (docs/test-plan.md Bagian 2)', () => {
   it('TC-ECON-01: Golden Benchmark Mode 2 — Fixture Terisolasi 2 Menu Bersusu eksak', () => {
@@ -229,5 +235,150 @@ describe('Unit Test Ekonomi Deterministik (docs/test-plan.md Bagian 2)', () => {
       { batchId: 'b1', batchCode: 'B', deductedQty: 200, newRemainingQty: 0, newStatus: 'DEPLETED' },
       { batchId: 'b2', batchCode: 'C', deductedQty: 100, newRemainingQty: 900, newStatus: 'AVAILABLE' },
     ]);
+  });
+
+  it('computeSafeMode2MaxQuota membatasi kuota PRE_BATCHED ke demand harian dan mencegah penalti minus', () => {
+    const quota = computeSafeMode2MaxQuota({
+      surplusQty: 6000,
+      qtyPerServing: 150,
+      anchorQtyPerDay: 25,
+      productionMode: 'PRE_BATCHED',
+    });
+    expect(quota.surplusQuota).toBe(40);
+    expect(quota.demandCap).toBe(10);
+    expect(quota.maxQuota).toBe(10);
+    expect(quota.cappedByDemand).toBe(true);
+
+    const sim = simulateMode2Overstock({
+      anchorQtyPerDay: 25,
+      baselineCmTotalRp: 200000,
+      surplusMl: 6000,
+      unitCostRpPerMl: 20,
+      upsellMlPerServing: 150,
+      upsellIncrementalNewCostRp: 5000,
+      upsellPromoPriceRp: 7000,
+      dteDays: 1,
+      productionMode: 'PRE_BATCHED',
+      maxQuotaOverride: quota.maxQuota,
+    });
+    expect(sim.scenarios[2]!.soldPortions).toBe(10);
+    expect(sim.scenarios[2]!.unusedPreBatchPenaltyRp).toBe(0);
+    expect(sim.scenarios[2]!.deltaVsBeforeRp).toBeGreaterThan(0);
+  });
+
+  it('computeSafeMode2MaxQuota edge cases: anchor 0, surplus 0, SMALL_BATCH_ON_DEMAND & override manual', () => {
+    const zeroAnchor = computeSafeMode2MaxQuota({
+      surplusQty: 6000,
+      qtyPerServing: 150,
+      anchorQtyPerDay: 0,
+      productionMode: 'PRE_BATCHED',
+    });
+    expect(zeroAnchor.maxQuota).toBe(1);
+    expect(Number.isNaN(zeroAnchor.maxQuota)).toBe(false);
+
+    const zeroSurplus = computeSafeMode2MaxQuota({
+      surplusQty: 0,
+      qtyPerServing: 150,
+      anchorQtyPerDay: 25,
+      productionMode: 'PRE_BATCHED',
+    });
+    expect(zeroSurplus.maxQuota).toBe(0);
+    expect(zeroSurplus.cappedByDemand).toBe(false);
+
+    const smallBatch = computeSafeMode2MaxQuota({
+      surplusQty: 6000,
+      qtyPerServing: 150,
+      anchorQtyPerDay: 25,
+      productionMode: 'SMALL_BATCH_ON_DEMAND',
+    });
+    expect(smallBatch.maxQuota).toBe(40);
+    expect(smallBatch.cappedByDemand).toBe(false);
+
+    // Override manual pemilik di atas demandCap tetap dihitung penaltinya secara jujur
+    const forced = simulateMode2Overstock({
+      anchorQtyPerDay: 25,
+      baselineCmTotalRp: 200000,
+      surplusMl: 6000,
+      unitCostRpPerMl: 20,
+      upsellMlPerServing: 150,
+      upsellIncrementalNewCostRp: 5000,
+      upsellPromoPriceRp: 7000,
+      dteDays: 1,
+      productionMode: 'PRE_BATCHED',
+      maxQuotaOverride: 40,
+    });
+    expect(forced.maxQuota).toBe(40);
+    expect(forced.scenarios[2]!.unusedPreBatchPenaltyRp).toBe(150000);
+  });
+
+  it('runFindUpsellCandidates Mode 2 meranking berdasarkan laba bersih tertinggi dan membatasi PRE_BATCHED', async () => {
+    const repo = new InMemoryStoreRepository();
+    await repo.loadPreset('mode_2_overstock', { clearFeedbackMemory: true });
+
+    // Buat kandidat berkode lebih akhir (M13) dengan laba bersih lebih tinggi daripada M03
+    await repo.createMenu({
+      code: 'M13',
+      name: 'Milk Tiramisu Cup',
+      category: 'DESSERT',
+      basePriceRp: 24000,
+      otherCostRp: 2000,
+      packagingCostRp: 500,
+      packagingIncludedInHpp: true,
+      productionMode: 'SMALL_BATCH_ON_DEMAND',
+      prepTimeMinutes: 4,
+      isActive: true,
+      recipes: [{ ingredientCode: 'ING-01', qtyPerServing: 150 }],
+    });
+
+    // Jadikan M03 PRE_BATCHED agar terlihat kuotanya otomatis terbatasi oleh demand harian (80 * 0.4 = 32)
+    const menus = await repo.getMenus();
+    const m03 = menus.find((m) => m.code === 'M03')!;
+    await repo.updateMenu(m03.id, { productionMode: 'PRE_BATCHED' });
+
+    const cache: AgentContextCache = {};
+    const result = await runFindUpsellCandidates(
+      repo,
+      {
+        mode: 'MODE_2_OVERSTOCK',
+        anchor_menu_code: 'M01',
+        overstock_ingredient_code: 'ING-01',
+        surplus_qty: 6000,
+        dte_days: 1,
+      },
+      cache
+    );
+
+    const approved = result.compactOutput.approved_candidates as {
+      code: string;
+      max_quota: number;
+    }[];
+    expect(approved.length).toBe(2);
+    expect(approved[0]!.code).toBe('M13');
+    // M06 (MADE_TO_ORDER) mengalahkan M03 (PRE_BATCHED) pada skenario moderat karena tanpa penalti sisa batch
+    expect(approved[1]!.code).toBe('M06');
+
+    // Saat M13 dan M06 dikecualikan, M03 (PRE_BATCHED) tetap dibatasi kuotanya sesuai penjualan harian (80 * 0.4 = 32)
+    const m03Only = await runFindUpsellCandidates(
+      repo,
+      {
+        mode: 'MODE_2_OVERSTOCK',
+        anchor_menu_code: 'M01',
+        overstock_ingredient_code: 'ING-01',
+        surplus_qty: 6000,
+        dte_days: 1,
+        excluded_menu_codes: ['M13', 'M06'],
+      },
+      {}
+    );
+    const m03Approved = m03Only.compactOutput.approved_candidates as {
+      code: string;
+      max_quota: number;
+    }[];
+    expect(m03Approved).toHaveLength(1);
+    expect(m03Approved[0]!.code).toBe('M03');
+    expect(m03Approved[0]!.max_quota).toBe(32);
+    expect(
+      m03Only.traceFacts.some((f) => f.includes('dibatasi dari 40 menjadi 32 porsi'))
+    ).toBe(true);
   });
 });

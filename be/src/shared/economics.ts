@@ -200,6 +200,44 @@ export function evaluatePricingFloor(params: {
  * and full 12-menu live dataset (16 L/day, 22 L stock), both yield 6 L surplus,
  * max_quota 40, and identical net profit deltas (+Rp28k / +Rp56k / +Rp112k).
  */
+export function computeSafeMode2MaxQuota(params: {
+  surplusQty: number;
+  qtyPerServing: number;
+  anchorQtyPerDay: number;
+  productionMode: ProductionMode;
+  maxConversionRate?: number;
+}): {
+  surplusQuota: number;
+  demandCap: number;
+  maxQuota: number;
+  cappedByDemand: boolean;
+} {
+  const surplusQuota =
+    params.qtyPerServing > 0 && params.surplusQty > 0
+      ? Math.floor(params.surplusQty / params.qtyPerServing)
+      : 0;
+  const rate = params.maxConversionRate ?? 0.4;
+  const demandCap = Math.max(
+    1,
+    Math.round(Math.max(0, params.anchorQtyPerDay) * rate)
+  );
+  if (params.productionMode === 'PRE_BATCHED' && surplusQuota > 0) {
+    const maxQuota = Math.min(surplusQuota, demandCap);
+    return {
+      surplusQuota,
+      demandCap,
+      maxQuota,
+      cappedByDemand: maxQuota < surplusQuota,
+    };
+  }
+  return {
+    surplusQuota,
+    demandCap,
+    maxQuota: surplusQuota,
+    cappedByDemand: false,
+  };
+}
+
 export function simulateMode2Overstock(params: {
   anchorQtyPerDay: number;
   baselineCmTotalRp: number;
