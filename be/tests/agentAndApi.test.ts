@@ -314,8 +314,8 @@ describe('Agent Behavior, Token Audit, HITL, Watchdog & Edge Cases', () => {
     const evalRes = await request(app)
       .get(`/api/evaluations/${mod.body.approval_id}`)
       .expect(200);
-    expect(evalRes.body.is_simulation).toBe(true);
-    expect(evalRes.body.banner_label).toContain('DAY+3 SIMULATION');
+    expect(evalRes.body.is_simulation).toBe(false);
+    expect(evalRes.body.banner_label).toContain('Data transaksi nyata');
   });
 
   it('TC-EDGE-02: Simulasi jam Storefront mengaktifkan promo jam sepi hanya pada 14-17 WIB', async () => {
@@ -1229,7 +1229,7 @@ describe('Agent Behavior, Token Audit, HITL, Watchdog & Edge Cases', () => {
     expect(llmCalls).toBe(3);
     expect(run.body.used_fallback).toBe(false);
     expect(run.body.status).toBe('PENDING_APPROVAL');
-    expect(run.body.approval.proposed_payload.headline).toBe('Mode Cepat: Lindungi Margin M01');
+    expect(run.body.approval.proposed_payload.headline).toBe('Mode Cepat: Lindungi Margin Es Kopi Susu Aren');
   });
 
   it('429 cooldown skips exhausted Gemini model on subsequent run immediately', async () => {

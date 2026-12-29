@@ -93,7 +93,7 @@ flowchart LR
 | 9 | `upsell_rules` | `upsell_rules` | Tetap, aturan *smart upsell* (`max_quota`, `used_quota`, `promo_price`, jam aktif) |
 | 10 | `agent_runs` | `agent_runs` | Tetap, siklus investigasi, mode, `parent_run_id` (*re-plan*), metrik token |
 | 11 | `agent_tool_logs` | `agent_tool_logs` | Tetap · *Agent Trace* terstruktur buatan sistem per langkah *tool* |
-| 12 | `approval_requests` | `approval_requests` + **`promo_evaluations`** | Disatukan, keputusan HITL + cek stok fisik 1 menit + edit kuota + kolom `evaluation_snapshot_json` (Simulasi Hari+3) |
+| 12 | `approval_requests` | `approval_requests` + **`promo_evaluations`** | Disatukan, keputusan HITL + cek stok fisik 1 menit + edit kuota + kolom `evaluation_snapshot_json` (snapshot evaluasi Hari+3 dari transaksi nyata, disimpan saat jendela 3 hari selesai) |
 
 ### 2.2 Diagram ERD (`erDiagram`)
 
@@ -974,14 +974,20 @@ Base URL produksi: `/api`. Format error standar: `{ "error": { "code": "VALIDATI
 | Method & Path | Fungsi | Status Sukses | Status Error Utama |
 |---|---|---|---|
 | `GET /api/health` | *Health check* server & koneksi DB | `200 OK` | `503` (DB putus) |
-| `POST /api/presets/:mode/load` | *Scenario Preset Loader* (`mode_1_cost_spike`, `mode_2_overstock`, `baseline_reset`; body opsional `{ "clear_feedback_memory": true }`) | `200 OK` | `400` (mode invalid) |
+| `POST /api/presets/:mode/load` | **Hanya mode uji / lokal tanpa login (tidak didaftarkan di production).** *Scenario Preset Loader* (`mode_1_cost_spike`, `mode_2_overstock`, `baseline_reset`; body opsional `{ "clear_feedback_memory": true }`) | `200 OK` | `400` (mode invalid) |
 | `GET /api/dashboard/overview` | Ringkasan Radar Stok DOI/DTE, **`anomalies[]` (*Proactive Anomaly Watchdog*)**, Matriks 4 Kuadran Kasavana-Smith, Katalog 12 Menu & BOM | `200 OK` | `500` |
 | `POST /api/agent/runs` | Memulai siklus investigasi agen (teks bebas atau preset) | `202 Accepted` | `400` (input invalid/negatif) |
 | `GET /api/agent/runs/:runId` | *Polling* (`800 ms`) status, *Agent Trace*, proposal HITL, & token metrics | `200 OK` | `404` |
-| `POST /api/agent/runs/:runId/decision` | Keputusan HITL (`APPROVE`, `MODIFY_APPROVE`, `REJECT`) + opsional `trigger_replan` | `200 OK` | `400` / `409` (stok fisik 0 atau sudah diputuskan) |
-| `GET /api/storefront/config?simHour=15` | Menu, banner promo aktif sesuai `simHour`, *upsell rules* dengan `remaining_quota > 0` | `200 OK` | `400` |
-| `POST /api/storefront/checkout` | *Checkout* atomik *Mock Storefront* + pengurangan `used_quota` aman *race condition* + **FEFO *auto-deduction* stok `ingredient_batches`** | `201 Created` | `409` (kuota promo habis) |
-| `GET /api/evaluations/:approvalId` | Laporan Evaluasi Hari+3 (Simulasi deterministik dengan `is_simulation: true`) | `200 OK` | `404` |
+| `POST /api/agent/runs/:runId/decision` | Keputusan HITL (`APPROVE`, `MODIFY_APPROVE`, `REJECT`) + opsional `trigger_replan`. Bila Telegram tertaut, chat diberi kabar keputusan dari web | `200 OK` | `400` / `409` (stok fisik 0 atau sudah diputuskan) |
+| `POST /api/agent/sweep` | Agen proaktif untuk toko sendiri: watchdog, lalu agen menyusun saran (menunggu keputusan), lalu notifikasi Telegram. Status: `PROPOSED`, `PENDING_EXISTS`, `NO_ANOMALY`, `ALREADY_CHECKED`, `NO_PROPOSAL` | `200 OK` | `429` |
+| `GET\|POST /api/cron/agent-sweep` | Pengecekan terjadwal semua toko. Wajib `Authorization: Bearer <CRON_SECRET>`; `404` bila `CRON_SECRET` kosong | `200 OK` | `401` / `404` |
+| `GET /api/notifications/telegram` | Status bot dan tautan chat toko (`configured`, `linked`, `telegram_username`) | `200 OK` | `401` |
+| `POST /api/notifications/telegram/link` | Membuat tautan `t.me/<bot>?start=<token>` sekali pakai (berlaku 15 menit, disimpan sebagai hash SHA-256) | `200 OK` | `503` (bot belum diatur) / `502` |
+| `POST /api/notifications/telegram/test` · `DELETE /api/notifications/telegram` | Kirim pesan uji · lepas tautan | `200 OK` | `409` (belum tertaut) / `503` |
+| `POST /api/telegram/webhook` | Update bot (perintah `/start`, `/status`, `/cek`, `/lepas` dan tombol Setujui/Tolak). Wajib header `X-Telegram-Bot-Api-Secret-Token` | `200 OK` | `401` / `404` / `503` |
+| `GET /api/storefront/config?simHour=15` | **Hanya mode uji / lokal tanpa login.** Menu, banner promo aktif sesuai `simHour`, *upsell rules* dengan `remaining_quota > 0` | `200 OK` | `400` |
+| `POST /api/storefront/checkout` | **Hanya mode uji / lokal tanpa login; production memakai `/api/toko/:slug/checkout` (jam & kanal ditentukan server).** *Checkout* atomik *Mock Storefront* + pengurangan `used_quota` aman *race condition* + **FEFO *auto-deduction* stok `ingredient_batches`** | `201 Created` | `409` (`QUOTA_EXHAUSTED`, `OUT_OF_STOCK` bila stok bahan kurang, `MENU_UNAVAILABLE` untuk menu nonaktif, `UPSELL_ANCHOR_MISSING` bila harga upsell diklaim tanpa menu jangkar) |
+| `GET /api/evaluations/:approvalId` | Laporan Evaluasi Hari+3 dari transaksi nyata sejak keputusan (`is_simulation: false`, status `NO_DATA` bila belum ada pesanan) | `200 OK` | `404` |
 
 ### Contoh Payload Kritis
 
@@ -1047,7 +1053,7 @@ flowchart TD
     CHECK -->|"Reject + Alasan"| REPLAN["State Tidak Berubah -> Opsi Re-plan"]
     REPLAN --> HITL
     ACTIVE --> SHOP
-    ACTIVE --> EVAL["4. Evaluasi Pasca-Promo (Simulasi Hari+3)"]
+    ACTIVE --> EVAL["4. Evaluasi Pasca-Promo (Transaksi Nyata Hari+3)"]
 ```
 
 ### 7.3 Blueprint Blok Layout 4 Halaman Utama
@@ -1065,7 +1071,7 @@ flowchart TD
    * *Control Bar Demo:* **Simulasi Jam Operasional (`08:00` – `21:00 WIB`)** dengan tombol cepat `09:00 (Ramai)` vs `15:00 (Sepi)` agar aturan jam Mode 1 langsung terbukti.
    * **Katalog Grid Menu** (dengan badge diskon jam sepi / harga reguler) + **Cart Sidebar**.
    * ***Smart Upsell Drawer*** (muncul otomatis saat *anchor* masuk keranjang): menampilkan nama promo, harga spesial, **hitung mundur kuota (`Sisa 40 / 40`)**, tombol *Tambah ke Keranjang*, dan otomatis tersembunyi saat `remaining_quota = 0`.
-4. **Halaman 4 · *Evaluasi Pasca-Promo (Simulasi Hari+3)***
+4. **Halaman 4 · *Evaluasi Pasca-Promo (Transaksi Nyata Hari+3)***
    * **Banner Permanen (kuning/biru jelas):** **`DATA SIMULASI PASCA-EKSEKUSI (HARI+3) · Bukan transaksi riil 3 hari`**.
    * 4 Kartu Perbandingan Proyeksi vs Realisasi: Konversi *Upsell*, *Waste* Terselamatkan (L & Rp), *Blended Margin*, dan Status Anti-Kanibalisasi (`AMAN` / `WASPADA`).
 
@@ -1182,5 +1188,34 @@ Hasil audit (`score 0–100`, `verdict: PASS | REVISED_AND_PASS`, daftar revisi)
 - **Evaluasi Hari+3 Dinamis (`be/src/services/evaluationService.ts`):** `buildDay3Simulation(approval, context)` mengambil nama menu, satuan bahan, harga satuan, serta telemetri live dari toko aktif (tanpa *hardcode* menu kopi) dan disambungkan pada `GET /api/evaluations/:approvalId` maupun `GET /api/evaluations/export/pdf`.
 
 ### 11.4 Production Hardening & Rate Limiting (`be/src/lib/rateLimiter.ts`, `be/src/lib/auth.ts`, `be/src/app.ts`)
-- **Sliding-Window Rate Limiter** (aktif otomatis pada mode produksi / `enableRateLimit = requireAuth`): mengembalikan `429 RATE_LIMITED` + header `Retry-After`. Batas default: **`15 req / 60s`** untuk `POST /api/agent/runs` dan `POST /api/rnd/ideate`, serta **`40 req / 60s`** untuk `/api/auth/login`, `/api/auth/register`, `/api/toko/:slug/checkout`, dan `/api/storefront/checkout`.
+- **Sliding-Window Rate Limiter** (aktif otomatis pada mode produksi / `enableRateLimit = requireAuth`): mengembalikan `429 RATE_LIMITED` + header `Retry-After`. Batas default: **`15 req / 60s`** untuk `POST /api/agent/runs` dan `POST /api/rnd/ideate`, **`10 req / 60s`** untuk `/api/auth/login` dan `/api/auth/register`, serta **`40 req / 60s`** untuk `/api/toko/:slug/checkout` dan `/api/integrations/pos/sync`. Catatan: penyimpanan hitungan bersifat in-memory per instance, sehingga pada serverless batasnya berlaku per instance.
 - **Payload & Secret Guard:** `express.json({ limit: '1mb' })` diterapkan di seluruh API, dan `getSecret()` di `be/src/lib/auth.ts` melempar error startup apabila `AUTH_SECRET` kosong saat `NODE_ENV=production`.
+
+## 12. Agen Proaktif + Human-in-the-Loop via Telegram (29 Desember 2026)
+
+### 12.1 Alur
+```
+Jadwal (Vercel Cron 07.00 WIB) / tombol "Cek toko sekarang" / perintah /cek
+  -> watchdog (detectStoreAnomalies) per toko
+  -> prioritas: margin menu penarik tergerus, lalu surplus dengan DTE terdekat (maks. 2 percobaan)
+  -> agen menyusun saran (ApprovalRequest PENDING_APPROVAL), promo masih DRAFT_STAGED
+  -> notifikasi Telegram: ringkasan + tombol [Setujui] [Tolak] [Ubah kuota di web]
+Tombol Telegram  --+
+                   +--> storeRepo.applyHitlDecision (fungsi yang sama) --> promo ACTIVE di toko
+Tombol web     ----+
+```
+- **Satu sumber kebenaran:** Telegram dan web memanggil `applyHitlDecision` yang sama. Klaim atomik `PENDING_APPROVAL` menjamin hanya satu keputusan diterima; kanal lain mendapat `ALREADY_DECIDED` dan pesan Telegram diperbarui ke status terkini.
+- **Agen tidak pernah mengaktifkan promo sendiri.** Saran tanpa aksi (tanpa upsell, atau mode surplus tanpa pasangan) tidak dikirim; run-nya ditutup `COMPLETED_READONLY` sebagai laporan, bukan penolakan, agar memori umpan balik agen tidak tercemar.
+- **Anti-spam:** anomali yang sama tidak diperiksa ulang dalam 20 jam; tidak ada saran baru selama masih ada saran layak yang menunggu keputusan.
+- **Penolakan dari Telegram** memakai tiga alasan cepat yang tersimpan sebagai `rejection_reason`, sehingga ikut menjadi memori agen untuk saran berikutnya.
+
+### 12.2 Keamanan
+- Tautan chat memakai token acak 24 byte sekali pakai (15 menit), disimpan sebagai hash SHA-256, hanya dari chat pribadi. Satu chat hanya tertaut ke satu toko.
+- Webhook menolak update tanpa header secret yang cocok (`TELEGRAM_WEBHOOK_SECRET`, dibandingkan *timing-safe*). Endpoint cron memakai `CRON_SECRET`.
+- Keputusan dari Telegram dibatasi ke toko milik chat tersebut (`forStore(storeId)`), sehingga `run_id` toko lain menghasilkan `RUN_NOT_FOUND`.
+
+### 12.3 Data & Konfigurasi
+- Tabel baru `telegram_links` (`prisma/sql/20261229_telegram_links.sql`, aditif). Selama tabel belum dibuat, tautan disimpan sementara di memori proses.
+- Env: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` (opsional), `TELEGRAM_WEBHOOK_SECRET`, `APP_BASE_URL`, `CRON_SECRET`. Tanpa token, fitur Telegram nonaktif dan alur web tetap berjalan.
+- Lokal tanpa URL publik: `npm run telegram:poll` (long polling, diteruskan ke webhook lokal). Produksi: `npm run telegram:webhook -- --url https://<api>`.
+- Vercel Hobby membatasi cron sekali sehari; untuk pengecekan per jam gunakan penjadwal eksternal yang memanggil `/api/cron/agent-sweep` dengan header secret.

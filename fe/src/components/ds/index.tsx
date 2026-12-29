@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import photoLatte from '@/assets/photo-latte-croissant.webp';
@@ -159,37 +159,198 @@ export interface PillTabItem {
   onClick?: () => void;
 }
 
+export interface IndicatorRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const SLIDING_GROUP_CACHE = new Map<string, { rect: IndicatorRect; at: number }>();
+
+/**
+ * Mengukur posisi item aktif untuk indikator geser kiri/kanan (underline tab maupun pill chip).
+ * Bila groupKey sama di halaman berbeda (mis. Katalog <-> R&D), animasi tetap meluncur dari tab sebelumnya.
+ */
+export function useSlidingIndicator<T extends HTMLElement = HTMLDivElement>(
+  activeKey: string | null,
+  groupKey?: string
+) {
+  const containerRef = useRef<T | null>(null);
+  const itemRefs = useRef(new Map<string, HTMLElement>());
+  const [rect, setRect] = useState<IndicatorRect | null>(null);
+  const [animate, setAnimate] = useState(false);
+  const hasMeasuredRef = useRef(false);
+  const prevKeyRef = useRef<string | null>(activeKey);
+  const lastMeasuredRef = useRef<IndicatorRect | null>(null);
+
+  const setItemRef = useCallback((key: string, el: HTMLElement | null) => {
+    if (el) itemRefs.current.set(key, el);
+    else itemRefs.current.delete(key);
+  }, []);
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    const activeEl = activeKey ? itemRefs.current.get(activeKey) ?? null : null;
+    if (!container || !activeEl) {
+      setRect(null);
+      return;
+    }
+
+    const measure = (): IndicatorRect => ({
+      left: activeEl.offsetLeft,
+      top: activeEl.offsetTop,
+      width: activeEl.offsetWidth,
+      height: activeEl.offsetHeight,
+    });
+
+    const next = measure();
+    lastMeasuredRef.current = next;
+    let raf1 = 0;
+    let raf2 = 0;
+
+    if (!hasMeasuredRef.current) {
+      hasMeasuredRef.current = true;
+      prevKeyRef.current = activeKey;
+      const cached = groupKey ? SLIDING_GROUP_CACHE.get(groupKey) : undefined;
+      const isFreshCrossRoute =
+        cached &&
+        Date.now() - cached.at < 1500 &&
+        (cached.rect.left !== next.left ||
+          cached.rect.top !== next.top ||
+          cached.rect.width !== next.width);
+
+      if (isFreshCrossRoute) {
+        setAnimate(false);
+        setRect(cached.rect);
+        raf1 = window.requestAnimationFrame(() => {
+          raf2 = window.requestAnimationFrame(() => {
+            setAnimate(true);
+            setRect(next);
+          });
+        });
+      } else {
+        setAnimate(false);
+        setRect(next);
+      }
+    } else if (prevKeyRef.current !== activeKey) {
+      prevKeyRef.current = activeKey;
+      setAnimate(true);
+      setRect(next);
+    } else {
+      setAnimate(false);
+      setRect(next);
+    }
+
+    if (groupKey) {
+      SLIDING_GROUP_CACHE.set(groupKey, { rect: next, at: Date.now() });
+    }
+
+    const syncWithoutAnim = () => {
+      const updated = measure();
+      const prev = lastMeasuredRef.current;
+      if (
+        prev &&
+        prev.left === updated.left &&
+        prev.top === updated.top &&
+        prev.width === updated.width &&
+        prev.height === updated.height
+      ) {
+        return;
+      }
+      lastMeasuredRef.current = updated;
+      setAnimate(false);
+      setRect(updated);
+      if (groupKey) {
+        SLIDING_GROUP_CACHE.set(groupKey, { rect: updated, at: Date.now() });
+      }
+    };
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncWithoutAnim) : null;
+    ro?.observe(container);
+    ro?.observe(activeEl);
+    let cancelled = false;
+    document.fonts?.ready.then(() => {
+      if (!cancelled) syncWithoutAnim();
+    });
+
+    return () => {
+      cancelled = true;
+      if (raf1) window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+      ro?.disconnect();
+    };
+  }, [activeKey, groupKey]);
+
+  useEffect(() => {
+    return () => {
+      if (!groupKey) return;
+      const existing = SLIDING_GROUP_CACHE.get(groupKey);
+      if (existing) {
+        SLIDING_GROUP_CACHE.set(groupKey, { rect: existing.rect, at: Date.now() });
+      }
+    };
+  }, [groupKey]);
+
+  return { containerRef, setItemRef, rect, animate };
+}
+
 /** Tab bergaris bawah (Page 1). Nama tetap PillTabs agar pemanggil lama tidak berubah. */
 export function PillTabs({ items, className }: { items: PillTabItem[]; className?: string }) {
+  const activeKey = items.find((item) => item.active)?.key ?? null;
+  const groupKey = items.map((item) => item.key).join('|');
+  const { containerRef, setItemRef, rect, animate } = useSlidingIndicator<HTMLElement>(activeKey, groupKey);
+
   return (
     <nav
+      ref={containerRef}
       className={cn(
-        'no-scrollbar -mx-[18px] flex gap-7 overflow-x-auto border-b border-n-divider px-[18px] sm:mx-0 sm:gap-10 sm:px-0',
+        'no-scrollbar relative -mx-[18px] flex gap-7 overflow-x-auto border-b border-n-divider px-[18px] sm:mx-0 sm:gap-10 sm:px-0',
         className
       )}
       aria-label="Sub navigasi"
     >
-      {items.map((item) =>
-        item.to ? (
+      {items.map((item) => {
+        const cls = cn(
+          'n-tab active:transform-none',
+          item.active && 'font-bold text-n-royal hover:text-n-royal'
+        );
+        return item.to ? (
           <Link
             key={item.key}
+            ref={(el) => setItemRef(item.key, el)}
             to={item.to}
             aria-current={item.active ? 'page' : undefined}
-            className={item.active ? 'n-tab-on' : 'n-tab'}
+            className={cls}
           >
             {item.label}
           </Link>
         ) : (
           <button
             key={item.key}
+            ref={(el) => setItemRef(item.key, el)}
             type="button"
             onClick={item.onClick}
             aria-pressed={item.active}
-            className={item.active ? 'n-tab-on' : 'n-tab'}
+            className={cls}
           >
             {item.label}
           </button>
-        )
+        );
+      })}
+      {rect && (
+        <span
+          aria-hidden="true"
+          style={{
+            width: rect.width,
+            transform: `translate3d(${rect.left}px, 0, 0)`,
+            transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+          className={cn(
+            'pointer-events-none absolute bottom-0 left-0 h-[3px] rounded-full bg-n-royal will-change-transform motion-reduce:transition-none',
+            animate && 'transition-[transform,width] duration-300'
+          )}
+        />
       )}
     </nav>
   );
@@ -197,17 +358,46 @@ export function PillTabs({ items, className }: { items: PillTabItem[]; className
 
 /** Pilihan bulat untuk memilih data di dalam halaman (bukan navigasi). */
 export function ChoiceChips({ items, className }: { items: PillTabItem[]; className?: string }) {
+  const activeKey = items.find((item) => item.active)?.key ?? null;
+  const layoutKey = items.map((item) => item.key).join('|');
+  const { containerRef, setItemRef, rect, animate } = useSlidingIndicator(activeKey, `chips:${layoutKey}`);
+
   return (
-    <div className={cn('no-scrollbar -mx-[18px] flex gap-2 overflow-x-auto px-[18px] sm:mx-0 sm:flex-wrap sm:px-0', className)}>
+    <div
+      ref={containerRef}
+      className={cn(
+        'no-scrollbar relative -mx-[18px] flex gap-2 overflow-x-auto px-[18px] sm:mx-0 sm:flex-wrap sm:px-0',
+        className
+      )}
+    >
+      {rect && (
+        <span
+          aria-hidden="true"
+          style={{
+            width: rect.width,
+            height: rect.height,
+            transform: `translate3d(${rect.left}px, ${rect.top}px, 0)`,
+            transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+          className={cn(
+            'pointer-events-none absolute left-0 top-0 z-10 rounded-full bg-n-royal will-change-transform motion-reduce:transition-none',
+            animate && 'transition-[transform,width,height] duration-300'
+          )}
+        />
+      )}
       {items.map((item) => (
         <button
           key={item.key}
+          ref={(el) => setItemRef(item.key, el)}
           type="button"
           onClick={item.onClick}
           aria-pressed={item.active}
-          className={cn(item.active ? 'n-chip-on' : 'n-chip bg-white text-n-royal hover:bg-n-soft', 'px-6 sm:h-[41px] sm:px-[27px] sm:text-[17px] sm:font-medium', item.active && 'sm:font-bold')}
+          className={cn(
+            'n-chip bg-white px-6 active:transform-none sm:h-[41px] sm:px-[27px] sm:text-[17px] sm:font-medium',
+            item.active ? 'text-white sm:font-bold' : 'text-n-royal hover:bg-n-soft'
+          )}
         >
-          {item.label}
+          <span className="relative z-20 inline-flex items-center gap-1.5">{item.label}</span>
         </button>
       ))}
     </div>

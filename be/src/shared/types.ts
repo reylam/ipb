@@ -314,23 +314,34 @@ export interface AnomalyItem {
 
 export interface EvaluationMetricComparison {
   label: string;
+  /** Target/pembanding (proyeksi agen atau rata-rata 7 hari sebelum keputusan). */
   projected: string;
-  actualSimulated: string;
-  status: 'ON_TRACK' | 'ABOVE_TARGET' | 'WATCH';
+  /** Realisasi dari transaksi nyata pada jendela evaluasi. */
+  actual: string;
+  status: 'ON_TRACK' | 'ABOVE_TARGET' | 'WATCH' | 'NO_DATA';
 }
 
+/** Evaluasi pasca-keputusan dari transaksi nyata (bukan simulasi). Nilai null = data belum cukup. */
 export interface EvaluationReport {
   approvalId: string;
-  isSimulation: true;
+  isSimulation: false;
   bannerLabel: string;
   mode: AgentMode;
   horizonLabel: string;
+  isFinal: boolean;
+  windowStart: string;
+  windowEnd: string;
+  ordersInWindow: number;
+  revenueInWindowRp: number;
   upsellConversionProjectedPct: number;
-  upsellConversionActualPct: number;
+  upsellConversionActualPct: number | null;
+  upsellTakenCount: number;
   wasteSavedLiters: number;
   wasteSavedRp: number;
-  blendedMarginPct: number;
-  antiCannibalizationStatus: 'AMAN' | 'WASPADA';
+  blendedMarginPct: number | null;
+  baselineMarginPct: number | null;
+  regularSalesChangePct: number | null;
+  antiCannibalizationStatus: 'AMAN' | 'WASPADA' | 'BELUM_CUKUP_DATA';
   antiCannibalizationNote: string;
   metrics: EvaluationMetricComparison[];
 }

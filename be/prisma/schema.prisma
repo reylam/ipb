@@ -108,9 +108,25 @@ model Store {
   upsellRules      UpsellRule[]
   agentRuns        AgentRun[]
   approvalRequests ApprovalRequest[]
+  telegramLink     TelegramLink?
 
   @@index([ownerId])
   @@map("stores")
+}
+
+/// Chat Telegram pemilik yang menerima saran agen dan boleh memutuskan lewat tombol.
+/// Token tautan disimpan sebagai hash SHA-256 dan hanya berlaku singkat.
+model TelegramLink {
+  storeId       String    @id @map("store_id")
+  chatId        String?   @unique @map("chat_id")
+  username      String?
+  linkTokenHash String?   @unique @map("link_token_hash")
+  linkExpiresAt DateTime? @map("link_expires_at")
+  linkedAt      DateTime? @map("linked_at")
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+  store         Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@map("telegram_links")
 }
 
 model Ingredient {

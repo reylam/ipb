@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowUpRight, CalendarClock, Coffee, PackageCheck, ShieldCheck } from 'lucide-react';
-import { PHOTOS, usePageTitle } from '@/components/ds';
+import { PHOTOS, usePageTitle, useSlidingIndicator } from '@/components/ds';
 import { useAuth } from '@/context/AuthContext';
 import { formatRp } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -88,6 +88,7 @@ export default function LandingPage() {
   const { user, store } = useAuth();
   const [rate, setRate] = useState<(typeof RATES)[number]>(40);
   const [openStep, setOpenStep] = useState<string | null>('01');
+  const rateIndicator = useSlidingIndicator(String(rate));
 
   const addOnOrders = Math.round((SCENARIO.coffeeOrders * rate) / 100);
   const projected = addOnOrders * SCENARIO.addOnPrice;
@@ -284,19 +285,40 @@ export default function LandingPage() {
               <p className="mt-5 max-w-[440px] text-[16px] leading-[25px] text-[#DFEBFF] sm:mt-8 sm:text-[19px] sm:leading-[29px]">
                 {SCENARIO.extraCroissants} extra croissants. {SCENARIO.coffeeOrders} coffee orders. Choose how many customers add one.
               </p>
-              <div className="mt-6 grid grid-cols-3 gap-3 sm:mt-10 sm:flex" role="group" aria-label="Add-on rate">
+              <div
+                ref={rateIndicator.containerRef}
+                className="relative mt-6 grid grid-cols-3 gap-3 sm:mt-10 sm:flex"
+                role="group"
+                aria-label="Add-on rate"
+              >
+                {rateIndicator.rect && (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: rateIndicator.rect.width,
+                      height: rateIndicator.rect.height,
+                      transform: `translate3d(${rateIndicator.rect.left}px, ${rateIndicator.rect.top}px, 0)`,
+                      transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                    className={cn(
+                      'pointer-events-none absolute left-0 top-0 z-10 rounded-full bg-n-mint will-change-transform motion-reduce:transition-none',
+                      rateIndicator.animate && 'transition-[transform,width,height] duration-300'
+                    )}
+                  />
+                )}
                 {RATES.map((r) => (
                   <button
                     key={r}
+                    ref={(el) => rateIndicator.setItemRef(String(r), el)}
                     type="button"
                     aria-pressed={rate === r}
                     onClick={() => setRate(r)}
                     className={cn(
-                      'h-[52px] rounded-full text-[18px] font-bold transition-colors sm:h-[58px] sm:w-[136px] sm:text-[20px]',
-                      rate === r ? 'bg-n-mint text-n-navy' : 'bg-[#2455D0] text-white hover:bg-[#2C60DE]'
+                      'h-[52px] rounded-full bg-[#2455D0] text-[18px] font-bold transition-colors active:transform-none sm:h-[58px] sm:w-[136px] sm:text-[20px]',
+                      rate === r ? 'text-n-navy' : 'text-white hover:bg-[#2C60DE]'
                     )}
                   >
-                    {r}%
+                    <span className="relative z-20">{r}%</span>
                   </button>
                 ))}
               </div>

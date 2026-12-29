@@ -1,3 +1,4 @@
+import { humanizeCodes } from '../lib/displayText.js';
 import {
   classifyMenusKasavanaSmith,
   computeMenuEconomics,
@@ -1212,8 +1213,19 @@ export async function runStageStoreActions(
     throw new Error('simulate_profit_scenarios harus dijalankan sebelum stage_store_actions.');
   }
 
+  // Judul promo/upsell & headline tampil ke pemilik dan pembeli: ganti kode internal dengan nama.
+  const [menusForNames, ingredientsForNames] = await Promise.all([repo.getMenus(), repo.getIngredients()]);
+  const namesByCode: Record<string, string> = Object.fromEntries([
+    ...menusForNames.map((m) => [m.code, m.name] as const),
+    ...ingredientsForNames.map((i) => [i.code, i.name] as const),
+  ]);
   const basePayload: StagedProposedPayload = {
     ...payload,
+    headline: humanizeCodes(payload.headline, namesByCode),
+    promoAction: payload.promoAction
+      ? { ...payload.promoAction, title: humanizeCodes(payload.promoAction.title, namesByCode) }
+      : payload.promoAction,
+    upsellActions: payload.upsellActions.map((u) => ({ ...u, title: humanizeCodes(u.title, namesByCode) })),
     purchaseOrderDraft: payload.purchaseOrderDraft ?? cache.lastPurchaseOrderDraft,
   };
 

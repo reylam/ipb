@@ -14,7 +14,7 @@ import {
 } from '../src/tools/deterministicTools.js';
 
 describe('Unit Test Ekonomi Deterministik (docs/test-plan.md Bagian 2)', () => {
-  it('TC-ECON-01: Golden Benchmark Mode 2 — Fixture Terisolasi 2 Menu Bersusu eksak', () => {
+  it('TC-ECON-01: Golden Benchmark Mode 2 · Fixture Terisolasi 2 Menu Bersusu eksak', () => {
     // Menu A: Es Kopi Susu Aren (80 cup/day x 150 ml = 12 L, CM Rp6.000 => Rp480.000, Rp40.000/L)
     const menuA = computeMenuEconomics({
       basePriceRp: 20000,

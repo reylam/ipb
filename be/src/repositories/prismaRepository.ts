@@ -13,16 +13,27 @@ import {
   type RejectedCandidate,
   type RuleStatus,
   type SalesChannel,
+  type WasteReasonCode,
 } from '../shared/index.js';
+import {
+  listBatchWasteReasons,
+  setBatchWasteReason,
+} from '../services/wasteAnalyticsService.js';
 import { generateStarterCatalog } from '../data/businessTemplates.js';
 import {
+  STOCK_EPSILON,
   StoreConflictError,
   StoreNotFoundError,
+  buildLiveReceiptId,
+  outOfStockError,
   type AgentRunRecord,
   type ApprovalRecord,
   type AtomicCheckoutInput,
   type AtomicCheckoutOutput,
   type BatchRecord,
+  type BatchWasteLogRecord,
+  InMemoryTelegramLinkStore,
+  type TelegramLinkRecord,
   type CreateBatchInput,
   type CreateIngredientInput,
   type CreateMenuInput,
@@ -60,6 +71,55 @@ const pendingToolTokens = new Map<string, number>();
  * Multi-tenant PostgreSQL / Supabase repository powered by Prisma ORM (schema=labaloop).
  * Strictly scopes every domain query to `this.storeId`.
  */
+const WASTE_REASON_CODES: readonly WasteReasonCode[] = [
+  'OVER_ORDERING',
+  'LOW_TRAFFIC',
+  'STORAGE_ISSUE',
+  'SUPPLIER_DEFECT',
+  'OVER_PREP',
+];
+
+function isWasteReasonCode(value: string): value is WasteReasonCode {
+  return (WASTE_REASON_CODES as readonly string[]).includes(value);
+}
+
+function isMissingWasteColumnError(err: unknown): boolean {
+  const meta = (err as { meta?: { code?: string } } | null)?.meta;
+  if (meta?.code === '42703') return true;
+  const message = err instanceof Error ? err.message : String(err);
+  return /42703|column "?(?:b.)?waste_(?:reason|note|logged_at)"? does not exist/i.test(message);
+}
+
+/** Cadangan per proses bila tabel telegram_links belum dibuat (prisma/sql/20261229_telegram_links.sql). */
+const telegramFallback = new InMemoryTelegramLinkStore();
+
+function isMissingTelegramTableError(err: unknown): boolean {
+  const meta = (err as { meta?: { code?: string } } | null)?.meta;
+  if (meta?.code === '42P01') return true;
+  const message = err instanceof Error ? err.message : String(err);
+  return /42P01|relation "?telegram_links"? does not exist/i.test(message);
+}
+
+let telegramTableWarned = false;
+function warnTelegramTableMissing(): void {
+  if (telegramTableWarned) return;
+  telegramTableWarned = true;
+  console.warn(
+    '[Nalaris] Tabel telegram_links belum ada. Tautan Telegram disimpan sementara di memori. ' +
+      'Jalankan prisma/sql/20261229_telegram_links.sql agar tersimpan permanen.'
+  );
+}
+
+let wasteColumnsWarned = false;
+function warnWasteColumnsMissing(): void {
+  if (wasteColumnsWarned) return;
+  wasteColumnsWarned = true;
+  console.warn(
+    '[Nalaris] Kolom waste_* belum ada di ingredient_batches. Alasan bahan terbuang disimpan sementara di memori. ' +
+      'Jalankan prisma/sql/20261229_batch_waste_reason.sql agar tersimpan permanen.'
+  );
+}
+
 export class PrismaStoreRepository implements StoreRepository {
   readonly kind = 'prisma' as const;
   readonly storeId: string;
@@ -238,6 +298,103 @@ export class PrismaStoreRepository implements StoreRepository {
 
   async getStoreBySlug(slug: string): Promise<StoreRecord | null> {
     return this.prisma.store.findUnique({ where: { slug } });
+  }
+
+  async listStoreIds(): Promise<string[]> {
+    const rows = await this.prisma.store.findMany({ select: { id: true }, orderBy: { createdAt: 'asc' } });
+    return rows.map((r) => r.id);
+  }
+
+  private async withTelegramTable<T>(run: () => Promise<T>, fallback: () => T): Promise<T> {
+    try {
+      return await run();
+    } catch (err) {
+      if (!isMissingTelegramTableError(err)) throw err;
+      warnTelegramTableMissing();
+      return fallback();
+    }
+  }
+
+  async getTelegramLink(storeId: string): Promise<TelegramLinkRecord | null> {
+    return this.withTelegramTable(
+      async () => {
+        const rows = await this.prisma.$queryRaw<
+          { chat_id: string | null; username: string | null; linked_at: Date | null }[]
+        >`SELECT chat_id, username, linked_at FROM telegram_links WHERE store_id = ${storeId}`;
+        const row = rows[0];
+        return row ? { storeId, chatId: row.chat_id, username: row.username, linkedAt: row.linked_at } : null;
+      },
+      () => telegramFallback.get(storeId)
+    );
+  }
+
+  async saveTelegramLinkToken(storeId: string, tokenHash: string, expiresAt: Date): Promise<void> {
+    await this.withTelegramTable(
+      async () => {
+        await this.prisma.$executeRaw`
+          INSERT INTO telegram_links (store_id, link_token_hash, link_expires_at, updated_at)
+          VALUES (${storeId}, ${tokenHash}, ${expiresAt}, NOW())
+          ON CONFLICT (store_id) DO UPDATE
+          SET link_token_hash = EXCLUDED.link_token_hash,
+              link_expires_at = EXCLUDED.link_expires_at,
+              updated_at = NOW()
+        `;
+      },
+      () => telegramFallback.saveToken(storeId, tokenHash, expiresAt)
+    );
+  }
+
+  async consumeTelegramLinkToken(
+    tokenHash: string,
+    chatId: string,
+    username: string | null
+  ): Promise<string | null> {
+    return this.withTelegramTable(
+      () =>
+        this.prisma.$transaction(async (tx) => {
+          const found = await tx.$queryRaw<{ store_id: string }[]>`
+            SELECT store_id FROM telegram_links
+            WHERE link_token_hash = ${tokenHash} AND link_expires_at > NOW()
+            FOR UPDATE
+          `;
+          const storeId = found[0]?.store_id;
+          if (!storeId) return null;
+          // Satu chat hanya boleh tertaut ke satu toko.
+          await tx.$executeRaw`
+            UPDATE telegram_links SET chat_id = NULL, linked_at = NULL, updated_at = NOW()
+            WHERE chat_id = ${chatId} AND store_id <> ${storeId}
+          `;
+          await tx.$executeRaw`
+            UPDATE telegram_links
+            SET chat_id = ${chatId}, username = ${username}, linked_at = NOW(),
+                link_token_hash = NULL, link_expires_at = NULL, updated_at = NOW()
+            WHERE store_id = ${storeId}
+          `;
+          return storeId;
+        }),
+      () => telegramFallback.consume(tokenHash, chatId, username)
+    );
+  }
+
+  async findStoreIdByTelegramChat(chatId: string): Promise<string | null> {
+    return this.withTelegramTable(
+      async () => {
+        const rows = await this.prisma.$queryRaw<{ store_id: string }[]>`
+          SELECT store_id FROM telegram_links WHERE chat_id = ${chatId}
+        `;
+        return rows[0]?.store_id ?? null;
+      },
+      () => telegramFallback.findByChat(chatId)
+    );
+  }
+
+  async deleteTelegramLink(storeId: string): Promise<void> {
+    await this.withTelegramTable(
+      async () => {
+        await this.prisma.$executeRaw`DELETE FROM telegram_links WHERE store_id = ${storeId}`;
+      },
+      () => telegramFallback.delete(storeId)
+    );
   }
 
   async updateStore(
@@ -988,6 +1145,63 @@ export class PrismaStoreRepository implements StoreRepository {
     };
   }
 
+  /**
+   * Log akar masalah bahan terbuang disimpan di kolom waste_* tabel ingredient_batches
+   * (prisma/sql/20261229_batch_waste_reason.sql). Diakses lewat SQL mentah agar Prisma client
+   * lama tetap berjalan sebelum migrasi diterapkan; bila kolom belum ada, jatuh ke penyimpanan
+   * per proses seperti perilaku sebelumnya.
+   */
+  async getBatchWasteLogs(): Promise<BatchWasteLogRecord[]> {
+    try {
+      const rows = await this.prisma.$queryRaw<
+        { batch_id: string; waste_reason: string; waste_note: string | null; waste_logged_at: Date | null }[]
+      >`
+        SELECT b.id AS batch_id, b.waste_reason, b.waste_note, b.waste_logged_at
+        FROM ingredient_batches b
+        JOIN ingredients i ON i.id = b.ingredient_id
+        WHERE i.store_id = ${this.storeId} AND b.waste_reason IS NOT NULL
+      `;
+      return rows
+        .filter((r) => isWasteReasonCode(r.waste_reason))
+        .map((r) => ({
+          batchId: r.batch_id,
+          reason: r.waste_reason as WasteReasonCode,
+          note: r.waste_note,
+          loggedAt: (r.waste_logged_at ?? new Date()).toISOString(),
+        }));
+    } catch (err) {
+      if (!isMissingWasteColumnError(err)) throw err;
+      warnWasteColumnsMissing();
+      return listBatchWasteReasons(this.storeId);
+    }
+  }
+
+  async saveBatchWasteLog(
+    batchId: string,
+    reason: WasteReasonCode,
+    note?: string
+  ): Promise<BatchWasteLogRecord> {
+    const cleanNote = note?.trim() ? note.trim() : null;
+    try {
+      const rows = await this.prisma.$queryRaw<{ id: string; waste_logged_at: Date }[]>`
+        UPDATE ingredient_batches b
+        SET waste_reason = ${reason}, waste_note = ${cleanNote}, waste_logged_at = NOW()
+        FROM ingredients i
+        WHERE b.id = ${batchId} AND i.id = b.ingredient_id AND i.store_id = ${this.storeId}
+        RETURNING b.id, b.waste_logged_at
+      `;
+      const row = rows[0];
+      if (!row) {
+        throw new StoreNotFoundError('BATCH_NOT_FOUND', 'Batch stok tidak ditemukan.');
+      }
+      return { batchId: row.id, reason, note: cleanNote, loggedAt: row.waste_logged_at.toISOString() };
+    } catch (err) {
+      if (!isMissingWasteColumnError(err)) throw err;
+      warnWasteColumnsMissing();
+      return setBatchWasteReason(this.storeId, batchId, reason, note);
+    }
+  }
+
   async getRecentRejectionReasons(limit = 5): Promise<string[]> {
     const rows = await this.prisma.approvalRequest.findMany({
       where: {
@@ -1381,6 +1595,14 @@ export class PrismaStoreRepository implements StoreRepository {
 
     if (input.decision === 'REJECT') {
       const updated = await this.prisma.$transaction(async (tx) => {
+        // Klaim atomik: keputusan ganda (klik dua kali / dua tab) hanya diproses sekali.
+        const claimed = await tx.approvalRequest.updateMany({
+          where: { id: existing.id, status: 'PENDING_APPROVAL' },
+          data: { decidedAt: new Date() },
+        });
+        if (claimed.count === 0) {
+          throw new StoreConflictError('ALREADY_DECIDED', 'Rekomendasi ini sudah diputuskan sebelumnya.');
+        }
         await tx.promoRule.updateMany({
           where: { approvalId: existing.id, status: 'DRAFT_STAGED' },
           data: { status: 'REJECTED' },
@@ -1442,6 +1664,14 @@ export class PrismaStoreRepository implements StoreRepository {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Klaim atomik: keputusan ganda (klik dua kali / dua tab) hanya diproses sekali.
+      const claimed = await tx.approvalRequest.updateMany({
+        where: { id: existing.id, status: 'PENDING_APPROVAL' },
+        data: { decidedAt: new Date() },
+      });
+      if (claimed.count === 0) {
+        throw new StoreConflictError('ALREADY_DECIDED', 'Rekomendasi ini sudah diputuskan sebelumnya.');
+      }
       const stagedPromos = await tx.promoRule.findMany({
         where: { approvalId: existing.id, status: 'DRAFT_STAGED' },
       });
@@ -1507,13 +1737,14 @@ export class PrismaStoreRepository implements StoreRepository {
       let upsellRemainingQuota: number | null = null;
       let acceptedRule: {
         id: string;
+        anchorMenuId: string;
         upsellMenuId: string;
         promoPriceRp: number;
       } | null = null;
 
       if (input.acceptedUpsellRuleId) {
         const updatedRows = await tx.$queryRaw<
-          { id: string; upsell_menu_id: string; promo_price_rp: number; used_quota: number; max_quota: number }[]
+          { id: string; anchor_menu_id: string; upsell_menu_id: string; promo_price_rp: number; used_quota: number; max_quota: number }[]
         >`
           UPDATE upsell_rules
           SET used_quota = used_quota + 1
@@ -1523,7 +1754,7 @@ export class PrismaStoreRepository implements StoreRepository {
             AND active_start_hour <= ${input.simHour}
             AND active_end_hour > ${input.simHour}
             AND used_quota < max_quota
-          RETURNING id, upsell_menu_id, promo_price_rp, used_quota, max_quota
+          RETURNING id, anchor_menu_id, upsell_menu_id, promo_price_rp, used_quota, max_quota
         `;
         const row = updatedRows[0];
         if (!row) {
@@ -1541,6 +1772,7 @@ export class PrismaStoreRepository implements StoreRepository {
         upsellRemainingQuota = Math.max(0, row.max_quota - row.used_quota);
         acceptedRule = {
           id: row.id,
+          anchorMenuId: row.anchor_menu_id,
           upsellMenuId: row.upsell_menu_id,
           promoPriceRp: row.promo_price_rp,
         };
@@ -1574,6 +1806,22 @@ export class PrismaStoreRepository implements StoreRepository {
       );
       const menuByCode = new Map(matchedMenus.map((m) => [m.code, m]));
 
+      // Harga upsell hanya berlaku bila menu jangkarnya ikut dibeli dalam pesanan yang sama.
+      if (acceptedRule) {
+        if (!matchedMenus.some((m) => m.id === acceptedRule!.anchorMenuId)) {
+          throw new StoreConflictError(
+            'UPSELL_ANCHOR_MISSING',
+            'Promo tambahan ini hanya berlaku bersama menu pasangannya.'
+          );
+        }
+        if (!upsellMenu || !upsellMenu.isActive) {
+          throw new StoreConflictError(
+            'MENU_UNAVAILABLE',
+            'Menu promo tambahan sedang tidak tersedia.'
+          );
+        }
+      }
+
       const orderItemsData: {
         menuId: string;
         qty: number;
@@ -1582,10 +1830,22 @@ export class PrismaStoreRepository implements StoreRepository {
         unitHppSnapshotRp: number;
       }[] = [];
       const requiredByIng = new Map<string, number>();
+      const menuNamesByIng = new Map<string, Set<string>>();
+      const noteIngredientUse = (ingCode: string, menuName: string) => {
+        const names = menuNamesByIng.get(ingCode) ?? new Set<string>();
+        names.add(menuName);
+        menuNamesByIng.set(ingCode, names);
+      };
 
       for (const reqItem of input.items) {
         const menu = menuByCode.get(reqItem.menuCode);
-        if (!menu) throw new StoreNotFoundError('MENU_NOT_FOUND', reqItem.menuCode);
+        if (!menu) {
+          throw new StoreNotFoundError('MENU_NOT_FOUND', `Menu ${reqItem.menuCode} tidak ditemukan.`);
+        }
+        if (!menu.isActive) {
+          throw new StoreConflictError('MENU_UNAVAILABLE', `${menu.name} sedang tidak tersedia.`);
+        }
+        for (const r of menu.recipes) noteIngredientUse(r.ingredient.code, menu.name);
         const promo = activePromos.find((p) => p.targetMenuId === menu.id);
         const { hppRp } = computeMenuHppRp({
           recipes: menu.recipes.map((r) => ({
@@ -1632,6 +1892,7 @@ export class PrismaStoreRepository implements StoreRepository {
           unitHppSnapshotRp: hppRp,
         });
         for (const r of upsellMenu.recipes) {
+          noteIngredientUse(r.ingredient.code, upsellMenu.name);
           requiredByIng.set(
             r.ingredient.code,
             (requiredByIng.get(r.ingredient.code) ?? 0) + r.qtyPerServing
@@ -1640,6 +1901,18 @@ export class PrismaStoreRepository implements StoreRepository {
       }
 
       const neededCodes = Array.from(requiredByIng.keys());
+      if (neededCodes.length > 0) {
+        // Kunci baris batch sebelum dibaca. Tanpa ini dua checkout bersamaan sama-sama melihat
+        // stok cukup lalu sama-sama memotongnya (oversell). Urutan id mencegah deadlock.
+        await tx.$queryRaw`
+          SELECT b.id
+          FROM ingredient_batches b
+          JOIN ingredients i ON i.id = b.ingredient_id
+          WHERE i.store_id = ${this.storeId} AND i.code = ANY(${neededCodes})
+          ORDER BY b.id
+          FOR UPDATE OF b
+        `;
+      }
       const allBatches =
         neededCodes.length > 0
           ? await tx.ingredientBatch.findMany({
@@ -1658,12 +1931,16 @@ export class PrismaStoreRepository implements StoreRepository {
       for (const [ingCode, qtyNeeded] of requiredByIng.entries()) {
         const batches = allBatches.filter((b) => b.ingredient.code === ingCode);
         const plan = computeFefoDeductionPlan(batches, qtyNeeded, now);
+        if (plan.shortfall > STOCK_EPSILON) {
+          throw outOfStockError(menuNamesByIng.get(ingCode));
+        }
         for (const step of plan.steps) {
           batchUpdates.push(
             tx.ingredientBatch.update({
               where: { id: step.batchId },
               data: {
-                remainingQty: step.newRemainingQty,
+                // decrement atomik: dua checkout bersamaan tidak saling menimpa sisa stok
+                remainingQty: { decrement: step.deductedQty },
                 status: step.newStatus as BatchStatus,
               },
             })
@@ -1689,7 +1966,7 @@ export class PrismaStoreRepository implements StoreRepository {
           acc + Math.max(0, it.unitPriceRp - it.unitDiscountRp) * it.qty,
         0
       );
-      const receiptId = `ORD-LIVE-${Date.now()}`;
+      const receiptId = buildLiveReceiptId();
 
       await tx.order.create({
         data: {

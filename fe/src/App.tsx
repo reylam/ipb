@@ -143,9 +143,7 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <BrowserRouter
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <BrowserRouter>
           <ScrollManager />
           <ToastProvider>
             <Suspense fallback={<PageLoader />}>

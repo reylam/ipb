@@ -10,6 +10,8 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import {
   api,
+  ApiError,
+  UNAUTHORIZED_EVENT,
   getStoredToken,
   setStoredToken,
   type StoreDto,
@@ -60,11 +62,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setStoredToken(null);
         }
       })
-      .catch(() => {
-        setStoredToken(null);
+      .catch((err) => {
+        // Hanya token yang ditolak server yang dihapus; gangguan jaringan sesaat tidak mengeluarkan pengguna.
+        if (err instanceof ApiError && err.status === 401) setStoredToken(null);
       })
       .finally(() => setIsLoading(false));
   }, []);
+
+  // Token kedaluwarsa di tengah sesi: bersihkan state supaya rute terlindungi mengarahkan ke /login.
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setUser(null);
+      setStore(null);
+      queryClient.clear();
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, [queryClient]);
 
   const login = useCallback(
     async (email: string, password: string) => {

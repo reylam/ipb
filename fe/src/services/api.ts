@@ -38,16 +38,32 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
+/** Dikirim saat server menolak token (kedaluwarsa/tidak valid) agar AuthContext mengakhiri sesi. */
+export const UNAUTHORIZED_EVENT = 'nalaris:unauthorized';
+
+export const NETWORK_ERROR_MESSAGE =
+  'Tidak dapat terhubung ke server. Periksa koneksi internet lalu coba lagi.';
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const token = getStoredToken();
-  const res = await fetch(`${API_BASE_URL}${url}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${url}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE);
+  }
+
+  if (res.status === 401 && token) {
+    setStoredToken(null);
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
 
   if (res.status === 204) {
     return undefined as T;
@@ -488,6 +504,31 @@ export interface AgentRunDetailResponse {
   } | null;
 }
 
+export type AgentSweepStatus =
+  | 'PROPOSED'
+  | 'PENDING_EXISTS'
+  | 'NO_ANOMALY'
+  | 'ALREADY_CHECKED'
+  | 'NO_PROPOSAL'
+  | 'SKIPPED_DEADLINE'
+  | 'ERROR';
+
+export interface AgentSweepResultDto {
+  store_id: string;
+  status: AgentSweepStatus;
+  run_id: string | null;
+  anomaly_title: string | null;
+  notified: boolean;
+}
+
+export interface TelegramStatusDto {
+  configured: boolean;
+  bot_username: string | null;
+  linked: boolean;
+  telegram_username: string | null;
+  linked_at: string | null;
+}
+
 export interface AgentRunListItemDto {
   run_id: string;
   parent_run_id: string | null;
@@ -511,6 +552,8 @@ export interface StorefrontMenuDto {
   effective_price_rp: number;
   active_promo_title: string | null;
   active_discount_rp: number;
+  /** Sisa porsi dari stok layak pakai; null = menu tanpa resep (stok tidak dilacak). */
+  available_servings: number | null;
 }
 
 export interface StorefrontUpsellDto {
@@ -562,24 +605,33 @@ export interface EvaluationListItemDto {
   modified_max_quota: number | null;
 }
 
+/** Evaluasi pasca-keputusan dari transaksi nyata. Nilai null = data belum cukup. */
 export interface EvaluationDetailResponse {
   approval_id: string;
   is_simulation: boolean;
   banner_label: string;
   mode: AgentMode;
   horizon_label: string;
+  is_final: boolean;
+  window_start: string;
+  window_end: string;
+  orders_in_window: number;
+  revenue_in_window_rp: number;
   upsell_conversion_projected_pct: number;
-  upsell_conversion_actual_pct: number;
+  upsell_conversion_actual_pct: number | null;
+  upsell_taken_count: number;
   waste_saved_liters: number;
   waste_saved_rp: number;
-  blended_margin_pct: number;
-  anti_cannibalization_status: 'AMAN' | 'WASPADA';
+  blended_margin_pct: number | null;
+  baseline_margin_pct: number | null;
+  regular_sales_change_pct: number | null;
+  anti_cannibalization_status: 'AMAN' | 'WASPADA' | 'BELUM_CUKUP_DATA';
   anti_cannibalization_note: string;
   metrics: {
     label: string;
     projected: string;
-    actualSimulated: string;
-    status: 'ON_TRACK' | 'ABOVE_TARGET' | 'WATCH';
+    actual: string;
+    status: 'ON_TRACK' | 'ABOVE_TARGET' | 'WATCH' | 'NO_DATA';
   }[];
 }
 
@@ -988,7 +1040,25 @@ export const api = {
     }>('/api/agent/runs'),
 
   getAgentRun: (runId: string) =>
-    requestJson<AgentRunDetailResponse>(`/api/agent/runs/${runId}`),
+    requestJson<AgentRunDetailResponse>(`/api/agent/runs/${encodeURIComponent(runId)}`),
+
+  /** Watchdog memeriksa toko; bila ada masalah, agen menyusun saran yang menunggu keputusan. */
+  runAgentSweep: () =>
+    requestJson<AgentSweepResultDto>('/api/agent/sweep', { method: 'POST', body: '{}' }),
+
+  getTelegramStatus: () => requestJson<TelegramStatusDto>('/api/notifications/telegram'),
+
+  createTelegramLink: () =>
+    requestJson<{ deep_link: string; expires_at: string }>('/api/notifications/telegram/link', {
+      method: 'POST',
+      body: '{}',
+    }),
+
+  sendTelegramTest: () =>
+    requestJson<{ sent: boolean }>('/api/notifications/telegram/test', { method: 'POST', body: '{}' }),
+
+  unlinkTelegram: () =>
+    requestJson<{ linked: boolean }>('/api/notifications/telegram', { method: 'DELETE' }),
 
   submitDecision: (
     runId: string,
@@ -1016,7 +1086,7 @@ export const api = {
         target_host: string | null;
         error: string | null;
       } | null;
-    }>(`/api/agent/runs/${runId}/decision`, {
+    }>(`/api/agent/runs/${encodeURIComponent(runId)}/decision`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -1025,7 +1095,7 @@ export const api = {
     requestJson<{ evaluations: EvaluationListItemDto[] }>('/api/evaluations'),
 
   getEvaluation: (approvalId: string) =>
-    requestJson<EvaluationDetailResponse>(`/api/evaluations/${approvalId}`),
+    requestJson<EvaluationDetailResponse>(`/api/evaluations/${encodeURIComponent(approvalId)}`),
 
   downloadExecutivePdf: async (approvalId?: string): Promise<{ blob: Blob; filename: string }> => {
     const token = getStoredToken();
@@ -1043,7 +1113,7 @@ export const api = {
   },
 
   getPublicStorefront: (slug: string) =>
-    requestJson<PublicStorefrontConfigResponse>(`/api/toko/${slug}/config`),
+    requestJson<PublicStorefrontConfigResponse>(`/api/toko/${encodeURIComponent(slug)}/config`),
 
   getLiveOperations: () => requestJson<LiveOperationsResponse>('/api/operations/live'),
 
@@ -1069,15 +1139,6 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  loadPreset: (
-    mode: 'mode_1_cost_spike' | 'mode_2_overstock' | 'baseline_reset',
-    options?: { clear_feedback_memory?: boolean }
-  ) =>
-    requestJson<Record<string, unknown>>(`/api/presets/${mode}/load`, {
-      method: 'POST',
-      body: JSON.stringify(options ?? {}),
-    }),
-
   checkoutPublicStorefront: (
     slug: string,
     payload: {
@@ -1085,7 +1146,7 @@ export const api = {
       accepted_upsell_rule_id?: string;
     }
   ) =>
-    requestJson<CheckoutResponse>(`/api/toko/${slug}/checkout`, {
+    requestJson<CheckoutResponse>(`/api/toko/${encodeURIComponent(slug)}/checkout`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { AuthCard, AuthError, AuthShell } from '@/components/layout/AuthShell';
-import { usePageTitle } from '@/components/ds';
+import { usePageTitle, useSlidingIndicator } from '@/components/ds';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/context/AuthContext';
 import type { BusinessType } from '@/lib/formatters';
@@ -37,6 +37,7 @@ export default function RegisterPage() {
   const [businessType, setBusinessType] = useState<BusinessType>(() =>
     parseBusinessType(searchParams.get('type'))
   );
+  const formatIndicator = useSlidingIndicator(businessType);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -124,23 +125,39 @@ export default function RegisterPage() {
           </div>
 
           <p className="mt-5 text-[14px] font-medium text-n-slate">Store format</p>
-          <div className="mt-3.5 grid grid-cols-6 gap-3">
+          <div ref={formatIndicator.containerRef} className="relative mt-3.5 grid grid-cols-6 gap-3">
+            {formatIndicator.rect && (
+              <span
+                aria-hidden="true"
+                style={{
+                  width: formatIndicator.rect.width,
+                  height: formatIndicator.rect.height,
+                  transform: `translate3d(${formatIndicator.rect.left}px, ${formatIndicator.rect.top}px, 0)`,
+                  transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+                className={cn(
+                  'pointer-events-none absolute left-0 top-0 z-10 rounded-full bg-n-brand will-change-transform motion-reduce:transition-none',
+                  formatIndicator.animate && 'transition-[transform,width,height] duration-300'
+                )}
+              />
+            )}
             {BUSINESS_CHIPS.map((chip, idx) => {
               const active = businessType === chip.value;
               return (
                 <button
                   key={chip.value}
+                  ref={(el) => formatIndicator.setItemRef(chip.value, el)}
                   type="button"
                   aria-pressed={active}
                   onClick={() => setBusinessType(chip.value)}
                   className={cn(
-                    active ? 'p-btn-primary' : 'p-btn-soft',
-                    'px-2',
+                    'p-btn-soft px-2 active:transform-none',
+                    active && 'text-white hover:bg-n-sky',
                     idx < 2 ? 'col-span-3' : 'col-span-3 sm:col-span-2',
                     idx === 4 && 'col-span-6 sm:col-span-2'
                   )}
                 >
-                  {chip.label}
+                  <span className="relative z-20">{chip.label}</span>
                 </button>
               );
             })}

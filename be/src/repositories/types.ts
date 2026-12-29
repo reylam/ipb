@@ -13,6 +13,7 @@ import type {
   RejectedCandidate,
   RuleStatus,
   SalesChannel,
+  WasteReasonCode,
 } from '../shared/index.js';
 
 export interface UserRecord {
@@ -43,6 +44,77 @@ export interface IngredientRecord {
   currentUnitCostRp: number;
   defaultShelfLifeDay: number;
   isCritical: boolean;
+}
+
+/** Chat Telegram yang tertaut ke toko (penerima saran agen dan pemberi keputusan HITL). */
+export interface TelegramLinkRecord {
+  storeId: string;
+  chatId: string | null;
+  username: string | null;
+  linkedAt: Date | null;
+}
+
+/**
+ * Penyimpanan tautan Telegram di memori. Dipakai repository in-memory dan sebagai cadangan
+ * repository Prisma bila tabel telegram_links belum dibuat.
+ */
+export class InMemoryTelegramLinkStore {
+  private readonly links = new Map<
+    string,
+    { chatId: string | null; username: string | null; linkedAt: Date | null; tokenHash: string | null; expiresAt: Date | null }
+  >();
+
+  get(storeId: string): TelegramLinkRecord | null {
+    const l = this.links.get(storeId);
+    return l ? { storeId, chatId: l.chatId, username: l.username, linkedAt: l.linkedAt } : null;
+  }
+
+  saveToken(storeId: string, tokenHash: string, expiresAt: Date): void {
+    const existing = this.links.get(storeId);
+    this.links.set(storeId, {
+      chatId: existing?.chatId ?? null,
+      username: existing?.username ?? null,
+      linkedAt: existing?.linkedAt ?? null,
+      tokenHash,
+      expiresAt,
+    });
+  }
+
+  consume(tokenHash: string, chatId: string, username: string | null): string | null {
+    const now = Date.now();
+    const entry = Array.from(this.links.entries()).find(
+      ([, l]) => l.tokenHash === tokenHash && l.expiresAt !== null && l.expiresAt.getTime() > now
+    );
+    if (!entry) return null;
+    const [storeId] = entry;
+    for (const [otherId, l] of this.links.entries()) {
+      if (otherId !== storeId && l.chatId === chatId) {
+        l.chatId = null;
+        l.linkedAt = null;
+      }
+    }
+    this.links.set(storeId, { chatId, username, linkedAt: new Date(), tokenHash: null, expiresAt: null });
+    return storeId;
+  }
+
+  findByChat(chatId: string): string | null {
+    for (const [storeId, l] of this.links.entries()) {
+      if (l.chatId === chatId) return storeId;
+    }
+    return null;
+  }
+
+  delete(storeId: string): void {
+    this.links.delete(storeId);
+  }
+}
+
+/** Akar masalah bahan terbuang yang dikonfirmasi pemilik untuk satu batch. */
+export interface BatchWasteLogRecord {
+  batchId: string;
+  reason: WasteReasonCode;
+  note: string | null;
+  loggedAt: string;
 }
 
 export interface BatchRecord {
@@ -302,6 +374,20 @@ export interface StoreRepository {
   findUserById(userId: string): Promise<(UserRecord & { store: StoreRecord | null }) | null>;
   getStoreById(storeId: string): Promise<StoreRecord | null>;
   getStoreBySlug(slug: string): Promise<StoreRecord | null>;
+  /** Semua id toko, untuk pengecekan agen terjadwal. */
+  listStoreIds(): Promise<string[]>;
+
+  // Tautan Telegram (lintas toko, dicari lewat token atau chat id)
+  getTelegramLink(storeId: string): Promise<TelegramLinkRecord | null>;
+  saveTelegramLinkToken(storeId: string, tokenHash: string, expiresAt: Date): Promise<void>;
+  /** Menautkan chat bila token masih berlaku. Mengembalikan id toko, atau null bila token tidak valid. */
+  consumeTelegramLinkToken(
+    tokenHash: string,
+    chatId: string,
+    username: string | null
+  ): Promise<string | null>;
+  findStoreIdByTelegramChat(chatId: string): Promise<string | null>;
+  deleteTelegramLink(storeId: string): Promise<void>;
   updateStore(
     storeId: string,
     patch: Partial<{ name: string; businessType: BusinessType; city: string | null }>
@@ -356,6 +442,12 @@ export interface StoreRepository {
     status: 'ACTIVE' | 'PAUSED'
   ): Promise<PromoRuleRecord | UpsellRuleRecord>;
   getRecentRejectionReasons(limit?: number): Promise<string[]>;
+  getBatchWasteLogs(): Promise<BatchWasteLogRecord[]>;
+  saveBatchWasteLog(
+    batchId: string,
+    reason: WasteReasonCode,
+    note?: string
+  ): Promise<BatchWasteLogRecord>;
   createAgentRun(input: {
     parentRunId?: string | null;
     mode: AgentMode;
@@ -424,4 +516,26 @@ export class StoreNotFoundError extends Error {
     super(message);
     this.name = 'StoreNotFoundError';
   }
+}
+
+/** Toleransi pembulatan desimal saat membandingkan kebutuhan vs stok bahan. */
+export const STOCK_EPSILON = 0.0005;
+
+/** Error 409 yang dipahami pembeli: sebut menu yang stok bahannya tidak cukup. */
+export function outOfStockError(menuNames?: Iterable<string>): StoreConflictError {
+  const names = menuNames ? Array.from(menuNames) : [];
+  const subject = names.length > 0 ? names.join(', ') : 'menu pilihan Anda';
+  return new StoreConflictError(
+    'OUT_OF_STOCK',
+    `Stok untuk ${subject} sedang tidak mencukupi. Kurangi jumlah atau pilih menu lain.`
+  );
+}
+
+/** Nomor struk checkout halaman toko; sufiks acak mencegah tabrakan pada milidetik yang sama. */
+export function buildLiveReceiptId(now: Date = new Date()): string {
+  const suffix = Math.floor(Math.random() * 0xffff)
+    .toString(16)
+    .toUpperCase()
+    .padStart(4, '0');
+  return `ORD-LIVE-${now.getTime()}-${suffix}`;
 }

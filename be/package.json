@@ -13,7 +13,10 @@
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
-    "vercel-build": "npm run prisma:generate && npm run build"
+    "vercel-build": "npm run prisma:generate && npm run build",
+    "test:integration": "vitest run tests/prismaIntegration.test.ts",
+    "telegram:poll": "tsx src/scripts/telegramPoll.ts",
+    "telegram:webhook": "tsx src/scripts/telegramWebhook.ts"
   },
   "dependencies": {
     "@google/genai": "^3.8.0",
@@ -22,7 +25,7 @@
     "dotenv": "^16.5.0",
     "express": "^5.1.0",
     "pdfkit": "^0.21.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
@@ -34,9 +37,13 @@
     "supertest": "^7.1.0",
     "tsx": "^4.19.3",
     "typescript": "^5.8.0",
-    "vitest": "^3.1.1"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=20.0.0"
+  },
+  "overrides": {
+    "effect": "^3.22.6",
+    "deepmerge-ts": "^8.0.0"
   }
 }

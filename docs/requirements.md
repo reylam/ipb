@@ -295,7 +295,9 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
     * **Given** tersisa `1` kuota *upsell* Mini Milk Pudding, **When** dua transaksi *checkout* terjadi bersamaan, **Then** transaksi di dalam transaksi database atomik hanya mengizinkan 1 transaksi berhasil mengambil promo (`used_quota = max_quota`), transaksi kedua menerima notifikasi ramah `"Kuota promo baru saja habis"`, dan penawaran *upsell* otomatis menghilang dari *drawer* saat `remaining_quota = 0`.
     * **Given** sebuah transaksi *checkout* berhasil diproses, **When** transaksi database di-*commit*, **Then** sistem otomatis memotong `ingredient_batches.remaining_qty` sesuai resep (`menu_recipes`) secara **FEFO (*First-Expired, First-Out*)** dari *batch* layak pakai (`status = 'AVAILABLE'` dan `expires_at > NOW()`) paling cepat kedaluwarsa, sehingga stok keluar tetap mutakhir tanpa input manual pemilik.
 
-### 4.7 Modul *Post-Execution Evaluation* (Simulasi Hari+3)
+### 4.7 Modul *Post-Execution Evaluation* (Hari+3 dari Transaksi Nyata)
+
+> Pembaruan: evaluasi kini dihitung dari pesanan nyata sejak keputusan disetujui sampai Hari+3, dibandingkan dengan rata-rata 7 hari sebelum keputusan. Metrik tanpa data cukup berstatus `NO_DATA` (tidak ada angka simulasi atau benchmark tetap).
 
 * **`FR-EVAL-01` · Dasbor Evaluasi Proyeksi vs Realisasi**
   * *AC:*
@@ -443,7 +445,7 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
 | **`P0` (Wajib Demo)** | *Mock Storefront* + *Smart Upsell Drawer* + Kontrol Simulasi Jam + Kuota Atomik + **FEFO *Auto-Deduction*** | Bukti *beyond text generation* & *perpetual inventory* |
 | **`P0` (Wajib Demo)** | *Dashboard Admin* inti (Radar stok DOI/DTE, ***Proactive Anomaly Watchdog***, Matriks 4 Kuadran, panel HITL) | Fokus keterbacaan *1-take demo* tanpa UI teknis berlebihan |
 | **`P0` (Wajib Demo)** | Deployment publik (*0-click Demo Workspace* tanpa login-blocker) + `README.md` 9 bagian | Wajib sebelum *code freeze* & QR Code Poster |
-| **`P1` (Penting)** | Tab **Evaluasi Pasca-Promo (Simulasi Hari+3)** lengkap label simulasi | Memperkuat nilai *closed-loop* & dampak |
+| **`P1` (Penting)** | Tab **Evaluasi Pasca-Promo (Hari+3 dari transaksi nyata)** dengan status "belum cukup data" yang jujur | Memperkuat nilai *closed-loop* & dampak |
 | **`P1` (Penting)** | Alur **Re-plan otomatis** pasca-*Reject* + ***Cross-Run Feedback Memory*** (3–5 catatan `REJECTED` terakhir dari `approval_requests`, nol tabel baru) | Memperkuat *reasoning* & *Human-AI Collaboration* |
 | **`P1` (Penting)** | Audit log pemakaian token per siklus agen di panel teknis/debug | Bukti efisiensi API AI (15% *Prelim*) |
 | **`P2` (Boleh Dipotong)** | ***Read-Only Quick Inquiry*** (tanya stok/penjualan lewat 3 *tool* baca tanpa memicu HITL) | Nilai tambah opsional bila `P0` & `P1` selesai |
@@ -495,7 +497,7 @@ Penyelarasan cakupan produk final **NALARIS** yang telah diimplementasikan dan d
    - **Impor Bahan `.xlsx` / Google Sheets** (dengan tabel edit pratinjau) & **Impor CSV POS**.
    - **R&D Produk & Tren Pasar** (`/rnd`): membantu toko baru maupun lama merancang produk baru sesuai tren F&B + kalkulasi HPP/margin deterministik + 1-klik terapkan ke katalog.
    - **Operasional Live & Simulator What-If** (`/operations`): kontrol *Pause/Aktifkan* promo & upsell aktif, pantau struk masuk real-time, uji sensitivitas harga lintas kanal (*Direct/GoFood/GrabFood/ShopeeFood*), dan lihat output model ML lokal.
-   - **Evaluasi Telemetri Riil + QR Code Toko + Laporan Eksekutif PDF**: QR Code `/toko/:slug` siap scan di meja kasir/poster, telemetri transaksi riil berdampingan dengan simulasi Hari+3, serta ekspor Laporan Eksekutif siap cetak PDF.
+   - **Evaluasi Telemetri Riil + QR Code Toko + Laporan Eksekutif PDF**: QR Code `/toko/:slug` siap scan di meja kasir/poster, telemetri transaksi riil berdampingan dengan evaluasi Hari+3 dari transaksi nyata, serta ekspor Laporan Eksekutif siap cetak PDF.
    - **Webhook Eksternal HTTPS**: notifikasi otomatis ke Discord/Slack/n8n setelah keputusan HITL disetujui pemilik.
 
 ---

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
@@ -48,11 +49,13 @@ import {
   dispatchApprovalWebhook,
 } from './lib/webhook.js';
 import {
+  STOCK_EPSILON,
   StoreConflictError,
   StoreNotFoundError,
   type StoreRepository,
 } from './repositories/types.js';
-import { buildDay3Simulation } from './services/evaluationService.js';
+import { buildPostApprovalEvaluation } from './services/evaluationService.js';
+import { humanizeCodes } from './lib/displayText.js';
 import { renderExecutiveReportPdf } from './services/pdfReportService.js';
 import {
   applyRndProductToCatalog,
@@ -66,10 +69,15 @@ import {
   runWhatIfForMenu,
 } from './services/localMlService.js';
 import { detectStoreAnomalies } from './services/watchdogService.js';
+import { buildWasteAnalyticsSummary } from './services/wasteAnalyticsService.js';
+import { readTelegramConfig, type TelegramConfig, type TelegramUpdate } from './lib/telegram.js';
 import {
-  buildWasteAnalyticsSummary,
-  setBatchWasteReason,
-} from './services/wasteAnalyticsService.js';
+  createLinkToken,
+  hashLinkToken,
+  TELEGRAM_LINK_TTL_MS,
+  TelegramBotService,
+} from './services/telegramBotService.js';
+import { runAgentSweep, type SweepStoreResult } from './services/agentSweepService.js';
 
 export interface AppDependencies {
   repo: StoreRepository;
@@ -82,6 +90,12 @@ export interface AppDependencies {
   webhookFetch?: typeof fetch;
   /** Optional fetch override for testing Google Sheets ingredient imports. */
   sheetFetch?: typeof fetch;
+  /** Konfigurasi bot Telegram. Default dibaca dari env; null mematikan fitur (dipakai tes). */
+  telegram?: TelegramConfig | null;
+  /** Optional fetch override for testing Telegram Bot API calls. */
+  telegramFetch?: typeof fetch;
+  /** Secret untuk endpoint cron agen. Default dari env CRON_SECRET; null mematikan endpoint. */
+  cronSecret?: string | null;
 }
 
 interface AuthedRequest extends Request {
@@ -97,6 +111,8 @@ function sendError(
 ) {
   res.status(status).json({ error: { code, message, details } });
 }
+
+const TIMING_DUMMY_HASH = hashPassword('timing-equalizer-not-a-real-account');
 
 function getCurrentWibHour(): number {
   return (new Date().getUTCHours() + 7) % 24;
@@ -148,17 +164,34 @@ function serializeUser(user: {
 export function createApp({
   repo,
   orchestratorOptions,
-  requireAuth = repo.kind === 'prisma',
+  // Production selalu mewajibkan login, termasuk bila DATABASE_URL lupa diatur (repo in-memory).
+  requireAuth = repo.kind === 'prisma' || process.env.NODE_ENV === 'production',
   enableRateLimit = requireAuth,
   webhookFetch,
   sheetFetch,
+  telegram,
+  telegramFetch,
+  cronSecret: cronSecretOverride,
 }: AppDependencies) {
   const app = express();
+  const telegramConfig = telegram === undefined ? readTelegramConfig() : telegram;
+  const telegramBot = telegramConfig
+    ? new TelegramBotService(repo, telegramConfig, telegramFetch ?? fetch, orchestratorOptions)
+    : null;
+  const cronSecret =
+    cronSecretOverride === undefined ? process.env.CRON_SECRET?.trim() || null : cronSecretOverride;
+  const safeEqual = (a: string, b: string) => {
+    const ab = Buffer.from(a);
+    const bb = Buffer.from(b);
+    return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
+  };
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(
     cors({
-      origin: process.env.CORS_ORIGIN?.split(',') ?? true,
+      origin: process.env.CORS_ORIGIN
+        ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean)
+        : true,
       exposedHeaders: ['Content-Disposition'],
     })
   );
@@ -171,6 +204,15 @@ export function createApp({
         maxRequests: 15,
         keyPrefix: 'ai',
         message: 'Batas permintaan agen AI sementara tercapai. Tunggu sebentar lalu coba lagi.',
+      })
+    : noopLimiter;
+  // Batas lebih ketat untuk login/daftar agar tebakan kata sandi massal tidak praktis.
+  const authRateLimit = enableRateLimit
+    ? createRateLimiter({
+        windowMs: 60_000,
+        maxRequests: 10,
+        keyPrefix: 'auth',
+        message: 'Terlalu banyak percobaan masuk. Tunggu satu menit lalu coba lagi.',
       })
     : noopLimiter;
   const publicRateLimit = enableRateLimit
@@ -243,7 +285,7 @@ export function createApp({
   });
 
   // 2. Auth: Register SME + Create Store + Optional Starter Catalog
-  app.post('/api/auth/register', publicRateLimit, async (req: Request, res: Response) => {
+  app.post('/api/auth/register', authRateLimit, async (req: Request, res: Response) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       sendError(
@@ -288,7 +330,7 @@ export function createApp({
   });
 
   // 2b. Auth: Login
-  app.post('/api/auth/login', publicRateLimit, async (req: Request, res: Response) => {
+  app.post('/api/auth/login', authRateLimit, async (req: Request, res: Response) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
       sendError(
@@ -300,7 +342,9 @@ export function createApp({
       return;
     }
     const found = await repo.findUserByEmail(parsed.data.email);
-    if (!found || !verifyPassword(parsed.data.password, found.passwordHash)) {
+    // Tetap jalankan scrypt walau email tidak terdaftar agar waktu respons tidak membocorkan akun.
+    const passwordOk = verifyPassword(parsed.data.password, found?.passwordHash ?? TIMING_DUMMY_HASH);
+    if (!found || !passwordOk) {
       sendError(res, 401, 'INVALID_CREDENTIALS', 'Email atau kata sandi salah.');
       return;
     }
@@ -366,11 +410,12 @@ export function createApp({
   app.get('/api/catalog', authMiddleware, async (req: AuthedRequest, res: Response) => {
     const storeRepo = getStoreRepo(req);
     const now = new Date();
-    const [store, ingredients, batches, menus] = await Promise.all([
+    const [store, ingredients, batches, menus, wasteLogs] = await Promise.all([
       repo.getStoreById(storeRepo.storeId),
       storeRepo.getIngredients(),
       storeRepo.getBatches(),
       storeRepo.getMenus(),
+      storeRepo.getBatchWasteLogs(),
     ]);
 
     const unitCosts = Object.fromEntries(
@@ -444,6 +489,7 @@ export function createApp({
         storeId: storeRepo.storeId,
         ingredients,
         batches,
+        wasteLogs,
         now,
       }),
     });
@@ -614,8 +660,7 @@ export function createApp({
         return;
       }
 
-      const logged = setBatchWasteReason(
-        storeRepo.storeId,
+      const logged = await storeRepo.saveBatchWasteLog(
         batch.id,
         parsed.data.reason,
         parsed.data.note
@@ -624,6 +669,7 @@ export function createApp({
         storeId: storeRepo.storeId,
         ingredients,
         batches,
+        wasteLogs: await storeRepo.getBatchWasteLogs(),
         now,
       });
       res.json({
@@ -1015,7 +1061,7 @@ export function createApp({
         id: p.id,
         rule_type: p.ruleType,
         target_menu_code: p.targetMenuCode,
-        title: p.title,
+        title: humanizeCodes(p.title, menuNames),
         discount_amount_rp: p.discountAmountRp,
         active_start_hour: p.activeStartHour,
         active_end_hour: p.activeEndHour,
@@ -1026,7 +1072,7 @@ export function createApp({
         anchor_menu_code: u.anchorMenuCode,
         upsell_menu_code: u.upsellMenuCode,
         upsell_menu_name: u.upsellMenuName,
-        title: u.title,
+        title: humanizeCodes(u.title, menuNames),
         promo_price_rp: u.promoPriceRp,
         max_quota: u.maxQuota,
         used_quota: u.usedQuota,
@@ -1102,32 +1148,34 @@ export function createApp({
     }
   );
 
-  // Legacy preset endpoint kept for backward compatibility with unit tests
-  app.post('/api/presets/:mode/load', authMiddleware, async (req: AuthedRequest, res: Response) => {
-    const modeParsed = presetModeSchema.safeParse(req.params.mode);
-    if (!modeParsed.success) {
-      sendError(
-        res,
-        400,
-        'INVALID_PRESET_MODE',
-        'Mode preset harus mode_1_cost_spike, mode_2_overstock, atau baseline_reset.'
-      );
-      return;
-    }
-    const bodyParsed = presetLoadBodySchema.safeParse(req.body ?? {});
-    const clearMemory = bodyParsed.success
-      ? bodyParsed.data.clear_feedback_memory
-      : false;
+  // Preset skenario (menimpa stok & harga bahan) hanya untuk pengujian / mode lokal tanpa login.
+  if (!requireAuth) {
+    app.post('/api/presets/:mode/load', authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const modeParsed = presetModeSchema.safeParse(req.params.mode);
+      if (!modeParsed.success) {
+        sendError(
+          res,
+          400,
+          'INVALID_PRESET_MODE',
+          'Mode preset harus mode_1_cost_spike, mode_2_overstock, atau baseline_reset.'
+        );
+        return;
+      }
+      const bodyParsed = presetLoadBodySchema.safeParse(req.body ?? {});
+      const clearMemory = bodyParsed.success
+        ? bodyParsed.data.clear_feedback_memory
+        : false;
 
-    const result = await getStoreRepo(req).loadPreset(modeParsed.data, {
-      clearFeedbackMemory: clearMemory,
+      const result = await getStoreRepo(req).loadPreset(modeParsed.data, {
+        clearFeedbackMemory: clearMemory,
+      });
+      invalidateWhatIfBaselineCache(getStoreRepo(req).storeId);
+      res.json({
+        ...result,
+        clear_feedback_memory: clearMemory,
+      });
     });
-    invalidateWhatIfBaselineCache(getStoreRepo(req).storeId);
-    res.json({
-      ...result,
-      clear_feedback_memory: clearMemory,
-    });
-  });
+  }
 
   // 3. Dashboard Overview (KPIs, Proactive Anomaly Watchdog, Radar DOI/DTE, 4 Quadrants)
   app.get('/api/dashboard/overview', authMiddleware, async (req: AuthedRequest, res: Response) => {
@@ -1530,6 +1578,13 @@ export function createApp({
           });
         }
 
+        if (telegramBot) {
+          // Jaga Telegram tetap sinkron saat keputusan diambil dari web. Gagal kirim tidak membatalkan keputusan.
+          await telegramBot
+            .notifyDecisionFromWeb(storeRepo.storeId, approval)
+            .catch((err: Error) => console.warn('[Telegram] Gagal mengirim status keputusan:', err.message));
+        }
+
         res.json({
           approval_id: approval.id,
           status: approval.status,
@@ -1561,16 +1616,178 @@ export function createApp({
     }
   );
 
+  // 6b. Agen proaktif: watchdog menemukan masalah, agen menyusun saran (menunggu keputusan),
+  // lalu pemilik diberi tahu lewat Telegram. Agen tidak pernah mengaktifkan promo sendiri.
+  const serializeSweepResult = (r: SweepStoreResult) => ({
+    store_id: r.storeId,
+    status: r.status,
+    run_id: r.runId,
+    anomaly_title: r.anomalyTitle,
+    notified: r.notified,
+  });
+  const notifyPending = telegramBot
+    ? (storeRepo: StoreRepository, runId: string) => telegramBot.notifyPendingApproval(storeRepo, runId)
+    : undefined;
+
+  app.post('/api/agent/sweep', authMiddleware, aiRateLimit, async (req: AuthedRequest, res: Response) => {
+    const storeRepo = getStoreRepo(req);
+    const [result] = await runAgentSweep({
+      repo,
+      storeIds: [storeRepo.storeId],
+      orchestratorOptions,
+      notify: notifyPending,
+    });
+    res.json(serializeSweepResult(result!));
+  });
+
+  // Dipanggil penjadwal (Vercel Cron mengirim GET dengan header Authorization: Bearer CRON_SECRET).
+  const cronSweepHandler = async (req: Request, res: Response) => {
+    if (!cronSecret) {
+      sendError(res, 404, 'NOT_FOUND', 'Endpoint API tidak ditemukan.');
+      return;
+    }
+    if (!safeEqual(req.get('authorization') ?? '', `Bearer ${cronSecret}`)) {
+      sendError(res, 401, 'UNAUTHORIZED', 'Akses penjadwal ditolak.');
+      return;
+    }
+    const storeIds = await repo.listStoreIds();
+    const results = await runAgentSweep({
+      repo,
+      storeIds,
+      orchestratorOptions,
+      notify: notifyPending,
+      // Sisakan waktu sebelum batas 30 detik fungsi serverless.
+      deadlineAt: Date.now() + 22_000,
+    });
+    res.json({
+      checked: results.length,
+      proposed: results.filter((r) => r.status === 'PROPOSED').length,
+      results: results.map(serializeSweepResult),
+    });
+  };
+  app.get('/api/cron/agent-sweep', cronSweepHandler);
+  app.post('/api/cron/agent-sweep', cronSweepHandler);
+
+  // 6c. Tautan Telegram pemilik
+  app.get('/api/notifications/telegram', authMiddleware, async (req: AuthedRequest, res: Response) => {
+    const storeRepo = getStoreRepo(req);
+    const link = await repo.getTelegramLink(storeRepo.storeId);
+    const botUsername = telegramBot ? await telegramBot.client.getBotUsername().catch(() => null) : null;
+    res.json({
+      configured: Boolean(telegramBot),
+      bot_username: botUsername || null,
+      linked: Boolean(link?.chatId),
+      telegram_username: link?.chatId ? link.username : null,
+      linked_at: link?.chatId ? link.linkedAt : null,
+    });
+  });
+
+  app.post('/api/notifications/telegram/link', authMiddleware, async (req: AuthedRequest, res: Response) => {
+    if (!telegramBot) {
+      sendError(res, 503, 'TELEGRAM_NOT_CONFIGURED', 'Bot Telegram belum diaktifkan di server.');
+      return;
+    }
+    const botUsername = await telegramBot.client.getBotUsername().catch(() => '');
+    if (!botUsername) {
+      sendError(res, 502, 'TELEGRAM_UNREACHABLE', 'Tidak dapat menghubungi Telegram. Coba lagi sebentar lagi.');
+      return;
+    }
+    const storeRepo = getStoreRepo(req);
+    const token = createLinkToken();
+    const expiresAt = new Date(Date.now() + TELEGRAM_LINK_TTL_MS);
+    await repo.saveTelegramLinkToken(storeRepo.storeId, hashLinkToken(token), expiresAt);
+    res.json({ deep_link: `https://t.me/${botUsername}?start=${token}`, expires_at: expiresAt });
+  });
+
+  app.delete('/api/notifications/telegram', authMiddleware, async (req: AuthedRequest, res: Response) => {
+    const storeRepo = getStoreRepo(req);
+    await repo.deleteTelegramLink(storeRepo.storeId);
+    res.json({ linked: false });
+  });
+
+  app.post('/api/notifications/telegram/test', authMiddleware, async (req: AuthedRequest, res: Response) => {
+    if (!telegramBot) {
+      sendError(res, 503, 'TELEGRAM_NOT_CONFIGURED', 'Bot Telegram belum diaktifkan di server.');
+      return;
+    }
+    const storeRepo = getStoreRepo(req);
+    let sent = false;
+    try {
+      sent = await telegramBot.sendTestMessage(storeRepo.storeId);
+    } catch {
+      sendError(res, 502, 'TELEGRAM_UNREACHABLE', 'Pesan uji gagal dikirim ke Telegram.');
+      return;
+    }
+    if (!sent) {
+      sendError(res, 409, 'TELEGRAM_NOT_LINKED', 'Hubungkan Telegram terlebih dahulu.');
+      return;
+    }
+    res.json({ sent: true });
+  });
+
+  // 6d. Webhook bot Telegram. Telegram wajib mengirim secret yang sama dengan TELEGRAM_WEBHOOK_SECRET,
+  // agar tidak ada pihak lain yang bisa memalsukan klik tombol Setujui/Tolak.
+  app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
+    if (!telegramBot || !telegramConfig) {
+      sendError(res, 404, 'NOT_FOUND', 'Endpoint API tidak ditemukan.');
+      return;
+    }
+    if (!telegramConfig.webhookSecret) {
+      sendError(res, 503, 'TELEGRAM_WEBHOOK_SECRET_MISSING', 'TELEGRAM_WEBHOOK_SECRET wajib diatur.');
+      return;
+    }
+    if (!safeEqual(req.get('x-telegram-bot-api-secret-token') ?? '', telegramConfig.webhookSecret)) {
+      sendError(res, 401, 'UNAUTHORIZED', 'Secret webhook tidak valid.');
+      return;
+    }
+    const update = req.body as TelegramUpdate;
+    if (typeof update?.update_id !== 'number') {
+      sendError(res, 400, 'VALIDATION_ERROR', 'Update Telegram tidak valid.');
+      return;
+    }
+    try {
+      await telegramBot.handleUpdate(update);
+    } catch (err) {
+      // Tetap balas 200 agar Telegram tidak mengulang update yang sama terus-menerus.
+      console.error('[Telegram] Gagal memproses update', err);
+    }
+    res.json({ ok: true });
+  });
+
   // Shared storefront config builder
   const buildStorefrontPayload = async (
     storeRepo: StoreRepository,
     simHour: number
   ) => {
-    const [menus, activePromos, activeUpsells] = await Promise.all([
+    const [allMenus, activePromos, activeUpsells, batches] = await Promise.all([
       storeRepo.getMenus(),
       storeRepo.getPromoRules(['ACTIVE']),
       storeRepo.getUpsellRules(['ACTIVE']),
+      storeRepo.getBatches(),
     ]);
+    // Menu yang dinonaktifkan pemilik tidak tampil di halaman toko.
+    const menus = allMenus.filter((m) => m.isActive);
+    const menuNamesByCode = Object.fromEntries(allMenus.map((m) => [m.code, m.name]));
+
+    // Sisa porsi per menu dari stok layak pakai (FEFO), supaya pembeli melihat "Habis" sebelum checkout.
+    const nowMs = Date.now();
+    const usableByIngredient = new Map<string, number>();
+    for (const b of batches) {
+      if (b.status !== 'AVAILABLE' || b.remainingQty <= 0 || b.expiresAt.getTime() <= nowMs) continue;
+      usableByIngredient.set(b.ingredientCode, (usableByIngredient.get(b.ingredientCode) ?? 0) + b.remainingQty);
+    }
+    const availableServings = new Map<string, number | null>(
+      menus.map((m) => {
+        const perIngredient = m.recipes
+          .filter((r) => r.qtyPerServing > 0)
+          .map((r) =>
+            Math.floor(((usableByIngredient.get(r.ingredientCode) ?? 0) + STOCK_EPSILON) / r.qtyPerServing)
+          );
+        return [m.code, perIngredient.length > 0 ? Math.max(0, Math.min(...perIngredient)) : null];
+      })
+    );
+    const isSellable = (code: string) =>
+      availableServings.has(code) && availableServings.get(code) !== 0;
 
     const currentPromos = activePromos.filter(
       (p) => simHour >= p.activeStartHour && simHour < p.activeEndHour
@@ -1580,14 +1797,16 @@ export function createApp({
         (u) =>
           simHour >= u.activeStartHour &&
           simHour < u.activeEndHour &&
-          u.usedQuota < u.maxQuota
+          u.usedQuota < u.maxQuota &&
+          isSellable(u.anchorMenuCode) &&
+          isSellable(u.upsellMenuCode)
       )
       .map((u) => ({
         id: u.id,
         anchor_menu_code: u.anchorMenuCode,
         upsell_menu_code: u.upsellMenuCode,
         upsell_menu_name: u.upsellMenuName,
-        title: u.title,
+        title: humanizeCodes(u.title, menuNamesByCode),
         promo_price_rp: u.promoPriceRp,
         max_quota: u.maxQuota,
         used_quota: u.usedQuota,
@@ -1607,15 +1826,17 @@ export function createApp({
           category: m.category,
           base_price_rp: m.basePriceRp,
           effective_price_rp: Math.max(0, m.basePriceRp - discountRp),
-          active_promo_title: promo?.title ?? null,
+          active_promo_title: promo ? humanizeCodes(promo.title, menuNamesByCode) : null,
           active_discount_rp: discountRp,
+          /** null = menu tanpa resep bahan (stok tidak dilacak). */
+          available_servings: availableServings.get(m.code) ?? null,
         };
       }),
       active_promos: currentPromos.map((p) => ({
         id: p.id,
         rule_type: p.ruleType,
         target_menu_code: p.targetMenuCode,
-        title: p.title,
+        title: humanizeCodes(p.title, menuNamesByCode),
         discount_amount_rp: p.discountAmountRp,
         active_start_hour: p.activeStartHour,
         active_end_hour: p.activeEndHour,
@@ -1648,9 +1869,11 @@ export function createApp({
       sendError(res, 404, 'STORE_NOT_FOUND', 'Toko tidak ditemukan.');
       return;
     }
+    // Jam promo & kanal ditentukan server: halaman toko publik selalu kanal Langsung / Web.
     const parsed = checkoutSchema.safeParse({
       ...req.body,
       sim_hour: getCurrentWibHour(),
+      sales_channel: 'DIRECT_WEB',
     });
     if (!parsed.success) {
       sendError(
@@ -1694,60 +1917,64 @@ export function createApp({
     }
   });
 
-  // 7b. Storefront endpoints kept for existing test suite compatibility
-  app.get('/api/storefront/config', async (req: Request, res: Response) => {
-    const parsed = storefrontConfigQuerySchema.safeParse(req.query);
-    if (!parsed.success) {
-      sendError(res, 400, 'VALIDATION_ERROR', 'Parameter simHour harus 0-23.');
-      return;
-    }
-    res.json(await buildStorefrontPayload(repo, parsed.data.simHour));
-  });
-
-  app.post('/api/storefront/checkout', publicRateLimit, async (req: Request, res: Response) => {
-    const parsed = checkoutSchema.safeParse(req.body);
-    if (!parsed.success) {
-      sendError(
-        res,
-        400,
-        'VALIDATION_ERROR',
-        parsed.error.issues[0]?.message ?? 'Payload checkout tidak valid.',
-        parsed.error.issues
-      );
-      return;
-    }
-    try {
-      const result = await repo.executeAtomicCheckout({
-        simHour: parsed.data.sim_hour,
-        salesChannel: parsed.data.sales_channel,
-        isNewCustomer: parsed.data.is_new_customer,
-        items: parsed.data.items.map((it) => ({
-          menuCode: it.menu_code,
-          qty: it.qty,
-        })),
-        acceptedUpsellRuleId: parsed.data.accepted_upsell_rule_id,
-      });
-      invalidateWhatIfBaselineCache(repo.storeId);
-
-      res.status(201).json({
-        receipt_id: result.receiptId,
-        total_net_rp: result.totalNetRp,
-        total_discount_rp: result.totalDiscountRp,
-        upsell_remaining_quota: result.upsellRemainingQuota,
-        deducted_ingredients: result.deductedIngredients,
-      });
-    } catch (err) {
-      if (err instanceof StoreConflictError) {
-        sendError(res, 409, err.code, err.message);
+  // 7b. Storefront tanpa slug hanya untuk suite pengujian & mode lokal tanpa login.
+  // Di production endpoint ini tidak didaftarkan karena menerima sim_hour dari klien
+  // (bisa memakai promo di luar jam aktif) dan tidak terikat ke toko tertentu.
+  if (!requireAuth) {
+    app.get('/api/storefront/config', async (req: Request, res: Response) => {
+      const parsed = storefrontConfigQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Parameter simHour harus 0-23.');
         return;
       }
-      if (err instanceof StoreNotFoundError) {
-        sendError(res, 404, err.code, err.message);
+      res.json(await buildStorefrontPayload(repo, parsed.data.simHour));
+    });
+
+    app.post('/api/storefront/checkout', publicRateLimit, async (req: Request, res: Response) => {
+      const parsed = checkoutSchema.safeParse(req.body);
+      if (!parsed.success) {
+        sendError(
+          res,
+          400,
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message ?? 'Payload checkout tidak valid.',
+          parsed.error.issues
+        );
         return;
       }
-      throw err;
-    }
-  });
+      try {
+        const result = await repo.executeAtomicCheckout({
+          simHour: parsed.data.sim_hour,
+          salesChannel: parsed.data.sales_channel,
+          isNewCustomer: parsed.data.is_new_customer,
+          items: parsed.data.items.map((it) => ({
+            menuCode: it.menu_code,
+            qty: it.qty,
+          })),
+          acceptedUpsellRuleId: parsed.data.accepted_upsell_rule_id,
+        });
+        invalidateWhatIfBaselineCache(repo.storeId);
+
+        res.status(201).json({
+          receipt_id: result.receiptId,
+          total_net_rp: result.totalNetRp,
+          total_discount_rp: result.totalDiscountRp,
+          upsell_remaining_quota: result.upsellRemainingQuota,
+          deducted_ingredients: result.deductedIngredients,
+        });
+      } catch (err) {
+        if (err instanceof StoreConflictError) {
+          sendError(res, 409, err.code, err.message);
+          return;
+        }
+        if (err instanceof StoreNotFoundError) {
+          sendError(res, 404, err.code, err.message);
+          return;
+        }
+        throw err;
+      }
+    });
+  }
 
   // 9a. List approved evaluations
   app.get('/api/evaluations', authMiddleware, async (req: AuthedRequest, res: Response) => {
@@ -1804,28 +2031,8 @@ export function createApp({
     const totalQuotaUsed = upsells.reduce((s, u) => s + u.usedQuota, 0);
     const totalQuotaMax = upsells.reduce((s, u) => s + u.maxQuota, 0);
 
-    const menuNames = Object.fromEntries(menus.map((m) => [m.code, m.name]));
-    const targetIng = approval?.targetIngredientCode
-      ? ingredients.find((i) => i.code === approval.targetIngredientCode)
-      : undefined;
-    const firstUpsellMenu = approval?.proposedPayload.upsellActions[0]
-      ? menus.find((m) => m.code === approval.proposedPayload.upsellActions[0]!.upsellMenuCode)
-      : undefined;
-    const upsellRecipeQty =
-      targetIng && firstUpsellMenu
-        ? firstUpsellMenu.recipes.find((r) => r.ingredientCode === targetIng.code)?.qtyPerServing
-        : undefined;
-
     const evaluation = approval
-      ? buildDay3Simulation(approval, {
-          menuNames,
-          ingredientUnit: targetIng?.unit,
-          ingredientUnitCostRp: targetIng?.currentUnitCostRp,
-          upsellQtyPerServing: upsellRecipeQty,
-          liveOrdersCount: orders.length,
-          liveUpsellUsedQuota: totalQuotaUsed,
-          liveRevenueRp: recentRevenueRp,
-        })
+      ? buildPostApprovalEvaluation(approval, { menus, ingredients, orders, upsellRules: upsells })
       : null;
 
     const safeSlug = (store?.slug ?? 'toko').replace(/[^a-z0-9-]/gi, '');
@@ -1852,7 +2059,7 @@ export function createApp({
     );
   });
 
-  // 9. Post-Execution Evaluation (Day+3 Simulation)
+  // 9. Post-Execution Evaluation (transaksi nyata sejak keputusan, sampai Hari+3)
   app.get(
     '/api/evaluations/:approvalId',
     authMiddleware,
@@ -1870,41 +2077,38 @@ export function createApp({
         storeRepo.getUpsellRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
         storeRepo.getOrders(),
       ]);
-      const menuNames = Object.fromEntries(menus.map((m) => [m.code, m.name]));
-      const targetIng = approval.targetIngredientCode
-        ? ingredients.find((i) => i.code === approval.targetIngredientCode)
-        : undefined;
-      const firstUpsellMenu = approval.proposedPayload.upsellActions[0]
-        ? menus.find((m) => m.code === approval.proposedPayload.upsellActions[0]!.upsellMenuCode)
-        : undefined;
-      const upsellRecipeQty =
-        targetIng && firstUpsellMenu
-          ? firstUpsellMenu.recipes.find((r) => r.ingredientCode === targetIng.code)?.qtyPerServing
-          : undefined;
-      const totalQuotaUsed = upsells.reduce((s, u) => s + u.usedQuota, 0);
-      const report = buildDay3Simulation(approval, {
-        menuNames,
-        ingredientUnit: targetIng?.unit,
-        ingredientUnitCostRp: targetIng?.currentUnitCostRp,
-        upsellQtyPerServing: upsellRecipeQty,
-        liveOrdersCount: orders.length,
-        liveUpsellUsedQuota: totalQuotaUsed,
+      const report = buildPostApprovalEvaluation(approval, {
+        menus,
+        ingredients,
+        orders,
+        upsellRules: upsells,
       });
-      await storeRepo.saveEvaluationSnapshot(
-        approval.id,
-        report as unknown as Record<string, unknown>
-      );
+      // Snapshot hanya disimpan saat jendela Hari+3 sudah selesai, supaya GET tidak terus menulis ke DB.
+      if (report.isFinal && !approval.evaluationSnapshot) {
+        await storeRepo.saveEvaluationSnapshot(
+          approval.id,
+          report as unknown as Record<string, unknown>
+        );
+      }
       res.json({
         approval_id: report.approvalId,
         is_simulation: report.isSimulation,
         banner_label: report.bannerLabel,
         mode: report.mode,
         horizon_label: report.horizonLabel,
+        is_final: report.isFinal,
+        window_start: report.windowStart,
+        window_end: report.windowEnd,
+        orders_in_window: report.ordersInWindow,
+        revenue_in_window_rp: report.revenueInWindowRp,
         upsell_conversion_projected_pct: report.upsellConversionProjectedPct,
         upsell_conversion_actual_pct: report.upsellConversionActualPct,
+        upsell_taken_count: report.upsellTakenCount,
         waste_saved_liters: report.wasteSavedLiters,
         waste_saved_rp: report.wasteSavedRp,
         blended_margin_pct: report.blendedMarginPct,
+        baseline_margin_pct: report.baselineMarginPct,
+        regular_sales_change_pct: report.regularSalesChangePct,
         anti_cannibalization_status: report.antiCannibalizationStatus,
         anti_cannibalization_note: report.antiCannibalizationNote,
         metrics: report.metrics,
@@ -2039,8 +2243,30 @@ export function createApp({
     }
   );
 
+  app.use('/api', (_req: Request, res: Response) => {
+    sendError(res, 404, 'NOT_FOUND', 'Endpoint tidak ditemukan.');
+  });
+
   // Generic error handler
   app.use((err: unknown, _req: Request, res: Response, _next: express.NextFunction) => {
+    const bodyErrorType =
+      typeof err === 'object' && err !== null && 'type' in err ? String((err as { type: unknown }).type) : '';
+    if (bodyErrorType === 'entity.parse.failed') {
+      sendError(res, 400, 'INVALID_JSON', 'Format JSON pada permintaan tidak valid.');
+      return;
+    }
+    if (bodyErrorType === 'entity.too.large') {
+      sendError(res, 413, 'PAYLOAD_TOO_LARGE', 'Ukuran data melebihi batas 1 MB.');
+      return;
+    }
+    if (err instanceof StoreNotFoundError) {
+      sendError(res, 404, err.code, err.message);
+      return;
+    }
+    if (err instanceof StoreConflictError) {
+      sendError(res, 409, err.code, err.message);
+      return;
+    }
     console.error('[API Error]', err);
     sendError(
       res,

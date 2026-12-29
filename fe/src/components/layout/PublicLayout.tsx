@@ -99,13 +99,13 @@ export default function PublicLayout() {
       {/* Di posisi teratas navbar berupa bar persegi panjang selebar layar; saat digulir menyusut jadi pill mengambang. */}
       <header
         className={cn(
-          'pointer-events-none fixed inset-x-0 top-0 z-40 transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          'pointer-events-none fixed inset-x-0 top-0 z-40 transition-[padding] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)]',
           isScrolled ? 'px-3 pt-3 sm:px-6 sm:pt-[22px]' : 'px-0 pt-0'
         )}
       >
         <div
           className={cn(
-            'pointer-events-auto relative mx-auto flex items-center justify-between gap-3 border-b transition-[max-width,border-radius,padding,height,box-shadow,background-color,border-color,color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            'pointer-events-auto relative mx-auto flex items-center justify-between gap-3 border-b transition-[max-width,border-radius,padding,height,box-shadow,background-color,border-color,color] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)]',
             isScrolled
               ? 'h-[60px] max-w-[1168px] rounded-[40px] border-transparent bg-transparent pl-5 pr-2 text-white shadow-[0_18px_40px_-18px_rgba(12,40,103,0.55)] sm:h-[68px] sm:pl-8 sm:pr-3'
               : 'h-[68px] max-w-[100vw] rounded-none border-n-line bg-white px-[max(20px,calc((100vw_-_1168px)/2_+_32px))] text-n-navy shadow-none sm:h-[80px]'
@@ -188,15 +188,15 @@ export default function PublicLayout() {
         <Outlet />
       </main>
 
-      <footer className="relative overflow-hidden rounded-t-section bg-n-hero text-white">
-        <div className="mx-auto max-w-[1168px] px-5 pb-8 pt-12 sm:px-8 sm:pt-16">
+      <footer className="n-footer">
+        <div className="mx-auto max-w-[1168px] px-5 pb-6 pt-9 sm:px-8 sm:pt-11">
           {/* Baris atas: tiga kolom tautan + formulir mulai */}
-          <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-8">
-            <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:col-span-7">
+          <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:gap-6">
+            <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:col-span-7">
               {FOOTER_COLUMNS.map((col) => (
                 <div key={col.title}>
-                  <p className="text-[17px] font-bold">{col.title}</p>
-                  <ul className="mt-4 space-y-2.5 text-[15px] text-n-cloud">
+                  <p className="text-[15px] font-bold">{col.title}</p>
+                  <ul className="mt-3 space-y-2 text-[14px] text-n-cloud">
                     {col.links.map((link) => (
                       <li key={link.label}>
                         {'to' in link ? (
@@ -220,17 +220,17 @@ export default function PublicLayout() {
             </div>
 
             <div className="lg:col-span-5 lg:pl-6">
-              <p className="text-[24px] font-medium leading-tight tracking-[-0.02em] sm:text-[28px]">Ready for your next batch?</p>
+              <p className="text-[20px] font-medium leading-tight tracking-[-0.02em] sm:text-[22px]">Ready for your next batch?</p>
               {signedIn ? (
                 <Link
                   to="/dashboard"
-                  className="mt-5 inline-flex h-12 items-center gap-2 rounded-full bg-white px-8 text-[15px] font-bold text-n-royal transition-colors hover:bg-n-soft"
+                  className="mt-3.5 inline-flex h-11 items-center gap-2 rounded-full bg-white px-7 text-[14px] font-bold text-n-royal transition-colors hover:bg-n-soft"
                 >
                   Open workspace
                   <ArrowUpRight className="h-4 w-4" />
                 </Link>
               ) : (
-                <form onSubmit={handleFooterSubmit} className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+                <form onSubmit={handleFooterSubmit} className="mt-3.5 flex flex-col gap-2.5 sm:flex-row">
                   <label htmlFor="footer-email" className="sr-only">
                     Work email
                   </label>
@@ -241,31 +241,31 @@ export default function PublicLayout() {
                     value={footerEmail}
                     onChange={(e) => setFooterEmail(e.target.value)}
                     placeholder="you@yourstore.com"
-                    className="h-12 w-full min-w-0 shrink-0 rounded-full border border-white/30 sm:w-auto sm:flex-1 bg-white/10 px-5 text-[15px] text-white outline-none transition-colors placeholder:text-n-mist focus:border-white"
+                    className="h-11 w-full min-w-0 shrink-0 rounded-full border border-white/30 bg-white/10 px-4 text-[14px] text-white outline-none transition-colors placeholder:text-n-mist focus:border-white sm:w-auto sm:flex-1"
                   />
                   <button
                     type="submit"
-                    className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-white px-7 text-[15px] font-bold text-n-royal transition-colors hover:bg-n-soft"
+                    className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-white px-6 text-[14px] font-bold text-n-royal transition-colors hover:bg-n-soft"
                   >
                     Get started
                     <ArrowUpRight className="h-4 w-4" />
                   </button>
                 </form>
               )}
-              <p className="mt-3 text-[13px] text-n-mist">Start from zero SKUs or import your stock sheet in minutes.</p>
+              <p className="mt-2.5 text-[12.5px] text-n-mist">Start from zero SKUs or import your stock sheet in minutes.</p>
             </div>
           </div>
 
-          {/* Baris tengah: wordmark besar dengan lencana yang menghindar dari kursor */}
+          {/* Baris tengah: wordmark dengan lencana yang menghindar dari kursor */}
           <div
             ref={wordmarkRef}
             onMouseMove={handleWordmarkMouseMove}
             onMouseLeave={() => setNudgeOffsets({})}
-            className="relative my-8 flex select-none items-center justify-center overflow-hidden py-6 sm:my-10 sm:py-10"
+            className="relative my-4 flex select-none items-center justify-center overflow-hidden py-3 sm:my-6 sm:py-4"
           >
             <p
               aria-hidden="true"
-              className="w-full text-center text-[clamp(84px,24vw,300px)] font-bold leading-[0.9] tracking-[-0.06em] text-white"
+              className="w-full text-center text-[clamp(64px,16vw,184px)] font-bold leading-[0.9] tracking-[-0.06em] text-white"
             >
               nalaris
             </p>
@@ -281,7 +281,7 @@ export default function PublicLayout() {
                     transform: `translate(-50%, -50%) translate3d(${offset.x}px, ${offset.y}px, 0) rotate(${rotate}deg)`,
                   }}
                   className={cn(
-                    'pointer-events-none absolute hidden items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold shadow-[0_12px_28px_-10px_rgba(6,24,70,0.55)] transition-transform duration-300 ease-out md:inline-flex',
+                    'pointer-events-none absolute hidden items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-bold shadow-[0_12px_28px_-10px_rgba(6,24,70,0.55)] transition-transform duration-300 ease-out md:inline-flex',
                     accent
                   )}
                 >
@@ -293,7 +293,7 @@ export default function PublicLayout() {
           </div>
 
           {/* Baris bawah */}
-          <div className="flex flex-col items-center justify-between gap-3 border-t border-white/15 pt-6 text-[13px] text-n-cloud sm:flex-row">
+          <div className="flex flex-col items-center justify-between gap-3 border-t border-white/15 pt-4 text-[12.5px] text-n-cloud sm:flex-row">
             <p className="text-center sm:text-left">© 2026 Nalaris · Tech League 2026 · GDG on Campus IPB University</p>
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
               <span>FEFO stock sync</span>

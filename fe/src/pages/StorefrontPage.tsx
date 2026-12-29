@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Minus, Plus, X } from 'lucide-react';
-import { menuPhoto, storeInitials, usePageTitle } from '@/components/ds';
+import { menuPhoto, storeInitials, usePageTitle, useSlidingIndicator } from '@/components/ds';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/Toast';
 import {
@@ -34,7 +34,7 @@ export default function StorefrontPage() {
   });
 
   const store = configQuery.data?.store;
-  usePageTitle(store ? `${store.name} Menu` : 'Menu Toko');
+  usePageTitle(store ? `Menu ${store.name}` : 'Menu Toko');
   const menus = configQuery.data?.menus ?? [];
   const activePromos = configQuery.data?.active_promos ?? [];
   const activeUpsells = configQuery.data?.active_upsells ?? [];
@@ -46,13 +46,16 @@ export default function StorefrontPage() {
     );
   }, [menus]);
 
-  const filteredMenus = useMemo(
-    () =>
-      activeCategory === 'ALL'
-        ? menus
-        : menus.filter((m) => m.category === activeCategory),
-    [menus, activeCategory]
+  const categoryIndicator = useSlidingIndicator(
+    activeCategory,
+    availableCategories.length > 1 ? `storefront:${slug}:${availableCategories.join('|')}` : undefined
   );
+
+  const filteredMenus = useMemo(() => {
+    const list = activeCategory === 'ALL' ? menus : menus.filter((m) => m.category === activeCategory);
+    // Menu yang masih tersedia tampil lebih dulu; urutan asli dipertahankan di tiap kelompok.
+    return [...list].sort((a, b) => Number(a.available_servings === 0) - Number(b.available_servings === 0));
+  }, [menus, activeCategory]);
 
   const cartItems = useMemo(() => {
     return Object.entries(cart)
@@ -83,9 +86,15 @@ export default function StorefrontPage() {
     cartItems.reduce((acc, ci) => acc + ci.menu.effective_price_rp * ci.qty, 0) +
     (acceptedUpsell ? acceptedUpsell.promo_price_rp : 0);
 
+  /** Batas porsi per menu dari stok bahan (null = tidak dibatasi), juga dibatasi 50 per pesanan. */
+  const maxQtyFor = (code: string) => {
+    const servings = menus.find((m) => m.code === code)?.available_servings ?? null;
+    return Math.min(50, servings ?? 50);
+  };
+
   const updateQty = (code: string, delta: number) => {
     setCart((prev) => {
-      const next = Math.max(0, (prev[code] ?? 0) + delta);
+      const next = Math.min(maxQtyFor(code), Math.max(0, (prev[code] ?? 0) + delta));
       const copy = { ...prev };
       if (next === 0) delete copy[code];
       else copy[code] = next;
@@ -119,9 +128,15 @@ export default function StorefrontPage() {
     },
     onError: async (err) => {
       if (err instanceof ApiError && err.status === 409) {
-        setSelectedUpsellId(null);
+        const titles: Record<string, string> = {
+          OUT_OF_STOCK: 'Stok tidak mencukupi',
+          MENU_UNAVAILABLE: 'Menu tidak tersedia',
+          UPSELL_ANCHOR_MISSING: 'Promo tidak berlaku',
+          QUOTA_EXHAUSTED: 'Kuota promo habis',
+        };
+        if (err.code !== 'OUT_OF_STOCK') setSelectedUpsellId(null);
         await queryClient.invalidateQueries({ queryKey: ['toko', slug] });
-        pushToast({ variant: 'warning', title: 'Kuota promo habis', description: err.message });
+        pushToast({ variant: 'warning', title: titles[err.code] ?? 'Pesanan perlu diperbarui', description: err.message });
         return;
       }
       pushToast({
@@ -167,10 +182,10 @@ export default function StorefrontPage() {
         {header}
         <main className="mx-auto mt-[120px] w-full max-w-[510px] px-4 sm:mt-[184px]">
           <section className="rounded-card border border-n-line bg-white p-6">
-            <h1 className="text-[19px] font-bold tracking-[-0.02em]">Store not found</h1>
-            <p className="mt-4 text-[14px] font-medium text-n-slate">Double-check the store ordering link and try again.</p>
+            <h1 className="text-[19px] font-bold tracking-[-0.02em]">Toko tidak ditemukan</h1>
+            <p className="mt-4 text-[14px] font-medium text-n-slate">Periksa kembali tautan pemesanan toko, lalu coba lagi.</p>
             <Link to="/" className="p-btn-primary mt-3.5 w-full">
-              Back to home
+              Kembali ke beranda
             </Link>
           </section>
         </main>
@@ -179,7 +194,7 @@ export default function StorefrontPage() {
   }
 
   const promoLine = [
-    ...activeUpsells.map((u) => `${u.upsell_menu_name} +${formatRp(u.promo_price_rp)}`),
+    ...activeUpsells.map((u) => `Tambah ${u.upsell_menu_name} ${formatRp(u.promo_price_rp)}`),
     ...activePromos.map(
       (p) => `${p.title} -${formatRp(p.discount_amount_rp)} (${formatHourRange(p.active_start_hour, p.active_end_hour)})`
     ),
@@ -187,7 +202,9 @@ export default function StorefrontPage() {
 
   const panelCls = 'rounded-card border border-n-line bg-white p-6';
 
-  const stepper = (code: string, qty: number, name: string, size: 'sm' | 'md' = 'md') => (
+  const stepper = (code: string, qty: number, name: string, size: 'sm' | 'md' = 'md') => {
+    const atMax = qty >= maxQtyFor(code);
+    return (
     <div className={cn('flex shrink-0 items-center rounded-full bg-n-soft', size === 'md' ? 'h-10 p-1' : 'h-8 p-0.5')}>
       <button
         type="button"
@@ -202,17 +219,20 @@ export default function StorefrontPage() {
       </span>
       <button
         type="button"
-        aria-label={`Tambah ${name}`}
+        aria-label={atMax ? `Stok ${name} tersisa ${qty}` : `Tambah ${name}`}
+        title={atMax ? 'Sisa stok sudah semua di keranjang' : undefined}
+        disabled={atMax}
         onClick={() => updateQty(code, 1)}
         className={cn(
-          'flex items-center justify-center rounded-full bg-n-brand text-white hover:bg-n-brand-hover',
+          'flex items-center justify-center rounded-full bg-n-brand text-white hover:bg-n-brand-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-n-brand',
           size === 'md' ? 'h-8 w-8' : 'h-7 w-7'
         )}
       >
         <Plus className="h-3.5 w-3.5" />
       </button>
     </div>
-  );
+    );
+  };
 
   const showReceipt = Boolean(lastOrder) && cartItems.length === 0;
 
@@ -236,15 +256,15 @@ export default function StorefrontPage() {
           }}
           className="p-btn-primary mt-3.5 w-full"
         >
-          Back to menu
+          Kembali ke menu
         </button>
       </section>
     ) : (
       <div className="space-y-[18px]">
         <section className={panelCls}>
-          <h2 className="text-[19px] font-bold tracking-[-0.02em] text-n-ink">Order Cart ({totalQty})</h2>
+          <h2 className="text-[19px] font-bold tracking-[-0.02em] text-n-ink">Keranjang ({totalQty})</h2>
           {cartItems.length === 0 ? (
-            <p className="mt-4 text-[14px] font-medium text-n-slate">Select items from the menu to start your order.</p>
+            <p className="mt-4 text-[14px] font-medium text-n-slate">Pilih menu untuk mulai memesan.</p>
           ) : (
             <ul className="mt-4 border-t border-n-field">
               {cartItems.map(({ menu, qty }) => (
@@ -256,7 +276,7 @@ export default function StorefrontPage() {
               ))}
               {acceptedUpsell && (
                 <li className="flex items-center justify-between gap-3 py-2.5 text-[13px] font-semibold text-n-ink">
-                  <span className="min-w-0 flex-1 truncate">{acceptedUpsell.upsell_menu_name} (bundle)</span>
+                  <span className="min-w-0 flex-1 truncate">{acceptedUpsell.upsell_menu_name} (promo)</span>
                   <span className="font-bold tabular-nums">{formatRp(acceptedUpsell.promo_price_rp)}</span>
                 </li>
               )}
@@ -271,15 +291,15 @@ export default function StorefrontPage() {
             }}
             className="p-btn-soft mt-3.5 w-full"
           >
-            Clear
+            Kosongkan
           </button>
         </section>
 
         {activeUpsellOffer && (
           <section className={cn(panelCls, 'animate-pop')}>
-            <h2 className="text-[19px] font-bold tracking-[-0.02em] text-n-ink">Bundle Offer</h2>
+            <h2 className="text-[19px] font-bold tracking-[-0.02em] text-n-ink">Promo tambahan</h2>
             <p className="mt-4 text-[14px] font-bold tabular-nums text-n-success">
-              {activeUpsellOffer.remaining_quota} / {activeUpsellOffer.max_quota} left
+              Sisa {activeUpsellOffer.remaining_quota} dari {activeUpsellOffer.max_quota}
             </p>
             <p className="mt-4 text-[14px] font-medium text-n-slate">{activeUpsellOffer.upsell_menu_name}</p>
             <p className="mt-3.5 text-[14px] font-medium leading-5 text-n-slate">{activeUpsellOffer.title}</p>
@@ -289,7 +309,7 @@ export default function StorefrontPage() {
               onClick={() => setSelectedUpsellId((prev) => (prev === activeUpsellOffer.id ? null : activeUpsellOffer.id))}
               className={cn(acceptedUpsell ? 'p-btn-soft' : 'p-btn-primary', 'mt-3.5 w-full')}
             >
-              {acceptedUpsell ? 'Remove Offer' : `Add Offer · +${formatRp(activeUpsellOffer.promo_price_rp)}`}
+              {acceptedUpsell ? 'Batalkan promo' : `Ambil promo · ${formatRp(activeUpsellOffer.promo_price_rp)}`}
             </button>
           </section>
         )}
@@ -307,7 +327,7 @@ export default function StorefrontPage() {
               className="p-btn-primary mt-5 w-full"
             >
               {checkoutMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-              Place Order
+              Pesan sekarang
             </button>
           </section>
         )}
@@ -316,8 +336,8 @@ export default function StorefrontPage() {
 
   const chipCls = (active: boolean) =>
     cn(
-      'inline-flex h-[37px] shrink-0 items-center rounded-full text-[13px] font-bold transition-colors',
-      active ? 'bg-n-brand px-[22px] text-white' : 'bg-n-sky px-4 text-n-brand hover:bg-n-sky-hover'
+      'inline-flex h-[37px] shrink-0 items-center rounded-full bg-n-sky px-[18px] text-[13px] font-bold transition-colors active:transform-none',
+      active ? 'text-white' : 'text-n-brand hover:bg-n-sky-hover'
     );
 
   return (
@@ -337,11 +357,11 @@ export default function StorefrontPage() {
               )}
             </p>
             <h1 className="mt-4 text-[30px] font-extrabold leading-tight tracking-[-0.04em] sm:mt-5 sm:text-[40px]">
-              {store.name} Menu
+              Menu {store.name}
             </h1>
             {promoLine.length > 0 && (
               <p className="mt-3 text-[14px] font-bold sm:mt-4 sm:text-[15px]">
-                Active store promos:<span className="ml-1.5 font-semibold">{promoLine.join(' · ')}</span>
+                Promo hari ini:<span className="ml-1.5 font-semibold">{promoLine.join(' · ')}</span>
               </p>
             )}
           </div>
@@ -350,46 +370,75 @@ export default function StorefrontPage() {
         <div className="mt-7 grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,820px)_minmax(0,414px)] lg:justify-between">
           <section>
             {availableCategories.length > 1 && (
-              <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0" role="tablist">
+              <div
+                ref={categoryIndicator.containerRef}
+                className="no-scrollbar relative -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0"
+                role="tablist"
+              >
+                {categoryIndicator.rect && (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: categoryIndicator.rect.width,
+                      height: categoryIndicator.rect.height,
+                      transform: `translate3d(${categoryIndicator.rect.left}px, ${categoryIndicator.rect.top}px, 0)`,
+                      transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                    className={cn(
+                      'pointer-events-none absolute left-0 top-0 z-10 rounded-full bg-n-brand will-change-transform motion-reduce:transition-none',
+                      categoryIndicator.animate && 'transition-[transform,width,height] duration-300'
+                    )}
+                  />
+                )}
                 <button
+                  ref={(el) => categoryIndicator.setItemRef('ALL', el)}
                   type="button"
                   role="tab"
                   aria-selected={activeCategory === 'ALL'}
                   onClick={() => setActiveCategory('ALL')}
                   className={chipCls(activeCategory === 'ALL')}
                 >
-                  All ({menus.length})
+                  <span className="relative z-20">Semua ({menus.length})</span>
                 </button>
                 {availableCategories.map((cat) => (
                   <button
                     key={cat}
+                    ref={(el) => categoryIndicator.setItemRef(cat, el)}
                     type="button"
                     role="tab"
                     aria-selected={activeCategory === cat}
                     onClick={() => setActiveCategory(cat)}
                     className={chipCls(activeCategory === cat)}
                   >
-                    {CATEGORY_META[cat].label}
+                    <span className="relative z-20">{CATEGORY_META[cat].label}</span>
                   </button>
                 ))}
               </div>
             )}
             <p className="mt-6 text-[13px] font-medium text-n-slate">
-              {filteredMenus.length} of {menus.length} items
+              {filteredMenus.length} dari {menus.length} menu
             </p>
 
             {filteredMenus.length === 0 ? (
               <p className="mt-5 rounded-card border border-n-line bg-white p-8 text-center text-[13px] font-medium text-n-slate">
-                No menu items in this category yet.
+                Belum ada menu di kategori ini.
               </p>
             ) : (
               <div className="stagger-grid mt-5 grid grid-cols-1 gap-[15px] sm:grid-cols-2 sm:gap-x-5">
                 {filteredMenus.map((menu) => {
                   const qty = cart[menu.code] ?? 0;
                   const hasPromo = menu.active_discount_rp > 0;
+                  const soldOut = menu.available_servings === 0;
+                  const lowStock = menu.available_servings !== null && menu.available_servings > 0 && menu.available_servings <= 5;
                   const photo = menuPhoto(menu.name);
                   return (
-                    <article key={menu.code} className="flex min-h-[102px] items-center gap-[13px] rounded-card border border-n-line bg-white p-[10px] pr-[17px]">
+                    <article
+                      key={menu.code}
+                      className={cn(
+                        'flex min-h-[102px] items-center gap-[13px] rounded-card border border-n-line bg-white p-[10px] pr-[17px]',
+                        soldOut && 'opacity-60'
+                      )}
+                    >
                       <div className="flex h-[83px] w-[80px] shrink-0 items-center justify-center overflow-hidden rounded-field bg-n-soft">
                         {photo ? (
                           <img src={photo} alt="" className="h-full w-full object-cover" loading="lazy" />
@@ -398,7 +447,10 @@ export default function StorefrontPage() {
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[11px] font-medium text-n-slate">{CATEGORY_META[menu.category].label}</p>
+                        <p className="text-[11px] font-medium text-n-slate">
+                          {CATEGORY_META[menu.category].label}
+                          {lowStock && <span className="ml-1.5 font-bold text-n-warn">· Sisa {menu.available_servings}</span>}
+                        </p>
                         <p className="mt-1 truncate text-[16px] font-bold tracking-[-0.01em] text-n-ink">{menu.name}</p>
                         <p className="mt-3.5 flex items-baseline gap-2 tabular-nums">
                           <span className="text-[15px] font-semibold text-n-brand">{formatRp(menu.effective_price_rp)}</span>
@@ -407,14 +459,18 @@ export default function StorefrontPage() {
                           )}
                         </p>
                       </div>
-                      {qty === 0 ? (
+                      {soldOut && qty === 0 ? (
+                        <span className="inline-flex h-10 shrink-0 items-center rounded-full bg-n-cream px-[18px] text-[13px] font-bold text-n-slate">
+                          Habis
+                        </span>
+                      ) : qty === 0 ? (
                         <button
                           type="button"
                           aria-label={`Tambah ${menu.name} ke keranjang`}
                           onClick={() => updateQty(menu.code, 1)}
                           className="h-10 shrink-0 rounded-full bg-n-soft px-[22px] text-[13px] font-bold text-n-brand transition-colors hover:bg-n-brand hover:text-white"
                         >
-                          Add
+                          Tambah
                         </button>
                       ) : (
                         stepper(menu.code, qty, menu.name)

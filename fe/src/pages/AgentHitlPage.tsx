@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Loader2, Minus, Plus } from 'lucide-react';
+import { AutoAgentPanel } from '@/components/agent/AutoAgentPanel';
 import { Card, HeroCard, menuPhoto, PageHeader, PillTabs, ProgressBar, Row, usePageTitle } from '@/components/ds';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/Toast';
@@ -40,8 +41,11 @@ const MODE_LABEL: Record<AgentMode, string> = {
   MODE_3_READONLY_QUERY: 'Cek Cepat',
 };
 
+/** Rapikan teks dari agen: tanpa tanda pisah panjang dan tanpa kode internal dalam kurung, mis. "Bubuk Matcha (ING-04)". */
 function sanitizeDisplayText(text: string): string {
-  return text.replace(/\s*\u2014\s*/g, ', ');
+  return text
+    .replace(/\s*\u2014\s*/g, ', ')
+    .replace(/\s*\((?:ING-\d{1,4}|M\d{1,4})\)/g, '');
 }
 
 function formatClock(iso: string): string {
@@ -629,11 +633,25 @@ export default function AgentHitlPage() {
     initialData: preloadedLatest,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
-    refetchInterval: (query) => (query.state.data?.status === 'RUNNING' ? 800 : false),
+    // Saran yang menunggu keputusan dipantau berkala agar keputusan dari Telegram langsung terlihat.
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (data?.status === 'RUNNING') return 800;
+      if (data?.approval?.status === 'PENDING_APPROVAL') return 5000;
+      return false;
+    },
   });
 
   const run = runQuery.data;
   const approval = run?.approval ?? null;
+
+  const approvalStatus = approval?.status;
+  useEffect(() => {
+    if (approvalStatus && approvalStatus !== 'PENDING_APPROVAL') {
+      void queryClient.invalidateQueries({ queryKey: ['agent-runs'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
+    }
+  }, [approvalStatus, queryClient]);
 
   const targetRadar = overviewQuery.data?.inventory_radar.find(
     (r) => r.code === (approval?.target_ingredient_code ?? 'ING-01')
@@ -893,6 +911,7 @@ export default function AgentHitlPage() {
         ]}
       />
       {askOpen && <div className="animate-pop lg:max-w-[520px]">{askCard}</div>}
+      <AutoAgentPanel />
     </div>
   );
 
@@ -1193,8 +1212,11 @@ export default function AgentHitlPage() {
   const dynamicHeroPhoto = upsellMenuName ? menuPhoto(upsellMenuName) : null;
   const fallbackHeroPhoto = run.mode === 'MODE_1_COST_SPIKE' ? 'barista' : 'latte';
 
-  const bestScenario =
-    projection.scenarios[projection.scenarios.length - 1] ?? null;
+  // Angka utama memakai skenario tengah (moderat), bukan yang paling optimis, agar keputusan tidak bias.
+  // Rencana yang tidak bisa disetujui tidak menampilkan estimasi laba sama sekali.
+  const bestScenario = approvalBlockedByNoUpsell
+    ? null
+    : projection.scenarios[Math.floor((projection.scenarios.length - 1) / 2)] ?? null;
   const bestNetDeltaRp = bestScenario?.deltaVsBeforeRp ?? 0;
   const profitBadge = profitStatusBadge(bestNetDeltaRp);
 
@@ -1538,9 +1560,10 @@ export default function AgentHitlPage() {
             )}
           </section>
 
-          {channelSafety.length > 0 && <ChannelSafetyList channelSafety={channelSafety} />}
+          {channelSafety.length > 0 && !approvalBlockedByNoUpsell && <ChannelSafetyList channelSafety={channelSafety} />}
 
           {/* Ringkasan Skenario */}
+          {!approvalBlockedByNoUpsell && (
           <section className="n-card">
             <h2 className="text-[20px] font-bold text-n-navy sm:text-[22px]">
               Perbandingan skenario
@@ -1580,6 +1603,7 @@ export default function AgentHitlPage() {
               })()}
             </div>
           </section>
+          )}
         </div>
 
         {/* KOLOM KANAN: Tinjau & Keputusan Pemilik */}

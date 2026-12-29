@@ -9,7 +9,7 @@ import {
 import { createApp } from '../src/app.js';
 import { runCriticAuditAndRevise } from '../src/agent/criticAgent.js';
 import { signToken } from '../src/lib/auth.js';
-import { buildDay3Simulation } from '../src/services/evaluationService.js';
+import { buildPostApprovalEvaluation } from '../src/services/evaluationService.js';
 import { InMemoryStoreRepository } from '../src/repositories/inMemoryRepository.js';
 import { buildSafeDatabaseUrl, CachedStoreRepository } from '../src/repositories/index.js';
 import {
@@ -519,7 +519,7 @@ describe('Local ML Engine, Multi-Agent Critic & Live Operations Control Center',
     expect(fallback.trainingDays).toBe(5);
   });
 
-  it('Dynamic evaluation uses store menu names without hardcoded coffee copy', async () => {
+  it('Post-approval evaluation is computed from real orders inside the Hari+3 window', async () => {
     const repo = new InMemoryStoreRepository();
     const { store } = await repo.createUserWithStore({
       email: 'bakery-eval@example.com',
@@ -574,20 +574,92 @@ describe('Local ML Engine, Multi-Agent Critic & Live Operations Control Center',
       proposedMaxQuota: 20,
     });
 
-    const report = buildDay3Simulation(approval, {
-      menuNames: Object.fromEntries(menus.map((m) => [m.code, m.name])),
-      ingredientUnit: 'pcs',
-      ingredientUnitCostRp: 7500,
-      upsellQtyPerServing: 1,
-      liveOrdersCount: 5,
-      liveUpsellUsedQuota: 3,
+    const decidedAt = new Date('2026-03-10T03:00:00.000Z');
+    const now = new Date(decidedAt.getTime() + 36 * 3_600_000); // 1,5 hari setelah keputusan
+    const decided = { ...approval, status: 'APPROVED' as const, decidedAt };
+    const ingredients = await scoped.getIngredients();
+    const targetIng = ingredients.find((i) => i.code === 'ING-01') ?? ingredients[0]!;
+    const regular = menus.find((m) => m.code !== m0.code && m.code !== m1.code)!;
+    const mkOrder = (id: string, at: Date, items: { menu: typeof m0; qty: number; price?: number }[]) => ({
+      id,
+      receiptId: id,
+      salesChannel: 'DIRECT_WEB' as const,
+      channelCommissionRate: 0,
+      isNewCustomer: false,
+      totalNetRp: 0,
+      totalDiscountRp: 0,
+      orderedAt: at,
+      items: items.map(({ menu, qty, price }) => ({
+        menuId: menu.id,
+        menuCode: menu.code,
+        qty,
+        unitPriceRp: price ?? menu.basePriceRp,
+        unitDiscountRp: 0,
+        unitHppSnapshotRp: Math.round(menu.basePriceRp * 0.4),
+      })),
     });
+    const hoursAfter = (h: number) => new Date(decidedAt.getTime() + h * 3_600_000);
+    const daysBefore = (d: number) => new Date(decidedAt.getTime() - d * 86_400_000);
+    const orders = [
+      // 7 hari sebelum: 14 porsi menu reguler (2/hari)
+      ...Array.from({ length: 7 }, (_, i) => mkOrder(`b${i}`, daysBefore(i + 1), [{ menu: regular, qty: 2 }])),
+      // sesudah: 4 pesanan menu jangkar, 1 mengambil upsell harga promo
+      mkOrder('a1', hoursAfter(2), [{ menu: m0, qty: 1 }, { menu: m1, qty: 1, price: 12000 }]),
+      mkOrder('a2', hoursAfter(5), [{ menu: m0, qty: 1 }]),
+      mkOrder('a3', hoursAfter(9), [{ menu: m0, qty: 1 }, { menu: regular, qty: 3 }]),
+      mkOrder('a4', hoursAfter(20), [{ menu: m0, qty: 1 }]),
+      // di luar jendela (sebelum keputusan) tidak boleh dihitung sebagai konversi
+      mkOrder('x1', daysBefore(0.5), [{ menu: m0, qty: 1 }, { menu: m1, qty: 1, price: 12000 }]),
+    ];
+    const upsellRules = [
+      {
+        id: 'ups_1',
+        approvalId: approval.id,
+        anchorMenuId: m0.id,
+        anchorMenuCode: m0.code,
+        upsellMenuId: m1.id,
+        upsellMenuCode: m1.code,
+        upsellMenuName: m1.name,
+        title: 'Uji',
+        promoPriceRp: 12000,
+        maxQuota: 20,
+        usedQuota: 2,
+        activeStartHour: 8,
+        activeEndHour: 21,
+        status: 'ACTIVE' as const,
+        createdAt: decidedAt,
+      },
+    ];
 
-    expect(report.bannerLabel).toContain('DAY+3 SIMULATION');
+    const report = buildPostApprovalEvaluation(
+      { ...decided, targetIngredientCode: targetIng.code },
+      { menus, ingredients, orders, upsellRules, now }
+    );
+
+    expect(report.isSimulation).toBe(false);
+    expect(report.isFinal).toBe(false);
+    expect(report.ordersInWindow).toBe(4);
+    expect(report.upsellTakenCount).toBe(1);
+    expect(report.upsellConversionActualPct).toBe(25); // 1 dari 4 pesanan jangkar
+    // menu reguler: 2 porsi/hari sebelum, 3 porsi dalam 1,5 hari sesudah = 2 porsi/hari
+    expect(report.regularSalesChangePct).toBe(0);
+    expect(report.antiCannibalizationStatus).toBe('AMAN');
     expect(report.antiCannibalizationNote).toContain(m1.name);
-    expect(report.antiCannibalizationNote).not.toContain('Choco Milkshake');
-    expect(report.antiCannibalizationNote).not.toContain('Matcha Latte');
-    expect(report.metrics[1]?.actualSimulated).toContain('pcs');
+    expect(report.blendedMarginPct).not.toBeNull();
+    expect(report.metrics.every((m) => m.actual.length > 0)).toBe(true);
+
+    // Tanpa transaksi sesudah keputusan: tidak ada angka karangan
+    const empty = buildPostApprovalEvaluation(decided, {
+      menus,
+      ingredients,
+      orders: orders.filter((o) => o.id.startsWith('b')),
+      upsellRules,
+      now,
+    });
+    expect(empty.upsellConversionActualPct).toBeNull();
+    expect(empty.blendedMarginPct).toBeNull();
+    expect(empty.antiCannibalizationStatus).toBe('BELUM_CUKUP_DATA');
+    expect(empty.metrics.some((m) => m.status === 'NO_DATA')).toBe(true);
   });
 
   it('Hardening: rate limiter returns 429 and AUTH_SECRET is enforced in production', async () => {

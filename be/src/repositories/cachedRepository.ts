@@ -8,6 +8,7 @@ import type {
   RejectedCandidate,
   RuleStatus,
   SalesChannel,
+  WasteReasonCode,
 } from '../shared/index.js';
 import type {
   AgentRunRecord,
@@ -15,6 +16,7 @@ import type {
   AtomicCheckoutInput,
   AtomicCheckoutOutput,
   BatchRecord,
+  BatchWasteLogRecord,
   CreateBatchInput,
   CreateIngredientInput,
   CreateMenuInput,
@@ -27,6 +29,7 @@ import type {
   StagedProposedPayload,
   StoreRecord,
   StoreRepository,
+  TelegramLinkRecord,
   UpsellRuleRecord,
   UserRecord,
 } from './types.js';
@@ -170,6 +173,34 @@ export class CachedStoreRepository implements StoreRepository {
     return this.inner.getStoreBySlug(slug);
   }
 
+  listStoreIds(): Promise<string[]> {
+    return this.inner.listStoreIds();
+  }
+
+  getTelegramLink(storeId: string): Promise<TelegramLinkRecord | null> {
+    return this.inner.getTelegramLink(storeId);
+  }
+
+  saveTelegramLinkToken(storeId: string, tokenHash: string, expiresAt: Date): Promise<void> {
+    return this.inner.saveTelegramLinkToken(storeId, tokenHash, expiresAt);
+  }
+
+  consumeTelegramLinkToken(
+    tokenHash: string,
+    chatId: string,
+    username: string | null
+  ): Promise<string | null> {
+    return this.inner.consumeTelegramLinkToken(tokenHash, chatId, username);
+  }
+
+  findStoreIdByTelegramChat(chatId: string): Promise<string | null> {
+    return this.inner.findStoreIdByTelegramChat(chatId);
+  }
+
+  deleteTelegramLink(storeId: string): Promise<void> {
+    return this.inner.deleteTelegramLink(storeId);
+  }
+
   async updateStore(
     storeId: string,
     patch: Partial<{ name: string; businessType: BusinessType; city: string | null }>
@@ -299,6 +330,20 @@ export class CachedStoreRepository implements StoreRepository {
     const updated = await this.inner.updateRuleStatus(kind, ruleId, status);
     this.invalidate([kind === 'promo' ? 'promos' : 'upsells']);
     return updated;
+  }
+
+  getBatchWasteLogs(): Promise<BatchWasteLogRecord[]> {
+    return this.getCached('wasteLogs', () => this.inner.getBatchWasteLogs());
+  }
+
+  async saveBatchWasteLog(
+    batchId: string,
+    reason: WasteReasonCode,
+    note?: string
+  ): Promise<BatchWasteLogRecord> {
+    const saved = await this.inner.saveBatchWasteLog(batchId, reason, note);
+    this.invalidate(['wasteLogs']);
+    return saved;
   }
 
   async getRecentRejectionReasons(limit = 5): Promise<string[]> {

@@ -1,11 +1,11 @@
 import type { WasteReasonCode } from '../shared/index.js';
-import type { BatchRecord, IngredientRecord } from '../repositories/types.js';
+import type {
+  BatchRecord,
+  BatchWasteLogRecord,
+  IngredientRecord,
+} from '../repositories/types.js';
 
-export interface WasteReasonLogEntry {
-  reason: WasteReasonCode;
-  note: string | null;
-  loggedAt: string;
-}
+export type WasteReasonLogEntry = BatchWasteLogRecord;
 
 export interface WasteItemSummary {
   batch_id: string;
@@ -62,7 +62,8 @@ const PREVENTION_TIPS: Record<WasteReasonCode, string> = {
     'Switch slow-moving pre-batched items to smaller batches or made-to-order preparation during quiet hours.',
 };
 
-// In-memory store-scoped waste reason log (zero breaking schema change on shared Supabase DB)
+// Penyimpanan cadangan per proses. Dipakai repository in-memory, dan oleh repository Prisma
+// hanya bila kolom waste_* belum ada di database (lihat prisma/sql/20261229_batch_waste_reason.sql).
 const wasteReasonStore = new Map<string, WasteReasonLogEntry>();
 
 function keyFor(storeId: string, batchId: string): string {
@@ -80,6 +81,7 @@ export function setBatchWasteReason(
   note?: string
 ): WasteReasonLogEntry {
   const entry: WasteReasonLogEntry = {
+    batchId,
     reason,
     note: note?.trim() ? note.trim() : null,
     loggedAt: new Date().toISOString(),
@@ -93,6 +95,15 @@ export function getBatchWasteReason(
   batchId: string
 ): WasteReasonLogEntry | null {
   return wasteReasonStore.get(keyFor(storeId, batchId)) ?? null;
+}
+
+export function listBatchWasteReasons(storeId: string): WasteReasonLogEntry[] {
+  const prefix = `${storeId}:`;
+  const out: WasteReasonLogEntry[] = [];
+  for (const [k, v] of wasteReasonStore.entries()) {
+    if (k.startsWith(prefix)) out.push(v);
+  }
+  return out;
 }
 
 export function clearBatchWasteReasons(storeId?: string): void {
@@ -110,10 +121,12 @@ export function buildWasteAnalyticsSummary(params: {
   storeId: string;
   ingredients: IngredientRecord[];
   batches: BatchRecord[];
+  wasteLogs: WasteReasonLogEntry[];
   now?: Date;
 }): WasteAnalyticsSummary {
   const now = params.now ?? new Date();
   const ingByCode = new Map(params.ingredients.map((i) => [i.code, i]));
+  const logsByBatch = new Map(params.wasteLogs.map((l) => [l.batchId, l]));
 
   const items: WasteItemSummary[] = [];
   const totalsByReason = new Map<WasteReasonCode, { count: number; rp: number }>();
@@ -126,7 +139,7 @@ export function buildWasteAnalyticsSummary(params: {
     const ing = ingByCode.get(batch.ingredientCode);
     const unitCost = ing?.currentUnitCostRp ?? 0;
     const wasteValueRp = Math.round(batch.remainingQty * unitCost);
-    const saved = getBatchWasteReason(params.storeId, batch.id);
+    const saved = logsByBatch.get(batch.id) ?? null;
     const reason: WasteReasonCode = saved?.reason ?? 'OVER_ORDERING';
 
     items.push({

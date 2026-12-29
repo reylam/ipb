@@ -1,3 +1,5 @@
+import { lookup } from 'node:dns/promises';
+import net from 'node:net';
 import type { ApprovalRecord, MenuRecord, StoreRecord } from '../repositories/types.js';
 
 export interface WebhookDispatchResult {
@@ -40,13 +42,56 @@ const PRIVATE_HOST_PATTERNS = [
   /^169\.254\./,
   /^172\.(1[6-9]|2\d|3[01])\./,
   /^0\./,
-  /^\[?::1\]?$/,
-  /^\[?fc/i,
-  /^\[?fd/i,
-  /^\[?fe80:/i,
+  // Alamat IPv6 literal (fc00::/7, fe80::/10, ::1, ::ffff:...) ditangani isPrivateIpAddress
+  // agar domain biasa seperti fcm.googleapis.com tidak ikut terblokir.
   /\.local$/i,
   /\.internal$/i,
+  /\.localhost$/i,
 ];
+
+/** True bila alamat IP (v4/v6) berada di rentang privat, loopback, link-local, CGNAT, atau tidak dapat dirutekan. */
+export function isPrivateIpAddress(rawIp: string): boolean {
+  const ip = rawIp.replace(/^\[|\]$/g, '').toLowerCase();
+  const version = net.isIP(ip);
+  if (version === 4) {
+    const [a = 0, b = 0] = ip.split('.').map(Number);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      a >= 224
+    );
+  }
+  if (version === 6) {
+    if (ip === '::' || ip === '::1') return true;
+    const mapped = ip.match(/^::ffff:(?:0:)?(.+)$/);
+    if (mapped?.[1]) {
+      const tail = mapped[1];
+      if (net.isIP(tail) === 4) return isPrivateIpAddress(tail);
+      const hex = tail.split(':');
+      if (hex.length === 2) {
+        const hi = parseInt(hex[0] ?? '0', 16);
+        const lo = parseInt(hex[1] ?? '0', 16);
+        return isPrivateIpAddress(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+      }
+      return true;
+    }
+    return /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(ip);
+  }
+  return false;
+}
+
+type HostResolver = (hostname: string) => Promise<string[]>;
+
+const defaultResolver: HostResolver = async (hostname) => {
+  const records = await lookup(hostname, { all: true, verbatim: true });
+  return records.map((r) => r.address);
+};
 
 export function validateWebhookUrl(
   rawUrl: string
@@ -64,7 +109,10 @@ export function validateWebhookUrl(
   if (parsed.username || parsed.password) {
     return { ok: false, reason: 'URL webhook tidak boleh mengandung kredensial.' };
   }
-  if (PRIVATE_HOST_PATTERNS.some((rx) => rx.test(parsed.hostname))) {
+  if (
+    PRIVATE_HOST_PATTERNS.some((rx) => rx.test(parsed.hostname)) ||
+    isPrivateIpAddress(parsed.hostname)
+  ) {
     return { ok: false, reason: 'Target host internal/lokal diblokir demi keamanan.' };
   }
   return { ok: true, url: parsed };
@@ -212,6 +260,8 @@ export async function dispatchApprovalWebhook(params: {
   store: StoreRecord | null;
   approval: ApprovalRecord;
   fetchImpl?: typeof fetch;
+  /** Resolver DNS; default dns.lookup. Bila fetchImpl diganti (pengujian) tanpa resolver, cek DNS dilewati. */
+  resolveHost?: HostResolver;
 }): Promise<WebhookDispatchResult> {
   const checked = validateWebhookUrl(params.webhookUrl);
   if (!checked.ok) {
@@ -222,6 +272,27 @@ export async function dispatchApprovalWebhook(params: {
       targetHost: null,
       error: checked.reason,
     };
+  }
+
+  // Cegah domain publik yang di-resolve ke jaringan internal (mis. 127.0.0.1 atau metadata cloud).
+  const resolver = params.resolveHost ?? (params.fetchImpl ? null : defaultResolver);
+  if (resolver && net.isIP(checked.url.hostname.replace(/^\[|\]$/g, '')) === 0) {
+    const blocked = (error: string): WebhookDispatchResult => ({
+      attempted: false,
+      sent: false,
+      statusCode: null,
+      targetHost: checked.url.hostname,
+      error,
+    });
+    let addresses: string[];
+    try {
+      addresses = await resolver(checked.url.hostname);
+    } catch {
+      return blocked('Domain webhook tidak dapat ditemukan.');
+    }
+    if (addresses.length === 0 || addresses.some(isPrivateIpAddress)) {
+      return blocked('Target host internal/lokal diblokir demi keamanan.');
+    }
   }
 
   const body = buildApprovalWebhookPayload({
@@ -242,13 +313,20 @@ export async function dispatchApprovalWebhook(params: {
       },
       body: JSON.stringify(body),
       signal: controller.signal,
+      // Redirect tidak diikuti agar validasi host di atas tidak bisa dilompati.
+      redirect: 'manual',
     });
+    const isRedirect = res.status >= 300 && res.status < 400;
     return {
       attempted: true,
       sent: res.ok,
       statusCode: res.status,
       targetHost: checked.url.hostname,
-      error: res.ok ? null : `Webhook mengembalikan HTTP ${res.status}.`,
+      error: res.ok
+        ? null
+        : isRedirect
+          ? 'Webhook mengarahkan ulang (redirect) dan tidak diikuti demi keamanan.'
+          : `Webhook mengembalikan HTTP ${res.status}.`,
     };
   } catch (err) {
     return {

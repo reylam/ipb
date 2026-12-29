@@ -115,25 +115,25 @@ export const CATEGORY_META: Record<
   { label: string; tileBg: string; iconColor: string; badgeClass: string }
 > = {
   MAIN_DRINK: {
-    label: 'Main Drinks',
+    label: 'Minuman Utama',
     tileBg: 'bg-n-soft',
     iconColor: 'text-n-royal',
     badgeClass: 'bg-n-soft text-n-royal border-n-soft',
   },
   FOOD_SNACK: {
-    label: 'Snacks & Sides',
+    label: 'Makanan & Camilan',
     tileBg: 'bg-n-sky',
     iconColor: 'text-n-brand',
     badgeClass: 'bg-n-sky text-n-brand border-n-sky',
   },
   DESSERT: {
-    label: 'Desserts',
+    label: 'Pencuci Mulut',
     tileBg: 'bg-n-mint',
     iconColor: 'text-n-success',
     badgeClass: 'bg-n-mint text-n-success border-n-mint',
   },
   ADD_ON: {
-    label: 'Add-ons',
+    label: 'Tambahan',
     tileBg: 'bg-n-dog-bg',
     iconColor: 'text-n-dog',
     badgeClass: 'bg-n-dog-bg text-n-dog border-n-dog-bg',

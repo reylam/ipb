@@ -8,22 +8,41 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { formatPct, formatPriceBand, formatRp } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import { api, ApiError } from '@/services/api';
+import { api, ApiError, type EvaluationDetailResponse } from '@/services/api';
 
-const METRIC_STATUS: Record<'ON_TRACK' | 'ABOVE_TARGET' | 'WATCH', { label: string; cls: string }> = {
+type MetricStatus = EvaluationDetailResponse['metrics'][number]['status'];
+
+const METRIC_STATUS: Record<MetricStatus, { label: string; cls: string }> = {
   ABOVE_TARGET: { label: 'Di atas target', cls: 'text-n-success' },
   ON_TRACK: { label: 'Sesuai target', cls: 'text-n-success' },
   WATCH: { label: 'Pantau', cls: 'text-n-warn' },
+  NO_DATA: { label: 'Belum cukup data', cls: 'text-n-muted' },
+};
+
+const HEALTH_META: Record<
+  EvaluationDetailResponse['anti_cannibalization_status'],
+  { word: string; title: string; caption: string }
+> = {
+  AMAN: {
+    word: 'Stabil',
+    title: 'Penjualan menu reguler stabil',
+    caption: 'Penjualan menu reguler tidak turun lebih dari 5%',
+  },
+  WASPADA: {
+    word: 'Pantau',
+    title: 'Penjualan menu reguler perlu dipantau',
+    caption: 'Penjualan menu reguler turun lebih dari 5%',
+  },
+  BELUM_CUKUP_DATA: {
+    word: 'Menunggu data',
+    title: 'Menunggu transaksi baru',
+    caption: 'Belum cukup transaksi sejak keputusan disetujui',
+  },
 };
 
 const TWO_COL = 'grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,607fr)_minmax(0,477fr)]';
 
-/** Picks the first signed percentage mentioned in the backend note, e.g. "(-1.2%, ...)". */
-function extractDeltaPct(note: string): string | null {
-  const m = note.match(/([+-]?\d+(?:[.,]\d+)?)\s*%/);
-  if (!m?.[1]) return null;
-  const n = Number(m[1].replace(',', '.'));
-  if (!Number.isFinite(n)) return null;
+function formatSignedPct(n: number): string {
   const txt = Math.abs(n).toLocaleString('id-ID', { maximumFractionDigits: 1 });
   return `${n < 0 ? '−' : n > 0 ? '+' : ''}${txt}%`;
 }
@@ -81,16 +100,20 @@ export default function EvaluationsPage() {
   const header = <OpsHeader active="eval" approvalId={selectedId} />;
 
   const receiptsCard = (
-    <Card title="Transaksi tercatat" className="lg:sticky lg:top-6">
+    <Card title="Transaksi" className="lg:sticky lg:top-6">
       {ops ? (
         <div className="mt-5">
-          <Row label="Transaksi tercatat" value={orderCount} valueClassName="tabular-nums" />
-          <Row label={`Omzet ${orderCount} pesanan`} value={formatRp(totalLiveRev)} valueClassName="tabular-nums" />
+          {report && (
+            <>
+              <Row label="Pesanan sejak keputusan" value={report.orders_in_window} valueClassName="tabular-nums" />
+              <Row label="Omzet sejak keputusan" value={formatRp(report.revenue_in_window_rp)} valueClassName="tabular-nums" />
+            </>
+          )}
           <Row label="Promo terpakai" value={`${totalQuotaUsed} / ${totalQuotaMax}`} valueClassName="tabular-nums" />
           <Row label="Promo aktif" value={activeRules} valueClassName="tabular-nums" />
           {activeRules === 0 && (
             <p className="mt-1 text-[13px] leading-[17px] text-n-muted">
-              Belum ada promo aktif di toko. Angka Hari+3 adalah proyeksi dari keputusan terakhir.
+              Belum ada promo aktif di toko, jadi belum ada pesanan promo baru yang bisa diukur.
             </p>
           )}
         </div>
@@ -167,9 +190,11 @@ export default function EvaluationsPage() {
     );
   }
 
-  const isHealthy = report?.anti_cannibalization_status === 'AMAN';
-  const deltaPct = report ? extractDeltaPct(report.anti_cannibalization_note) : null;
-  const upsellAbove = report ? report.upsell_conversion_actual_pct >= report.upsell_conversion_projected_pct : false;
+  const health = report ? HEALTH_META[report.anti_cannibalization_status] : null;
+  const conversionPct = report?.upsell_conversion_actual_pct ?? null;
+  const conversionAbove =
+    report !== null && conversionPct !== null && conversionPct >= report.upsell_conversion_projected_pct;
+  const savedMetric = report?.metrics.find((m) => m.label.endsWith('terselamatkan')) ?? null;
 
   return (
     <div className="space-y-5">
@@ -200,47 +225,75 @@ export default function EvaluationsPage() {
       ) : (
         <>
           <HeroCard
-            eyebrow={<span className="font-bold text-white">Evaluasi Hari+3</span>}
+            eyebrow={<span className="font-bold text-white">Evaluasi Hari+3 · {report.horizon_label}</span>}
             value={
               <span className="tabular-nums [word-break:normal]">
-                {deltaPct && (
+                {report.regular_sales_change_pct !== null && (
                   <>
-                    {deltaPct}
+                    {formatSignedPct(report.regular_sales_change_pct)}
                     <span className="mx-3 sm:mx-7">/</span>
                   </>
                 )}
-                <span className="whitespace-nowrap">{isHealthy ? 'Stabil' : 'Pantau'}</span>
+                <span>{health?.word}</span>
               </span>
             }
-            caption={isHealthy ? 'Penurunan penjualan masih di bawah 5%' : 'Penurunan penjualan menu utama perlu dipantau'}
+            caption={
+              report.anti_cannibalization_status === 'BELUM_CUKUP_DATA'
+                ? report.banner_label.replace('Data transaksi nyata ', 'Transaksi ')
+                : `${health?.caption ?? ''} · ${report.banner_label.replace('Data transaksi nyata ', 'Transaksi ')}`
+            }
             photo="barista"
           />
 
           <div className={TWO_COL}>
             <div className="space-y-5">
               <Card title="Konversi promo">
-                <p className={cn('mt-4 text-[14px] font-bold', upsellAbove ? 'text-n-success' : 'text-n-warn')}>
-                  {upsellAbove ? 'Di atas target' : 'Di bawah proyeksi'}
-                </p>
-                <p className="mt-4 text-[13px] font-bold tabular-nums text-n-navy">
-                  Konversi Hari+3<span className="ml-2.5">{formatPct(report.upsell_conversion_actual_pct)}</span>
-                </p>
-                <ProgressBar value={report.upsell_conversion_actual_pct} className="mt-3 bg-n-soft" />
+                {conversionPct === null ? (
+                  <p className="mt-4 text-[14px] font-bold text-n-muted">
+                    {report.orders_in_window === 0
+                      ? 'Belum ada pesanan sejak keputusan disetujui. Hasil muncul otomatis begitu ada transaksi di halaman toko.'
+                      : 'Belum ada pesanan menu pasangan'}
+                  </p>
+                ) : (
+                  <>
+                    <p className={cn('mt-4 text-[14px] font-bold', conversionAbove ? 'text-n-success' : 'text-n-warn')}>
+                      {conversionAbove ? 'Di atas target' : 'Di bawah target'}
+                    </p>
+                    <p className="mt-4 text-[13px] font-bold tabular-nums text-n-navy">
+                      Konversi<span className="ml-2.5">{formatPct(conversionPct)}</span>
+                    </p>
+                    <ProgressBar value={conversionPct} className="mt-3 bg-n-soft" />
+                  </>
+                )}
                 <p className="mt-4 text-[14px] tabular-nums text-n-muted">
-                  Proyeksi {formatPct(report.upsell_conversion_projected_pct)}
+                  Target {formatPct(report.upsell_conversion_projected_pct)}
                   <span className="mx-2">·</span>
-                  Margin gabungan {formatPct(report.blended_margin_pct)}
+                  {report.upsell_taken_count} porsi promo terjual
+                  {report.blended_margin_pct !== null && (
+                    <>
+                      <span className="mx-2">·</span>
+                      Margin gabungan {formatPct(report.blended_margin_pct)}
+                    </>
+                  )}
                 </p>
-                <p className="mt-4 text-[14px] font-bold text-n-success">Stok terselamatkan</p>
-                <p className="mt-3 text-[30px] font-bold leading-9 tracking-[-0.02em] tabular-nums text-n-royal">
-                  {report.waste_saved_liters.toLocaleString('id-ID', { maximumFractionDigits: 1 })} L
-                  <span className="mx-3 sm:mx-4">/</span>
-                  {formatRp(report.waste_saved_rp)}
-                </p>
+                {savedMetric && (
+                  <>
+                    <p className="mt-4 text-[14px] font-bold text-n-success">Stok terselamatkan</p>
+                    <p className="mt-3 text-[26px] font-bold leading-8 tracking-[-0.02em] tabular-nums text-n-royal sm:text-[30px] sm:leading-9">
+                      {savedMetric.actual}
+                    </p>
+                  </>
+                )}
               </Card>
 
-              <Card title={isHealthy ? 'Penjualan menu utama stabil' : 'Penjualan menu utama perlu dipantau'}>
-                <p className={cn('mt-4 text-[13px] leading-[18px]', isHealthy ? 'text-n-muted' : 'font-bold text-n-warn')}>
+              {report.orders_in_window > 0 && (
+              <Card title={health?.title ?? 'Penjualan menu reguler'}>
+                <p
+                  className={cn(
+                    'mt-4 text-[13px] leading-[18px]',
+                    report.anti_cannibalization_status === 'WASPADA' ? 'font-bold text-n-warn' : 'text-n-muted'
+                  )}
+                >
                   {report.anti_cannibalization_note}
                 </p>
                 {store && (
@@ -249,6 +302,7 @@ export default function EvaluationsPage() {
                   </a>
                 )}
               </Card>
+              )}
 
               {report.metrics.length > 0 && (
                 <Card title="Ringkasan metrik evaluasi">
@@ -260,12 +314,19 @@ export default function EvaluationsPage() {
                           <span className="min-w-0">
                             <span className="block">{metric.label}</span>
                             <span className="mt-1 block text-[12px] font-normal tabular-nums text-n-muted">
-                              Proyeksi {formatPriceBand(metric.projected).replace('<=', '≤')}
+                              Target {formatPriceBand(metric.projected).replace('<=', '≤')}
                               <span className="mx-1.5">·</span>
                               <span className={st.cls}>{st.label}</span>
                             </span>
                           </span>
-                          <span className="shrink-0 tabular-nums text-n-royal">{metric.actualSimulated}</span>
+                          <span
+                            className={cn(
+                              'max-w-[50%] shrink-0 text-right tabular-nums',
+                              metric.status === 'NO_DATA' ? 'text-n-muted' : 'text-n-royal'
+                            )}
+                          >
+                            {metric.actual}
+                          </span>
                         </div>
                       );
                     })}

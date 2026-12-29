@@ -111,11 +111,24 @@ function formatShortDate(iso: string): string {
   return new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
 }
 
+const SOON_EXPIRY_MS = 2 * 86_400_000;
+
+/**
+ * Status risiko stok per bahan. Flag is_critical hanya menandai bahan prioritas yang dilindungi agen,
+ * bukan kondisi darurat, jadi tidak dipakai di sini.
+ */
 function ingredientStatus(ing: CatalogIngredient): { label: string; cls: string; action: boolean } {
   if (ing.batches.length === 0 || ing.usable_qty <= 0) return { label: 'Cek stok', cls: 'bg-n-soft text-n-royal', action: true };
-  if (ing.is_critical) return { label: 'Kritis', cls: 'bg-n-danger-bg text-n-danger', action: false };
-  const blocked = ing.batches.some((b) => b.status === 'EXPIRED' && b.remaining_qty > 0);
+  const now = Date.now();
+  const blocked = ing.batches.some(
+    (b) => b.remaining_qty > 0 && (b.status === 'EXPIRED_BLOCKED' || new Date(b.expires_at).getTime() <= now)
+  );
   if (blocked) return { label: 'Cek batch', cls: 'bg-n-soft text-n-royal', action: true };
+  const soon = ing.batches.some((b) => {
+    const t = new Date(b.expires_at).getTime();
+    return b.status === 'AVAILABLE' && b.remaining_qty > 0 && t > now && t - now <= SOON_EXPIRY_MS;
+  });
+  if (soon) return { label: 'Segera pakai', cls: 'bg-n-warn-bg text-n-warn', action: false };
   return { label: 'Aman', cls: 'bg-n-success-bg text-n-success', action: false };
 }
 
@@ -1391,7 +1404,7 @@ export default function CatalogPage() {
 
   /* ---------- D15: Bahan baku & batch ---------- */
   const visibleIngredients = showAllIngredients || q ? filteredIngredients : filteredIngredients.slice(0, INGREDIENT_PREVIEW_ROWS);
-  const criticalIngCount = ingredients.filter((i) => i.is_critical).length;
+  const priorityIngCount = ingredients.filter((i) => i.is_critical).length;
   const blockedItems = wasteSummary?.items ?? [];
 
   return (
@@ -1567,12 +1580,6 @@ export default function CatalogPage() {
               </div>
             )}
           </Card>
-
-          <Card title="Perbarui stok dari file" subtitle="Excel, CSV, atau Google Sheets">
-            <button type="button" onClick={() => scrollToId('impor-bahan')} className="n-btn-soft mt-6 w-full">
-              Buka impor
-            </button>
-          </Card>
         </div>
       </div>
 
@@ -1743,7 +1750,7 @@ export default function CatalogPage() {
               {[
                 { label: 'Bahan terdaftar', value: ingredients.length },
                 { label: 'Batch aktif', value: totalBatches },
-                { label: 'Bahan kritis', value: criticalIngCount },
+                { label: 'Bahan prioritas', value: priorityIngCount },
               ].map((r) => (
                 <div key={r.label} className="flex items-center justify-between">
                   <span className="font-medium text-n-muted">{r.label}</span>

@@ -12,17 +12,27 @@ import {
   type RejectedCandidate,
   type RuleStatus,
   type SalesChannel,
+  type WasteReasonCode,
 } from '../shared/index.js';
+import {
+  listBatchWasteReasons,
+  setBatchWasteReason,
+} from '../services/wasteAnalyticsService.js';
 import { generateStarterCatalog } from '../data/businessTemplates.js';
 import { generateGoldenDataset } from '../data/goldenDataset.js';
 import {
+  STOCK_EPSILON,
   StoreConflictError,
   StoreNotFoundError,
+  outOfStockError,
   type AgentRunRecord,
   type ApprovalRecord,
   type AtomicCheckoutInput,
   type AtomicCheckoutOutput,
   type BatchRecord,
+  type BatchWasteLogRecord,
+  InMemoryTelegramLinkStore,
+  type TelegramLinkRecord,
   type CreateBatchInput,
   type CreateIngredientInput,
   type CreateMenuInput,
@@ -65,6 +75,7 @@ interface StoreBucket {
 interface SharedMemoryState {
   users: Map<string, UserRecord>;
   stores: Map<string, StoreRecord>;
+  telegramLinks?: InMemoryTelegramLinkStore;
   buckets: Map<string, StoreBucket>;
   referenceNow: Date;
 }
@@ -261,6 +272,39 @@ export class InMemoryStoreRepository implements StoreRepository {
   async getStoreBySlug(slug: string): Promise<StoreRecord | null> {
     const s = Array.from(this.state.stores.values()).find((x) => x.slug === slug);
     return s ? { ...s } : null;
+  }
+
+  async listStoreIds(): Promise<string[]> {
+    return Array.from(this.state.stores.keys());
+  }
+
+  private get telegramLinks(): InMemoryTelegramLinkStore {
+    this.state.telegramLinks ??= new InMemoryTelegramLinkStore();
+    return this.state.telegramLinks;
+  }
+
+  async getTelegramLink(storeId: string): Promise<TelegramLinkRecord | null> {
+    return this.telegramLinks.get(storeId);
+  }
+
+  async saveTelegramLinkToken(storeId: string, tokenHash: string, expiresAt: Date): Promise<void> {
+    this.telegramLinks.saveToken(storeId, tokenHash, expiresAt);
+  }
+
+  async consumeTelegramLinkToken(
+    tokenHash: string,
+    chatId: string,
+    username: string | null
+  ): Promise<string | null> {
+    return this.telegramLinks.consume(tokenHash, chatId, username);
+  }
+
+  async findStoreIdByTelegramChat(chatId: string): Promise<string | null> {
+    return this.telegramLinks.findByChat(chatId);
+  }
+
+  async deleteTelegramLink(storeId: string): Promise<void> {
+    this.telegramLinks.delete(storeId);
   }
 
   async updateStore(
@@ -701,6 +745,21 @@ export class InMemoryStoreRepository implements StoreRepository {
     return { ...rule };
   }
 
+  async getBatchWasteLogs(): Promise<BatchWasteLogRecord[]> {
+    return listBatchWasteReasons(this.storeId);
+  }
+
+  async saveBatchWasteLog(
+    batchId: string,
+    reason: WasteReasonCode,
+    note?: string
+  ): Promise<BatchWasteLogRecord> {
+    if (!this.bucket.batches.some((b) => b.id === batchId)) {
+      throw new StoreNotFoundError('BATCH_NOT_FOUND', 'Batch stok tidak ditemukan.');
+    }
+    return setBatchWasteReason(this.storeId, batchId, reason, note);
+  }
+
   async getRecentRejectionReasons(limit = 5): Promise<string[]> {
     return Array.from(this.bucket.approvals.values())
       .filter((a) => a.status === 'REJECTED' && a.rejectionReason)
@@ -1044,8 +1103,8 @@ export class InMemoryStoreRepository implements StoreRepository {
     );
     const commissionRate = SALES_CHANNEL_COMMISSIONS[input.salesChannel];
 
+    // Validasi seluruh pesanan dulu, baru mutasi state (meniru rollback transaksi Prisma).
     let upsellRule: UpsellRuleRecord | undefined;
-    let upsellRemainingQuota: number | null = null;
     if (input.acceptedUpsellRuleId) {
       upsellRule = b.upsellRules.find((u) => u.id === input.acceptedUpsellRuleId);
       if (
@@ -1060,11 +1119,12 @@ export class InMemoryStoreRepository implements StoreRepository {
           'Kuota promo upsell baru saja habis atau di luar jam aktif.'
         );
       }
-      upsellRule.usedQuota += 1;
-      if (upsellRule.usedQuota >= upsellRule.maxQuota) {
-        upsellRule.status = 'EXHAUSTED';
+      if (!input.items.some((it) => it.menuCode === upsellRule!.anchorMenuCode)) {
+        throw new StoreConflictError(
+          'UPSELL_ANCHOR_MISSING',
+          'Promo tambahan ini hanya berlaku bersama menu pasangannya.'
+        );
       }
-      upsellRemainingQuota = Math.max(0, upsellRule.maxQuota - upsellRule.usedQuota);
     }
 
     const activePromos = b.promoRules.filter(
@@ -1076,6 +1136,7 @@ export class InMemoryStoreRepository implements StoreRepository {
 
     const orderItems: OrderRecord['items'] = [];
     const requiredByIngredient = new Map<string, number>();
+    const menuNamesByIng = new Map<string, Set<string>>();
 
     const addRequirement = (menu: MenuRecord, qty: number) => {
       for (const rec of menu.recipes) {
@@ -1084,19 +1145,13 @@ export class InMemoryStoreRepository implements StoreRepository {
           (requiredByIngredient.get(rec.ingredientCode) ?? 0) +
             rec.qtyPerServing * qty
         );
+        const names = menuNamesByIng.get(rec.ingredientCode) ?? new Set<string>();
+        names.add(menu.name);
+        menuNamesByIng.set(rec.ingredientCode, names);
       }
     };
 
-    for (const reqItem of input.items) {
-      const menu = b.menus.find((m) => m.code === reqItem.menuCode);
-      if (!menu) {
-        throw new StoreNotFoundError(
-          'MENU_NOT_FOUND',
-          `Menu ${reqItem.menuCode} tidak ditemukan.`
-        );
-      }
-      const promo = activePromos.find((p) => p.targetMenuCode === menu.code);
-      const unitDiscountRp = promo ? promo.discountAmountRp : 0;
+    const pushItem = (menu: MenuRecord, qty: number, unitPriceRp: number, unitDiscountRp: number) => {
       const { hppRp } = computeMenuHppRp({
         recipes: menu.recipes.map((r) => ({
           ingredientCode: r.ingredientCode,
@@ -1107,48 +1162,65 @@ export class InMemoryStoreRepository implements StoreRepository {
         packagingCostRp: menu.packagingCostRp,
         packagingIncludedInHpp: menu.packagingIncludedInHpp,
       });
-
       orderItems.push({
         menuId: menu.id,
         menuCode: menu.code,
-        qty: reqItem.qty,
-        unitPriceRp: menu.basePriceRp,
+        qty,
+        unitPriceRp,
         unitDiscountRp,
         unitHppSnapshotRp: hppRp,
       });
-      addRequirement(menu, reqItem.qty);
+      addRequirement(menu, qty);
+    };
+
+    for (const reqItem of input.items) {
+      const menu = b.menus.find((m) => m.code === reqItem.menuCode);
+      if (!menu) {
+        throw new StoreNotFoundError(
+          'MENU_NOT_FOUND',
+          `Menu ${reqItem.menuCode} tidak ditemukan.`
+        );
+      }
+      if (!menu.isActive) {
+        throw new StoreConflictError('MENU_UNAVAILABLE', `${menu.name} sedang tidak tersedia.`);
+      }
+      const promo = activePromos.find((p) => p.targetMenuCode === menu.code);
+      pushItem(menu, reqItem.qty, menu.basePriceRp, promo ? promo.discountAmountRp : 0);
     }
 
     if (upsellRule) {
       const upsellMenu = b.menus.find((m) => m.code === upsellRule!.upsellMenuCode);
-      if (upsellMenu) {
-        const { hppRp } = computeMenuHppRp({
-          recipes: upsellMenu.recipes.map((r) => ({
-            ingredientCode: r.ingredientCode,
-            qtyPerServing: r.qtyPerServing,
-          })),
-          ingredientUnitCosts: unitCosts,
-          otherCostRp: upsellMenu.otherCostRp,
-          packagingCostRp: upsellMenu.packagingCostRp,
-          packagingIncludedInHpp: upsellMenu.packagingIncludedInHpp,
-        });
-        orderItems.push({
-          menuId: upsellMenu.id,
-          menuCode: upsellMenu.code,
-          qty: 1,
-          unitPriceRp: upsellRule.promoPriceRp,
-          unitDiscountRp: 0,
-          unitHppSnapshotRp: hppRp,
-        });
-        addRequirement(upsellMenu, 1);
+      if (!upsellMenu || !upsellMenu.isActive) {
+        throw new StoreConflictError(
+          'MENU_UNAVAILABLE',
+          'Menu promo tambahan sedang tidak tersedia.'
+        );
       }
+      pushItem(upsellMenu, 1, upsellRule.promoPriceRp, 0);
+    }
+
+    const now = new Date();
+    const plans = Array.from(requiredByIngredient.entries()).map(([ingCode, qtyNeeded]) => {
+      const ingBatches = b.batches.filter((x) => x.ingredientCode === ingCode);
+      const plan = computeFefoDeductionPlan(ingBatches, qtyNeeded, now);
+      if (plan.shortfall > STOCK_EPSILON) {
+        throw outOfStockError(menuNamesByIng.get(ingCode));
+      }
+      return { ingCode, plan };
+    });
+
+    // Semua valid: terapkan kuota upsell dan potong stok FEFO.
+    let upsellRemainingQuota: number | null = null;
+    if (upsellRule) {
+      upsellRule.usedQuota += 1;
+      if (upsellRule.usedQuota >= upsellRule.maxQuota) {
+        upsellRule.status = 'EXHAUSTED';
+      }
+      upsellRemainingQuota = Math.max(0, upsellRule.maxQuota - upsellRule.usedQuota);
     }
 
     const deductedIngredients: { ingredientCode: string; deductedQty: number }[] = [];
-    const now = new Date();
-    for (const [ingCode, qtyNeeded] of requiredByIngredient.entries()) {
-      const ingBatches = b.batches.filter((x) => x.ingredientCode === ingCode);
-      const plan = computeFefoDeductionPlan(ingBatches, qtyNeeded, now);
+    for (const { ingCode, plan } of plans) {
       for (const step of plan.steps) {
         const target = b.batches.find((x) => x.id === step.batchId);
         if (target) {

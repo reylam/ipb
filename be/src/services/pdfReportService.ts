@@ -55,6 +55,8 @@ const PDF_STATUS_LABELS: Record<string, string> = {
   ON_TRACK: 'Sesuai Target',
   ABOVE_TARGET: 'Melampaui Target',
   WATCH: 'Perlu Pantau',
+  NO_DATA: 'Belum Cukup Data',
+  BELUM_CUKUP_DATA: 'Belum Cukup Data',
   NORMAL: 'Normal',
   ANOMALY: 'Perlu Perhatian',
   PASS: 'Terverifikasi Aman',
@@ -476,20 +478,20 @@ export function renderExecutiveReportPdf(
       ruleRows
     );
 
-    // V. Evaluasi Simulasi Hari+3 (Metrik Perbandingan)
+    // V. Evaluasi pasca-keputusan (target vs realisasi transaksi)
     if (ctx.evaluation) {
       y2 += 20;
-      sectionTitle(doc, 'V. Ringkasan Metrik Evaluasi (Proyeksi vs Simulasi Hari+3)', y2);
+      sectionTitle(doc, 'V. Ringkasan Metrik Evaluasi (Target vs Realisasi Transaksi)', y2);
       y2 = drawDataTable(
         doc,
         y2 + 18,
         [
           { header: 'Indikator Kinerja', width: 185, align: 'left' },
-          { header: 'Proyeksi Awal', width: 105, align: 'right' },
-          { header: 'Simulasi Hari+3', width: 115, align: 'right' },
+          { header: 'Target / Pembanding', width: 105, align: 'right' },
+          { header: 'Realisasi', width: 115, align: 'right' },
           { header: 'Status', width: CONTENT_W - 405, align: 'center' },
         ],
-        ctx.evaluation.metrics.map((m) => [m.label, m.projected, m.actualSimulated, formatPdfStatus(m.status)])
+        ctx.evaluation.metrics.map((m) => [m.label, m.projected, m.actual, formatPdfStatus(m.status)])
       );
     }
 
