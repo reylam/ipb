@@ -7,7 +7,6 @@ import {
   type ReactNode,
 } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export type ToastVariant = 'success' | 'info' | 'warning' | 'error';
@@ -30,6 +29,13 @@ interface ToastContextValue {
   pushToast: (toast: ToastInput) => void;
   dismissToast: (id: string) => void;
 }
+
+const VARIANT_META: Record<ToastVariant, { label: string; text: string; bar: string }> = {
+  success: { label: 'Berhasil', text: 'text-n-success', bar: 'bg-n-success-bar' },
+  info: { label: 'Info', text: 'text-n-royal', bar: 'bg-n-royal' },
+  warning: { label: 'Peringatan', text: 'text-n-warn', bar: 'bg-n-warn' },
+  error: { label: 'Error', text: 'text-n-danger', bar: 'bg-[#B73228]' },
+};
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
@@ -66,64 +72,45 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed bottom-5 right-5 z-[1000] flex w-[calc(100vw-2.5rem)] max-w-sm flex-col gap-2.5"
+        className="pointer-events-none fixed bottom-5 right-5 z-[70] flex w-[calc(100vw-2.5rem)] max-w-[420px] flex-col gap-3"
       >
-        {toasts.map((toast) => (
-          <div
-            key={toast.id}
-            className={cn(
-              'animate-toast pointer-events-auto flex items-start gap-3 rounded-2xl border bg-white p-4 shadow-[0_14px_34px_-10px_rgba(4,63,165,0.28)]',
-              toast.variant === 'success' && 'border-[#043FA5]/25',
-              toast.variant === 'error' && 'border-red-200',
-              toast.variant === 'warning' && 'border-amber-200',
-              toast.variant === 'info' && 'border-[#9EC1EB]/60'
-            )}
-          >
-            <div className="mt-0.5 shrink-0">
-              {toast.variant === 'success' && (
-                <CheckCircle2 className="animate-check h-5 w-5 text-[#043FA5]" />
-              )}
-              {toast.variant === 'error' && (
-                <AlertCircle className="h-5 w-5 text-red-600" />
-              )}
-              {toast.variant === 'warning' && (
-                <AlertCircle className="h-5 w-5 text-amber-600" />
-              )}
-              {toast.variant === 'info' && (
-                <Info className="h-5 w-5 text-[#043FA5]" />
-              )}
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold leading-snug text-[#043FA5]">
-                {toast.title}
-              </p>
-              {toast.description && (
-                <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                  {toast.description}
-                </p>
-              )}
-              {toast.actionLabel && toast.actionTo && (
-                <Link
-                  to={toast.actionTo}
-                  onClick={() => dismissToast(toast.id)}
-                  className="mt-1.5 inline-block text-xs font-semibold text-[#73A6E9] underline underline-offset-2 hover:text-[#043FA5]"
-                >
-                  {toast.actionLabel}
-                </Link>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => dismissToast(toast.id)}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              aria-label="Tutup notifikasi"
+        {toasts.map((toast) => {
+          const meta = VARIANT_META[toast.variant];
+          return (
+            <div
+              key={toast.id}
+              role={toast.variant === 'error' ? 'alert' : 'status'}
+              className="animate-toast pointer-events-auto flex gap-[23px] rounded-card border border-n-line bg-white px-5 py-[25px] shadow-[0_16px_40px_-18px_rgba(16,29,57,0.35)]"
             >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        ))}
+              <span className={cn('w-1.5 shrink-0 rounded-[3px]', meta.bar)} aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-3">
+                  <p className={cn('text-[18px] font-bold leading-[22px]', meta.text)}>{meta.label}</p>
+                  <button
+                    type="button"
+                    onClick={() => dismissToast(toast.id)}
+                    className="shrink-0 pt-0.5 text-[13px] font-bold leading-4 text-n-muted transition-colors hover:text-n-navy"
+                  >
+                    Tutup notifikasi
+                  </button>
+                </div>
+                <p className="mt-[19px] text-[15px] font-bold leading-[18px] text-n-navy">{toast.title}</p>
+                {toast.description && (
+                  <p className="mt-1.5 text-[13px] leading-[18px] text-n-muted">{toast.description}</p>
+                )}
+                {toast.actionLabel && toast.actionTo && (
+                  <Link
+                    to={toast.actionTo}
+                    onClick={() => dismissToast(toast.id)}
+                    className="n-link mt-2"
+                  >
+                    {toast.actionLabel} <span aria-hidden="true">↗</span>
+                  </Link>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </ToastContext.Provider>
   );

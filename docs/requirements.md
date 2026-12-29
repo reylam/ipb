@@ -34,7 +34,7 @@ Alih-alih sekadar menjadi *chatbot* pasif yang memberi saran umum, agen menyelid
 ### 1.2 Satu Pelanggan Utama (*Ideal Customer Profile*)
 * **Segmen:** Pemilik UMKM F&B (kedai kopi, kafe, atau restoran cepat saji skala **1 sampai 10 cabang**).
 * **Karakteristik:** Aktif menjalankan promo dan voucher untuk menarik pelanggan (baik *direct/web order* maupun *delivery*), sudah memiliki pencatatan resep dasar dan stok harian, tetapi **belum memiliki analis finansial, *supply-chain planner*, atau sistem *enterprise* mahal**.
-* **Prinsip *Low-Friction UMKM* (Anti-*Data-Entry-Fatigue*):** Sistem dirancang agar pemilik tidak direpotkan input manual berlapis — cukup melacak **Pareto Top 10–15 bahan kritis**, membaca riwayat transaksi secara ***POS-agnostic*** (integrasi/ekspor CSV, bukan ketik struk satu per satu), memicu investigasi lewat **1 kalimat natural**, dan melakukan **cek stok fisik 1 menit** hanya untuk bahan yang sedang kritis.
+* **Prinsip *Low-Friction UMKM* (Anti-*Data-Entry-Fatigue*):** Sistem dirancang agar pemilik tidak direpotkan input manual berlapis, cukup melacak **Pareto Top 10–15 bahan kritis**, membaca riwayat transaksi secara ***POS-agnostic*** (integrasi/ekspor CSV, bukan ketik struk satu per satu), memicu investigasi lewat **1 kalimat natural**, dan melakukan **cek stok fisik 1 menit** hanya untuk bahan yang sedang kritis.
 * **Konteks Demo MVP:** 1 kafe sintetis (**Kopi Ruang Rasa**), 12 menu inti, 100% data sintetis, dengan asumsi *channel* skenario demo **Direct/Web Order (komisi 0%)**. Struktur data tetap mendukung kolom komisi *channel* untuk skenario *delivery*.
 
 ### 1.3 Tiga Masalah Inti yang Diselesaikan
@@ -48,8 +48,8 @@ Alih-alih sekadar menjadi *chatbot* pasif yang memberi saran umum, agen menyelid
 | Pemain / Kategori | Kapabilitas Utama | Keterbatasan Relatif terhadap Produk Kita |
 |---|---|---|
 | **POS UMKM Lokal** (Moka, majoo, Pawoon, Olsera, Qasir) | Pencatatan transaksi, stok/BOM dasar, dan pembuatan promo manual. | Bersifat pasif; tidak menyelidiki kebocoran margin, tidak ada agen *menu engineering*, dan tidak memfilter kanibalisasi secara otomatis. |
-| **OLIN by ESB** | Rekomendasi promo dan *upselling* berbasis AI. | Terikat ekosistem ESB (disebut membutuhkan minimal 3 bulan data historis — `[belum terverifikasi]`). |
-| **Toast IQ & Square Managerbot** | Kemampuan *agentic* untuk operasional restoran. | Tidak beroperasi di Indonesia dan biaya tinggi (Toast IQ Grow disebut USD 499/bulan — `[belum terverifikasi]`). |
+| **OLIN by ESB** | Rekomendasi promo dan *upselling* berbasis AI. | Terikat ekosistem ESB (disebut membutuhkan minimal 3 bulan data historis · `[belum terverifikasi]`). |
+| **Toast IQ & Square Managerbot** | Kemampuan *agentic* untuk operasional restoran. | Tidak beroperasi di Indonesia dan biaya tinggi (Toast IQ Grow disebut USD 499/bulan · `[belum terverifikasi]`). |
 | **MarketMan** | Kuat di *recipe costing* dan manajemen inventori dapur. | Tidak mengeksekusi aturan promo atau *smart upsell* langsung ke layar *checkout* kasir/storefront. |
 | **`[Nama Produk Terpilih]` (USP)** | **Lapisan otak *POS-agnostic*** penghubung *back-of-house* ↔ *front-of-house*, logika *traffic driver* & *anti-cannibalization*, proyeksi deterministik, gerbang *HITL*, dan eksekusi kuota *real-time*. | Fokus MVP pada 1 kafe sintetis dengan *Mock Storefront*; integrasi *write-back* ke POS pihak ketiga masuk *roadmap*. |
 
@@ -73,12 +73,12 @@ Bobot kriteria AI Agent & *HITL*: **25% (*Preliminary*) / 30% (*Final*)**.
 |---|---|---|---|
 | **Implementasi Agen AI & Kolaborasi Manusia** / **Demonstrasi Live & Eksekusi Agen AI** | **25%** | **30%** | 6 *deterministic tools*, percabangan adaptif, *Agent Trace* transparan, 5 elemen gerbang *HITL*, *re-plan* pasca-*Reject*, serta *live demo* tanpa kendala. |
 | **Fungsionalitas & Kualitas Teknis Produk** / **Fungsionalitas & Stabilitas Aplikasi** | **20%** | **20%** | Alur *end-to-end* Dashboard ↔ Storefront ↔ Evaluasi Hari+3; *retry*/*fallback* saat Gemini API lambat/gagal; validasi input; proteksi kuota atomik; README 9 bagian. |
-| **Identifikasi Masalah & Nilai Solusi** | **20%** | — | Fokus tajam pada pemilik kafe UMKM 1–10 cabang dengan 3 masalah terukur, diferensiasi kompetitif jelas, & *Golden Benchmark* berbasis angka nyata. |
-| **Arsitektur Sistem & Rekayasa Teknis** | **15%** | — | Nol transaksi mentah ke LLM; output *tool* JSON ringkas (80–300 token, total ≤ 2.500 token/siklus); *zero math hallucination*; skema DB ringkas (12 tabel inti). |
-| **Penguasaan Teknis & Tanya Jawab** | — | **25%** | Pemisahan bersih *Analytics Engine* (SQL/TS murni) vs *Agent Orchestrator* vs UI, dokumentasi arsitektur lengkap (`design.md`), cakupan *unit test* (`test-plan.md`), dan kesiapan *code ownership*. |
-| **Kualitas Presentasi & *Pitch Deck*** | — | **15%** | Maks. 15 slide PDF (≤ 20 MB), alokasi 10 menit presentasi + demo + 10 menit tanya jawab, wajib memuat daftar *library/dependency* + lisensi serta deklarasi penggunaan alat AI. |
+| **Identifikasi Masalah & Nilai Solusi** | **20%** | Tidak dinilai | Fokus tajam pada pemilik kafe UMKM 1–10 cabang dengan 3 masalah terukur, diferensiasi kompetitif jelas, & *Golden Benchmark* berbasis angka nyata. |
+| **Arsitektur Sistem & Rekayasa Teknis** | **15%** | Tidak dinilai | Nol transaksi mentah ke LLM; output *tool* JSON ringkas (80–300 token, total ≤ 2.500 token/siklus); *zero math hallucination*; skema DB ringkas (12 tabel inti). |
+| **Penguasaan Teknis & Tanya Jawab** | Tidak dinilai | **25%** | Pemisahan bersih *Analytics Engine* (SQL/TS murni) vs *Agent Orchestrator* vs UI, dokumentasi arsitektur lengkap (`design.md`), cakupan *unit test* (`test-plan.md`), dan kesiapan *code ownership*. |
+| **Kualitas Presentasi & *Pitch Deck*** | Tidak dinilai | **15%** | Maks. 15 slide PDF (≤ 20 MB), alokasi 10 menit presentasi + demo + 10 menit tanya jawab, wajib memuat daftar *library/dependency* + lisensi serta deklarasi penggunaan alat AI. |
 | **Rancangan UI/UX & Visual Poster** / **UI/UX & Kesiapan Pengguna** | **10%** | **10%** | Tampilan bersih & modern: Radar stok DOI/DTE, matriks 4 kuadran, *Agent Trace* ramah pemilik awam, *smart upsell drawer* responsif, Poster 4:5 (`1080×1350 px`) dengan QR preview tanpa login. |
-| **Potensi Dampak & Keberlanjutan** | **10%** | — | Dampak finansial terukur (+Rp112.000 pada skenario 40% *Golden Benchmark*), pengurangan *food waste*, model *POS-agnostic* & *roadmap* pasca-kompetisi. |
+| **Potensi Dampak & Keberlanjutan** | **10%** | Tidak dinilai | Dampak finansial terukur (+Rp112.000 pada skenario 40% *Golden Benchmark*), pengurangan *food waste*, model *POS-agnostic* & *roadmap* pasca-kompetisi. |
 | **Total Bobot** | **100%** | **100%** | *Telah disinkronkan 100% dengan Guidebook resmi Tech League 2026 hal. 23–24.* |
 
 ### 2.3 Kepatuhan Administratif & Batasan Kompetisi (Guidebook Resmi hal. 5, 9, 12, 16–25)
@@ -89,9 +89,9 @@ Bobot kriteria AI Agent & *HITL*: **25% (*Preliminary*) / 30% (*Final*)**.
 | **Submission & *Code Freeze*** | **6 Januari 2027, pukul 23.59 WIB** (terlambat 1 menit = ditolak otomatis; kode, arsitektur & fitur inti dikunci) | 5–6 Jan ditetapkan sebagai *buffer* |
 | **Pengumuman Finalis & Konfirmasi** | **11 Januari 2027** (konfirmasi kehadiran maks. **11 Jan 2027 23.59 WIB**) | Pasca-*code freeze* |
 | ***Technical Meeting* Finalis** | **12 Januari 2027** (daring via Zoom) | Pasca-*code freeze* |
-| ***Deadline Pitch Deck* Final** | **16 Januari 2027, pukul 23.59 WIB** — PDF ≤ 20 MB, maks. 15 slide (di luar cover & lampiran), wajib daftar *library*/lisensi & deklarasi AI; `SoftDev_Nama Tim_Nama Ketua Tim_PitchDeck.pdf` | Pasca-*code freeze* |
-| **Presentasi & *Live Demo* Final** | **17 Januari 2027** — 10 menit pemaparan + *live demo* + 10 menit tanya jawab (pemulihan kendala maks. 2 menit; wajib video cadangan) | *Pre-flight checklist* di `docs/test-plan.md` |
-| **Voting Juara Favorit & *Uptime* Live** | **11–19 Januari 2027 pukul 23.59 WIB** — tautan aplikasi & QR Code poster **wajib aktif tanpa login**; dijaga s.d. **Awarding 30 Januari 2027** | *0-click Demo Workspace* + info kredensial di README |
+| ***Deadline Pitch Deck* Final** | **16 Januari 2027, pukul 23.59 WIB**: PDF ≤ 20 MB, maks. 15 slide (di luar cover & lampiran), wajib daftar *library*/lisensi & deklarasi AI; `SoftDev_Nama Tim_Nama Ketua Tim_PitchDeck.pdf` | Pasca-*code freeze* |
+| **Presentasi & *Live Demo* Final** | **17 Januari 2027**: 10 menit pemaparan + *live demo* + 10 menit tanya jawab (pemulihan kendala maks. 2 menit; wajib video cadangan) | *Pre-flight checklist* di `docs/test-plan.md` |
+| **Voting Juara Favorit & *Uptime* Live** | **11–19 Januari 2027 pukul 23.59 WIB**: tautan aplikasi & QR Code poster **wajib aktif tanpa login**; dijaga s.d. **Awarding 30 Januari 2027** | *0-click Demo Workspace* + info kredensial di README |
 | **Pengumuman Juara & *Awarding*** | Pengumuman Juara: **20 Januari 2027**; *Awarding* *offline*: **30 Januari 2027** | Minimal 1 perwakilan tim wajib hadir |
 | **Proposal Teknis** | PDF ≤ 10 MB, A4, Times New Roman (14 judul / 12 isi), spasi 1,5, *justified*, margin Kiri 4 / Atas-Kanan-Bawah 3 cm, maks. 10 hal isi + 1 hal Daftar Pustaka IEEE + 5 hal Lampiran (3–6 screenshot); `SoftDev_Nama Tim_Nama Ketua Tim_Proposal.pdf` | Slot khusus peran *Proposal* (Bagian 7) |
 | **Poster Karya** | Vertikal **4:5**, `1080×1350 px`, JPG/PNG ≤ 5 MB, memuat identitas tim, judul, fitur/arsitektur, visual UI, dan **QR Code preview tanpa login**; `SoftDev_Nama Tim_Nama Ketua Tim_Poster` | Slot khusus peran *Designer* (Bagian 7) |
@@ -107,36 +107,36 @@ Bobot kriteria AI Agent & *HITL*: **25% (*Preliminary*) / 30% (*Final*)**.
 
 ### 3.1 Persona
 
-#### Persona 1 — Pemilik Kafe UMKM (*Primary User*)
-* **Nama:** Raka Pratama (31 tahun) — *Data sintetis / ilustratif*
+#### Persona 1 · Pemilik Kafe UMKM (*Primary User*)
+* **Nama:** Raka Pratama (31 tahun) · *Data sintetis / ilustratif*
 * **Profil:** Pemilik *Kopi Ruang Rasa* (2 cabang, 12 menu inti, 15 staf paruh waktu). Aktif menjalankan promo voucher di *Direct/Web Order* dan kanal *delivery*.
-* **Tujuan:** Menjaga margin tetap sehat saat harga bahan berfluktuasi, menekan pembuangan bahan cepat basi (terutama susu segar), dan memastikan promo benar-benar mendatangkan laba — bukan sekadar ramai.
+* **Tujuan:** Menjaga margin tetap sehat saat harga bahan berfluktuasi, menekan pembuangan bahan cepat basi (terutama susu segar), dan memastikan promo benar-benar mendatangkan laba, bukan sekadar ramai.
 * ***Pain Points*:** Tidak punya waktu mengolah ribuan baris POS di Excel; sering baru sadar rugi di akhir bulan; bingung menentukan apakah harga minuman terlaris aman dinaikkan atau harus dipasangkan dengan *upsell*.
 * **Kebiasaan Operasional:** Memeriksa ringkasan toko lewat laptop/tablet di sela operasional jam 10.00 dan 16.00; bersedia meluangkan waktu **1 menit** untuk mengecek stok fisik sebelum menyetujui promo.
 
-#### Persona 2 — Pembeli Kafe (*Secondary User / Mock Storefront*)
-* **Nama:** Nadia Putri (24 tahun) — *Data sintetis / ilustratif*
+#### Persona 2 · Pembeli Kafe (*Secondary User / Mock Storefront*)
+* **Nama:** Nadia Putri (24 tahun) · *Data sintetis / ilustratif*
 * **Profil:** Pelanggan *Direct/Web Order* (komisi 0%) yang biasa memesan kopi susu di pagi hari atau jam istirahat sore.
 * **Tujuan:** Memesan cepat dengan harga jelas dan mendapat penawaran pelengkap yang benar-benar relevan (misalnya camilan/puding/shot tambahan, bukan tawaran minuman kedua yang tidak masuk akal).
 * ***Pain Points*:** Kecewa jika promo yang tertera ternyata sudah habis kuota saat hendak membayar.
 
 ### 3.2 *End-to-End User Journeys*
 
-#### Journey A — Mode 1: *Cost-Spike & Margin Leak* (Skenario Utama Demo)
+#### Journey A · Mode 1: *Cost-Spike & Margin Leak* (Skenario Utama Demo)
 1. **Pemicu:** Raka membuka *Dashboard Admin*, mengetik *"Harga susu naik jadi Rp24.000/L"* (atau menekan tombol cepat *Skenario Mode 1*).
 2. **Investigasi Agen:** Sistem menampilkan progres *Agent Trace* saat agen memanggil *tool* secara berurutan: cek peran produk → deteksi *Es Kopi Susu Aren* masuk **64% keranjang pelanggan baru** (*Traffic Driver*) → hitung dampak margin (`Harga Bersih Rp15.200`, `HPP Rp14.600`, `CM Rp600` / `3,95%`) → analisis jam sepi (**14.00–17.00 WIB**) → saring kandidat *upsell* (tolak *Roti Bakar Susu* & *Matcha*; loloskan *Butter Croissant* & *Extra Espresso Shot*) → simulasi proyeksi 14 hari → *stage* draf aturan promo.
 3. **Gerbang HITL:** Raka memeriksa 5 elemen wajib (trace, kandidat ditolak + alasan, proyeksi 3 skenario, konfirmasi stok fisik 1 menit & kuota, tombol keputusan).
 4. **Persetujuan:** Raka menekan ***Approve & Terapkan***. Status berubah menjadi `APPROVED_ACTIVE`.
 5. **Eksekusi Storefront:** Nadia membuka *Mock Storefront*, memilih *Es Kopi Susu Aren* pada simulasi jam sepi 14.00–17.00, melihat promo jam sepi aktif dan *smart upsell drawer* menawarkan *Butter Croissant* atau *Extra Espresso Shot*.
 
-#### Journey B — Mode 2: *Overstock Clearance* (`DOI > DTE` — Dataset Penuh 12 Menu / Selaras *Golden Benchmark*)
+#### Journey B · Mode 2: *Overstock Clearance* (`DOI > DTE` · Dataset Penuh 12 Menu / Selaras *Golden Benchmark*)
 1. **Pemicu:** Radar stok mendeteksi batch **Susu Segar** (`22,0 L` pada dataset penuh 12 menu, `DTE = 1 hari`, pemakaian normal seluruh menu bersusu `16,0 L/hari` → surplus **`6,0 L` / `Rp120.000`** terancam basi; *pada fixture unit test terisolasi 2 menu: stok `20,0 L`, pemakaian `14,0 L/hari`, surplus sama-sama `6,0 L`*). Raka menekan tombol cepat *Skenario Mode 2* (yang memuat *preset* harga susu `Rp20.000/L`, tanpa voucher aktif).
 2. **Investigasi Agen:** Agen menghitung prioritas `CM / liter susu` (*Es Kopi Susu Aren* Rp40.000/L vs *Choco Milkshake* Rp35.000/L) → menolak *Choco Milkshake* (sesama minuman) → memilih *Mini Milk Pudding* (`150 ml` susu `Rp3.000` + biaya baru `Rp1.500` = `HPP Rp4.500`) dengan promo *"Tambah Rp5.000"* (lolos *pricing floor* darurat `DTE ≤ 2: Rp5.000 > Rp1.500`) → menetapkan kuota maksimal `40 porsi` (`6 L`) dan memperluas jam promo (*all-day*) karena tidak akan habis bila dibatasi jam sepi saja → menyajikan sensitivitas konversi `10%`, `20%`, dan `40%`.
 3. **Gerbang HITL (1-Minute Stock Check):** Raka memastikan stok susu fisik di chiller masih `22,0 L` (atau `20,0 L` pada *fixture* benchmark), meninjau kuota `40`, lalu menekan ***Approve & Terapkan*** (atau menyesuaikan kuota lewat ***Modifikasi & Approve***).
-4. **Eksekusi Storefront:** Nadia menambahkan *Es Kopi Susu Aren* ke keranjang → *smart upsell drawer* menampilkan *"Tambah Rp5.000 dapat Mini Milk Pudding — Sisa 40 kuota"*. Setelah *checkout*, kuota otomatis berkurang menjadi `39`.
+4. **Eksekusi Storefront:** Nadia menambahkan *Es Kopi Susu Aren* ke keranjang → *smart upsell drawer* menampilkan *"Tambah Rp5.000 dapat Mini Milk Pudding · Sisa 40 kuota"*. Setelah *checkout*, kuota otomatis berkurang menjadi `39`.
 5. **Evaluasi Hari+3 (Simulasi):** Raka membuka tab **Evaluasi Pasca-Promo (Simulasi)** untuk membandingkan proyeksi vs realisasi konversi, *waste* terselamatkan, *blended margin*, dan status anti-kanibalisasi.
 
-#### Journey C — *Reject & Re-plan*
+#### Journey C · *Reject & Re-plan*
 1. Pada gerbang HITL (Mode 1 atau Mode 2), Raka menekan ***Reject*** dan wajib mengisi alasan (misalnya: *"Butter Croissant sedang hampir habis di cabang, utamakan opsi non-roti"*).
 2. Sistem memastikan **tidak ada perubahan** pada *Mock Storefront* maupun konfigurasi promo aktif.
 3. Agen mencatat alasan penolakan ke `approval_requests`, lalu menyusun ulang rencana alternatif (`re-plan`) dengan mematuhi batasan baru dari pemilik, dan kembali berhenti di gerbang HITL.
@@ -149,47 +149,47 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
 
 ### 4.1 Modul Data, Menu, Resep (BOM) & Inventori Batch
 
-* **`FR-DATA-01` — Katalog Menu & Kategori**
+* **`FR-DATA-01` · Katalog Menu & Kategori**
   * *User Story:* Sebagai pemilik kafe, saya ingin melihat katalog 10–15 menu lengkap dengan kategori (`MAIN_DRINK`, `FOOD_SNACK`, `DESSERT`, `ADD_ON`), harga jual reguler, dan status aktif agar agen dapat memisahkan produk utama dan komplementer.
   * *AC (Given–When–Then):*
     * **Given** database telah di-*seed* dengan data kafe sintetis, **When** pemilik membuka halaman Menu & Resep, **Then** sistem menampilkan 12 menu (termasuk seluruh menu wajib skenario demo) beserta kategori, harga jual, HPP resep dinamis, dan biaya kemasan.
-* **`FR-DATA-02` — *Bill of Materials* (BOM) & Harga Bahan Kritis**
+* **`FR-DATA-02` · *Bill of Materials* (BOM) & Harga Bahan Kritis**
   * *User Story:* Sebagai pemilik kafe, saya ingin memetakan resep per porsi untuk Top 10–15 bahan kritis agar setiap perubahan harga bahan langsung memperbarui HPP seluruh menu terkait.
   * *AC:*
     * **Given** harga bahan `susu_segar` berubah dari `Rp20/ml` menjadi `Rp24/ml`, **When** sistem menghitung ulang HPP *Es Kopi Susu Aren* (`150 ml` susu), **Then** HPP naik tepat `Rp600` (dari `Rp14.000` menjadi `Rp14.600`), sementara menu tanpa susu tidak berubah.
-* **`FR-DATA-03` — Batch Inventori & Umur Simpan (`DTE`)**
+* **`FR-DATA-03` · Batch Inventori & Umur Simpan (`DTE`)**
   * *User Story:* Sebagai pemilik kafe, saya ingin mencatat stok bahan per *batch* lengkap dengan tanggal kedaluwarsa (`DTE`) dan status *food safety* agar bahan yang akan basi cepat terdeteksi dan bahan kedaluwarsa tidak pernah dipakai.
   * *AC:*
     * **Given** terdapat *batch* dengan `DTE ≤ 0`, **When** radar stok atau agen mengevaluasi bahan tersebut, **Then** *batch* ditandai `EXPIRED_BLOCKED` dan **dilarang keras** masuk ke stok layak pakai maupun rekomendasi promo.
-* **`FR-DATA-04` — *Sales Channel* & Anti *Double-Counting* Kemasan**
+* **`FR-DATA-04` · *Sales Channel* & Anti *Double-Counting* Kemasan**
   * *User Story:* Sebagai pemilik kafe, saya ingin sistem menghitung komisi *channel* (`DIRECT_WEB` = 0%, *delivery* dapat dikonfigurasi) dan memastikan biaya kemasan tidak dihitung dua kali agar nilai *Contribution Margin* akurat.
   * *AC:*
     * **Given** skenario demo menggunakan *channel* `DIRECT_WEB` (komisi 0%) dan biaya kemasan sudah termasuk di `hpp_resep`, **When** sistem menghitung CM, **Then** biaya kemasan tidak dikurangkan kembali dari harga jual bersih (menggunakan *flag* `packaging_included_in_hpp`).
 
 ### 4.2 Modul *Dual-Mode Trigger*
 
-* **`FR-TRIG-01` — Pemicu Teks Bebas (*Natural Language*) & *Quick Status Inquiry* (`P2`)**
+* **`FR-TRIG-01` · Pemicu Teks Bebas (*Natural Language*) & *Quick Status Inquiry* (`P2`)**
   * *User Story:* Sebagai pemilik kafe, saya ingin mengetik masalah operasional dalam bahasa sehari-hari (tanpa OCR/upload nota) agar agen dapat memulai investigasi otomatis, atau menanyakan ringkasan stok & penjualan saat ini.
   * *AC:*
     * **Given** pemilik mengetik `"Harga susu naik jadi Rp24.000/L"` dan menekan *Jalankan Investigasi*, **When** backend memproses input, **Then** agen mengekstrak entitas (`bahan = susu_segar`, `harga_baru = 24000/L`) dan memulai alur *Mode 1: Cost-Spike*.
     * **Given** *(opsional `P2`)* pemilik mengetik pertanyaan baca seperti `"Stok susu hari ini berapa?"` atau `"Menu paling laku minggu ini apa?"`, **When** backend memproses input, **Then** agen menjawab berbasis *tool* baca (`scan_inventory_radar` / `analyze_menu_roles` / `analyze_hourly_traffic`) **tanpa** memanggil `stage_store_actions` (tidak memicu gerbang HITL). Pertanyaan di luar cakupan data toko ditolak halus tanpa halusinasi.
-* **`FR-TRIG-02` — Dua Tombol Skenario Cepat (*Scenario Preset Loader*) & *Proactive Anomaly Watchdog***
+* **`FR-TRIG-02` · Dua Tombol Skenario Cepat (*Scenario Preset Loader*) & *Proactive Anomaly Watchdog***
   * *User Story:* Sebagai pemilik kafe / juri demo, saya ingin radar otomatis menandai anomali aktif di Dashboard tanpa menunggu saya mengetik, sekaligus memiliki 2 tombol skenario cepat (Mode 1 & Mode 2) yang menyiapkan *baseline state* secara bersih agar demo dapat diulang tanpa bentrok data.
   * *AC:*
     * **Given** terdapat bahan dengan `DOI > DTE` (layak pakai) atau *Traffic Driver* dengan CM kritis pada database, **When** pemilik membuka *Dashboard Overview*, **Then** *Proactive Anomaly Watchdog* menampilkan banner peringatan dengan tombol **"Jalankan Investigasi Agen"** tanpa menunggu input teks manual.
     * **Given** pengguna menekan *Skenario Mode 2 (Overstock Clearance)* setelah selesai menjalankan Mode 1, **When** *preset loader* berjalan, **Then** harga susu di-*reset* ke `Rp20.000/L`, voucher Mode 1 dinonaktifkan, batch susu segar diatur **`pemakaian_harian + 6,0 L`** (`22,0 L` pada dataset penuh 12 menu) dengan `DTE = 1 hari`, dan investigasi Mode 2 langsung dijalankan pada *state* bersih.
-* **`FR-TRIG-03` — Validasi Input & Keamanan Input**
+* **`FR-TRIG-03` · Validasi Input & Keamanan Input**
   * *User Story:* Sebagai sistem, saya ingin menolak input kosong, harga negatif/tidak masuk akal, atau perintah di luar domain operasional agar agen tidak membuang token API.
   * *AC:*
     * **Given** pengguna mengirim string kosong atau harga `"Rp -5000"`, **When** validasi backend berjalan, **Then** API mengembalikan `400 Bad Request` dengan pesan ramah pengguna dalam Bahasa Indonesia tanpa memanggil Gemini API.
 
 ### 4.3 Modul *Agentic Investigation* & 6 *Deterministic Tools*
 
-* **`FR-AGNT-01` — Pemisahan Komputasi & Penalaran**
+* **`FR-AGNT-01` · Pemisahan Komputasi & Penalaran**
   * *User Story:* Sebagai *AI Architect*, saya ingin seluruh agregasi transaksi, kalkulasi CM, DOI/DTE, *attach rate*, pola jam, dan proyeksi dijalankan oleh fungsi SQL/TypeScript deterministik agar tidak pernah terjadi halusinasi matematika maupun pemborosan token.
   * *AC:*
     * **Given** agen menjalankan satu siklus investigasi lengkap, **When** payload prompt dan respons *tool* diaudit, **Then** tidak ada daftar baris transaksi mentah (`orders`/`order_items`) yang dikirim ke LLM, setiap output *tool* berupa JSON ringkas (~80–300 token), dan total seluruh output *tool* per siklus `≤ 2.500 token`.
-* **`FR-AGNT-02` — Enam *Deterministic Tools***
+* **`FR-AGNT-02` · Enam *Deterministic Tools***
   * Agen wajib memiliki tepat 6 *tool* dengan kontrak terstruktur (skema JSON lengkap di `docs/design.md`):
     1. `analyze_menu_roles`: menghitung *menu mix*, CM, 4 kuadran, *basket attachment*, dan penanda *Traffic Driver* (termasuk pangsa keranjang pelanggan baru).
     2. `scan_inventory_radar`: menghitung DOI, DTE, surplus bahan kritis (`DOI > DTE`), memblokir batch `DTE ≤ 0`, dan mengurutkan prioritas menu berbahan sama (`CM / takaran bahan kritis` + status *Traffic Driver*).
@@ -197,16 +197,16 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
     4. `find_upsell_candidates`: mencari pasangan *anchor* + kandidat *upsell* yang lolos 3 filter anti-kanibalisasi dan mencatat kandidat yang **ditolak beserta alasan eksplisit**.
     5. `simulate_profit_scenarios`: menghasilkan proyeksi **sebelum vs sesudah** dalam 3 skenario (**konservatif, moderat, optimis**); horizon **14 hari** untuk Mode 1 dan **sampai DTE** untuk Mode 2.
     6. `stage_store_actions`: menyimpan draf aturan promo & *smart upsell* dalam status `PENDING_APPROVAL` (atau menerapkan ke status `ACTIVE` hanya setelah konfirmasi *HITL* valid).
-* **`FR-AGNT-03` — Percabangan Adaptif (*Adaptive Task Decomposition*)**
+* **`FR-AGNT-03` · Percabangan Adaptif (*Adaptive Task Decomposition*)**
   * *User Story:* Sebagai pemilik kafe, saya ingin agen menyesuaikan langkah investigasinya berdasarkan temuan data, bukan selalu menjalankan urutan kaku.
   * *AC:*
     * **Given** SKU yang mengalami kebocoran margin **bukan** *Traffic Driver*, **When** agen menerima hasil `analyze_menu_roles`, **Then** agen merekomendasikan kenaikan harga atau penghentian promo **dan berhenti tanpa memanggil `find_upsell_candidates`**.
     * **Given** SKU yang mengalami kebocoran margin **adalah** *Traffic Driver*, **When** agen menerima hasil `analyze_menu_roles`, **Then** agen memanggil `analyze_hourly_traffic`, `find_upsell_candidates`, `simulate_profit_scenarios`, dan `stage_store_actions`.
-* **`FR-AGNT-04` — *Agent Trace* Terstruktur Buatan Sistem**
+* **`FR-AGNT-04` · *Agent Trace* Terstruktur Buatan Sistem**
   * *User Story:* Sebagai pemilik kafe, saya ingin melihat jejak investigasi yang ringkas, jelas, dan jujur untuk memahami dasar rekomendasi agen.
   * *AC:*
     * **Given** agen menyelesaikan siklus investigasi, **When** *Dashboard* merender panel *Agent Trace*, **Then** setiap langkah menampilkan log terstruktur buatan sistem (**nomor langkah, nama *tool*, fakta angka deterministik, ringkasan alasan bisnis**), **bukan** *raw internal reasoning / chain-of-thought* mentah dari LLM.
-* **`FR-AGNT-05` — *Re-plan* Pasca-*Reject* & *Cross-Run Feedback Memory* (`P1`)**
+* **`FR-AGNT-05` · *Re-plan* Pasca-*Reject* & *Cross-Run Feedback Memory* (`P1`)**
   * *User Story:* Sebagai pemilik kafe, saya ingin agen menyusun ulang rencana yang menghormati alasan penolakan saya **dan** mengingat catatan penolakan terakhir lintas sesi tanpa harus saya ulangi terus-menerus.
   * *AC:*
     * **Given** pemilik menolak proposal dengan alasan `"Kecualikan Butter Croissant"`, **When** agen menjalankan siklus *re-plan*, **Then** `find_upsell_candidates` menerapkan *exclusion filter* tersebut dan mengajukan kandidat alternatif yang lolos (mis. *Extra Espresso Shot*).
@@ -214,7 +214,7 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
 
 ### 4.4 Modul *Economic Rules*, *Menu Engineering* & *Anti-Cannibalization*
 
-* **`FR-ECON-01` — Enam Variabel Wajib Keputusan**
+* **`FR-ECON-01` · Enam Variabel Wajib Keputusan**
   Setiap keputusan rekomendasi agen wajib memperhitungkan keenam variabel berikut secara bersamaan:
   1. **Popularitas (*menu mix*)**: persentase volume porsi menu dibandingkan rata-rata toko.
   2. ***Contribution Margin* (CM)**: `Harga Jual Bersih - HPP Resep - Biaya Kemasan/Komisi`, dengan `Harga Jual Bersih` sudah dipotong diskon/voucher dan tanpa penghitungan ganda kemasan.
@@ -223,24 +223,24 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
   5. ***Days to Expiry* (DTE)**: sisa hari sebelum bahan rusak/kedaluwarsa.
   6. **Kanibalisasi & *Basket Attachment***: persentase transaksi bersama item lain dan pangsa keranjang pelanggan baru.
 
-* **`FR-ECON-02` — Klasifikasi 4 Kuadran (Kasavana-Smith) & Status *Traffic Driver***
+* **`FR-ECON-02` · Klasifikasi 4 Kuadran (Kasavana-Smith) & Status *Traffic Driver***
   * *AC:*
     * **Ambang batas popularitas (Aturan 70% Kasavana-Smith):** `70% × (100% / jumlah menu aktif)`. Untuk **12 menu aktif**, batas popularitas = **`5,83%`** (*menu mix* `≥ 5,83%` = populer; `< 5,83%` = kurang populer).
     * **Ambang batas margin:** **rata-rata tertimbang CM** seluruh menu aktif (`weighted_avg_cm = total_cm / total_qty`).
     * ***Stars*** (populer, CM tinggi): pertahankan harga; jangan asal didiskon.
     * ***Plowhorses*** (populer, CM rendah): periksa *basket attachment* & pangsa keranjang pelanggan baru. Tandai **`TRAFFIC_DRIVER`** apabila memenuhi salah satu syarat:
       1. Hadir di **`≥ 50%`** keranjang pelanggan baru (`is_new_customer = true`), **atau**
-      2. (**`≥ 50%` *co-purchase rate*** **DAN** muncul di **`≥ 25%` total transaksi** toko) — menjaga agar menu bervolume kecil tidak salah terklasifikasi sebagai *Traffic Driver*.
+      2. (**`≥ 50%` *co-purchase rate*** **DAN** muncul di **`≥ 25%` total transaksi** toko), menjaga agar menu bervolume kecil tidak salah terklasifikasi sebagai *Traffic Driver*.
     * ***Puzzles*** (kurang populer, CM tinggi): kandidat utama untuk didorong lewat *upsell* atau reposisi.
     * ***Dogs*** (kurang populer, CM rendah): kandidat dihapus dari menu, kecuali berperan aktif menghabiskan sisa bahan kritis yang berlebih.
 
-* **`FR-ECON-03` — Aturan Mode 1: *Cost-Spike & Margin Leak***
+* **`FR-ECON-03` · Aturan Mode 1: *Cost-Spike & Margin Leak***
   * *AC:*
     * **Given** sebuah SKU mengalami penurunan CM di bawah ambang aman akibat kenaikan bahan dan/atau voucher bertumpuk:
       * Jika **bukan** *Traffic Driver*: rekomendasikan kenaikan harga jual atau penghentian voucher, **tanpa** memanggil `find_upsell_candidates`.
       * Jika **adalah** *Traffic Driver*: larang kenaikan harga gegabah; cari *upsell* yang **tidak memakai bahan yang naik harga**, tolak item **satu kategori**, batasi diskon *anchor* hanya pada **jam sepi (14.00–17.00 WIB)**, dan proyeksikan dampak selama **14 hari**.
 
-* **`FR-ECON-04` — Aturan Mode 2: *Overstock Clearance* (`DOI > DTE`)**
+* **`FR-ECON-04` · Aturan Mode 2: *Overstock Clearance* (`DOI > DTE`)**
   * *AC:*
     * Prioritas antara menu berbahan sama wajib dihitung dari **`CM per porsi / takaran bahan kritis`** ditambah status *Traffic Driver*.
     * Pasangan *anchor* (laku) + *upsell* komplementer (memakai bahan berlebih) wajib lolos **3 filter & 1 guardrail**:
@@ -251,18 +251,18 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
          * Darurat (`DTE ≤ 2`): `harga_upsell > biaya_tambahan_baru` (kemasan + bahan non-berlebih), karena bahan berlebih yang akan basi diperlakukan sebagai *sunk cost*.
       4. **Guardrail kuota & jendela jam**: `max_quota ≤ floor(surplus_stok / takaran_bahan_per_porsi)`. Prioritaskan jam sepi (14.00–17.00 WIB), tetapi **perluas jam promo secara otomatis** (mis. *all-day*) bila kapasitas transaksi jam sepi tidak mencukupi untuk menghabiskan surplus sebelum `DTE`.
 
-* **`FR-ECON-05` — Keamanan Pangan (*Food Safety*) & Asumsi Produksi *Batch***
+* **`FR-ECON-05` · Keamanan Pangan (*Food Safety*) & Asumsi Produksi *Batch***
   * *AC:*
     * Bahan dengan `DTE ≤ 0` dilarang dipakai atau dijual dalam kondisi apa pun.
     * Perhitungan kelayakan wajib memperhitungkan waktu persiapan (*prep time*) dan umur simpan produk olahan (mis. *Mini Milk Pudding* dibuat *small batch* per pesanan sehingga porsi tak terjual tidak menambah biaya baru; jika suatu menu tidak mendukung *made-to-order*, sistem wajib menambahkan estimasi biaya porsi terbuang ke simulasi).
 
-* **`FR-ECON-06` — Transparansi Asumsi Elastisitas & *Zero Math Hallucination***
+* **`FR-ECON-06` · Transparansi Asumsi Elastisitas & *Zero Math Hallucination***
   * *AC:*
     * **Given** UI menampilkan angka finansial (HPP, CM, *waste*, proyeksi, persentase perubahan), **When** komponen dirender, **Then** seluruh angka diambil langsung dari field JSON output *tool* deterministik (bukan diparsing dari prosa LLM), dan tingkat konversi/elastisitas dari data sintetis diberi label eksplisit **"Asumsi Simulasi"**.
 
 ### 4.5 Modul *Human-in-the-Loop (HITL) Gate*, *Stock Check* & Kuota
 
-* **`FR-HITL-01` — 5 Elemen Wajib Gerbang Persetujuan**
+* **`FR-HITL-01` · 5 Elemen Wajib Gerbang Persetujuan**
   * *User Story:* Sebagai pemilik kafe, saya ingin melihat seluruh bukti keputusan dalam satu panel sebelum menyetujui perubahan harga atau promo toko.
   * *AC:*
     * **Given** agen menyelesaikan *staging* rekomendasi (`PENDING_APPROVAL`), **When** pemilik membuka panel HITL, **Then** sistem wajib menampilkan:
@@ -271,36 +271,36 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
       3. **Proyeksi Sebelum vs Sesudah** (konservatif, moderat, optimis; untuk *Golden Benchmark* wajib menampilkan ketiganya: konversi 10%, 20%, dan 40%).
       4. **Konfirmasi stok fisik cepat (1 menit)** (input angka stok aktual di dapur) & **editor kuota harian** (`max_quota`).
       5. **3 Tombol Keputusan**: *Approve & Terapkan*, *Modifikasi & Approve*, dan *Reject* (wajib disertai alasan teks/pilihan).
-* **`FR-HITL-02` — Pengaman Stok Fisik Nol**
+* **`FR-HITL-02` · Pengaman Stok Fisik Nol**
   * *AC:*
     * **Given** pemilik mengubah konfirmasi stok fisik bahan kritis menjadi `0` (atau `≤ surplus` hingga `DOI ≤ DTE`), **When** pemilik mencoba menekan *Approve & Terapkan*, **Then** tombol eksekusi promo *overstock* diblokir dan sistem menawarkan opsi *"Batalkan / Jalankan Ulang Agen dengan Stok Aktual"*.
-* **`FR-HITL-03` — *Modifikasi & Approve***
+* **`FR-HITL-03` · *Modifikasi & Approve***
   * *AC:*
     * **Given** pemilik menurunkan kuota dari `40` menjadi `25` lalu menekan *Modifikasi & Approve*, **When** sistem menyimpan keputusan, **Then** `upsell_rules.max_quota` diaktifkan sebesar `25`, audit log menyimpan nilai awal agen vs nilai modifikasi manusia, dan *Storefront* menampilkan sisa kuota `25`.
-* **`FR-HITL-04` — *Reject* Aman**
+* **`FR-HITL-04` · *Reject* Aman**
   * *AC:*
     * **Given** pemilik menekan *Reject* dengan alasan, **When** request berhasil diproses, **Then** tidak ada aturan promo/upsell baru yang diaktifkan di *Storefront*, status tercatat `REJECTED`, dan tombol *"Susun Ulang Rencana (Re-plan)"* tersedia.
 
 ### 4.6 Modul *Mock Storefront Execution* & *Real-Time Quota Countdown*
 
-* **`FR-SHOP-01` — Aktivasi Instan Pasca-*Approve***
+* **`FR-SHOP-01` · Aktivasi Instan Pasca-*Approve***
   * *AC:*
     * **Given** pemilik menyetujui rekomendasi agen, **When** pelanggan membuka atau me-*refresh* *Mock Storefront*, **Then** banner jadwal promo dan *smart upsell drawer* (muncul saat item *anchor* masuk keranjang) langsung mencerminkan konfigurasi terbaru.
-* **`FR-SHOP-02` — Kontrol Simulasi Jam Operasional (Untuk Demo)**
+* **`FR-SHOP-02` · Kontrol Simulasi Jam Operasional (Untuk Demo)**
   * *User Story:* Sebagai juri/presenter demo, saya ingin dapat mengubah simulasi jam toko (mis. 15.00 WIB vs 09.00 WIB) agar aturan promo khusus jam sepi (**14.00–17.00 WIB**) bisa dibuktikan tanpa menunggu sore hari.
   * *AC:*
     * **Given** aturan promo Mode 1 hanya aktif `14:00–17:00 WIB`, **When** simulasi jam diatur ke `15:00`, **Then** badge promo & *upsell* aktif; **When** diatur ke `09:00`, **Then** promo jam sepi tidak aktif dan harga kembali reguler.
-* **`FR-SHOP-03` — Pengurangan Kuota Atomik, *FEFO Auto-Deduction* & Penonaktifan Otomatis**
+* **`FR-SHOP-03` · Pengurangan Kuota Atomik, *FEFO Auto-Deduction* & Penonaktifan Otomatis**
   * *AC:*
     * **Given** tersisa `1` kuota *upsell* Mini Milk Pudding, **When** dua transaksi *checkout* terjadi bersamaan, **Then** transaksi di dalam transaksi database atomik hanya mengizinkan 1 transaksi berhasil mengambil promo (`used_quota = max_quota`), transaksi kedua menerima notifikasi ramah `"Kuota promo baru saja habis"`, dan penawaran *upsell* otomatis menghilang dari *drawer* saat `remaining_quota = 0`.
     * **Given** sebuah transaksi *checkout* berhasil diproses, **When** transaksi database di-*commit*, **Then** sistem otomatis memotong `ingredient_batches.remaining_qty` sesuai resep (`menu_recipes`) secara **FEFO (*First-Expired, First-Out*)** dari *batch* layak pakai (`status = 'AVAILABLE'` dan `expires_at > NOW()`) paling cepat kedaluwarsa, sehingga stok keluar tetap mutakhir tanpa input manual pemilik.
 
 ### 4.7 Modul *Post-Execution Evaluation* (Simulasi Hari+3)
 
-* **`FR-EVAL-01` — Dasbor Evaluasi Proyeksi vs Realisasi**
+* **`FR-EVAL-01` · Dasbor Evaluasi Proyeksi vs Realisasi**
   * *AC:*
     * **Given** sebuah aturan promo berstatus aktif, **When** pemilik membuka tab Evaluasi Hari+3, **Then** sistem menampilkan perbandingan **proyeksi vs realisasi** untuk: tingkat konversi *upsell*, jumlah *waste* terselamatkan (liter/kg & Rp), *blended margin*, dan status *anti-cannibalization* (apakah penjualan menu *main drink* lain turun tidak wajar).
-* **`FR-EVAL-02` — Label Simulasi Eksplisit**
+* **`FR-EVAL-02` · Label Simulasi Eksplisit**
   * *AC:*
     * **Given** halaman Evaluasi Hari+3 menampilkan angka pasca-eksekusi, **When** komponen dirender, **Then** wajib terdapat badge/banner permanen bertuliskan **"Data Simulasi Pasca-Eksekusi (Hari+3)"** agar tidak menyesatkan juri atau pengguna.
 
@@ -331,7 +331,7 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
 | `M11` | **French Fries** | `FOOD_SNACK` | Rp15.000 | `kentang_beku` 120 g, `minyak_goreng` 25 ml | Menu pelengkap (*Plowhorse non-Traffic Driver* untuk uji percabangan) |
 | `M12` | **Banana Bread** | `FOOD_SNACK` | Rp14.000 | `adonan_pisang` 1 slice *(tanpa susu cair)* | Menu pelengkap (*Dog* atau pembanding) |
 
-> **Pemisahan Eksplisit Susu Segar (*Fixture* vs *Live Dataset* — Keputusan Final):**
+> **Pemisahan Eksplisit Susu Segar (*Fixture* vs *Live Dataset* · Keputusan Final):**
 > * **A. *Unit Test Golden Benchmark* (*Fixture* Terisolasi 2 Menu Bersusu):** Hanya mencakup *Es Kopi Susu Aren* (`12,0 L/hari`) + *Choco Milkshake* (`2,0 L/hari`) = **`14,0 L/hari`**, stok **`20,0 L`** (`DTE = 1`), surplus **`6,0 L (Rp120.000)`**, laba bersih harian `Rp430.000 → Rp542.000 (+Rp112.000 / +26,05%)`.
 > * **B. Dataset Penuh 12 Menu (*Demo Live* Mode 2):** *Roti Bakar Susu* (`0,5 L/hari`) dan *Matcha Latte* (`1,5 L/hari`) tetap memakai susu segar agar konsisten dengan Mode 1, sehingga total pemakaian normal seluruh menu susu = **`16,0 L/hari`** (`12,0 + 2,0 + 0,5 + 1,5`). *Scenario Preset Loader* Mode 2 mengatur stok susu segar = **`pemakaian_harian + 6,0 L` = `22,0 L`** (`DTE = 1 hari`). Dengan demikian surplus tetap tepat **`6,0 L (Rp120.000)`**, kuota tetap **`40 porsi`**, dan **delta profit bersih tetap tepat `+Rp112.000`** (sensitivitas 10% = `+Rp28.000`, 20% = `+Rp56.000`). Persentase *uplift* pada *live dashboard* otomatis dihitung terhadap *baseline* laba seluruh menu susu aktif.
 
@@ -361,7 +361,7 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
 * **Status *Traffic Driver*:** *Es Kopi Susu Aren* hadir di **64% keranjang pelanggan baru** (`is_new_customer = true`).
 * **Evaluasi Kandidat *Upsell*:**
   * **Lolos:** *Butter Croissant* (komplementer `FOOD_SNACK`, tanpa susu, *attach rate* awal `≤ 25%`) & *Extra Espresso Shot* (`ADD_ON`, tanpa susu, *attach rate* awal `≤ 25%`).
-  * **Ditolak:** *Roti Bakar Susu* (alasan: mengandung `susu_segar` yang sedang naik harga) & *Matcha Latte* (alasan: sesama `MAIN_DRINK` — risiko kanibalisasi — serta mengandung `susu_segar`).
+  * **Ditolak:** *Roti Bakar Susu* (alasan: mengandung `susu_segar` yang sedang naik harga) & *Matcha Latte* (alasan: sesama `MAIN_DRINK` (risiko kanibalisasi), serta mengandung `susu_segar`).
 * **Aturan Jadwal:** Diskon *anchor* dibatasi pada jam sepi (**14.00–17.00 WIB**). Horizon proyeksi: **14 hari**.
 
 ### 5.5 Spesifikasi Eksak *Golden Benchmark* Mode 2 (*Overstock Clearance*)
@@ -369,8 +369,8 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
 
 * **Kondisi Stok:** *Susu segar* `20 liter` (`20.000 ml`), **`DTE = 1 hari`**.
 * **Pemakaian Normal per Hari:**
-  * **Menu A — Es Kopi Susu Aren:** Harga `Rp20.000`, HPP `Rp14.000` (`150 ml` susu `Rp3.000` + `Rp11.000` lain-lain), CM **`Rp6.000`**, volume `80 cup/hari` (`12 L`), efisiensi **`Rp40.000 CM / liter susu`**. Total CM harian = `80 × Rp6.000 = Rp480.000`.
-  * **Menu B — Choco Milkshake:** Harga `Rp25.000`, HPP `Rp18.000` (`200 ml` susu `Rp4.000` + `Rp14.000` lain-lain), CM **`Rp7.000`**, volume `10 cup/hari` (`2 L`), efisiensi **`Rp35.000 CM / liter susu`**. Total CM harian = `10 × Rp7.000 = Rp70.000`.
+  * **Menu A · Es Kopi Susu Aren:** Harga `Rp20.000`, HPP `Rp14.000` (`150 ml` susu `Rp3.000` + `Rp11.000` lain-lain), CM **`Rp6.000`**, volume `80 cup/hari` (`12 L`), efisiensi **`Rp40.000 CM / liter susu`**. Total CM harian = `80 × Rp6.000 = Rp480.000`.
+  * **Menu B · Choco Milkshake:** Harga `Rp25.000`, HPP `Rp18.000` (`200 ml` susu `Rp4.000` + `Rp14.000` lain-lain), CM **`Rp7.000`**, volume `10 cup/hari` (`2 L`), efisiensi **`Rp35.000 CM / liter susu`**. Total CM harian = `10 × Rp7.000 = Rp70.000`.
   * **Total Pemakaian Normal:** `12 L + 2 L = 14 L` → **Surplus terancam basi = `6 L` (`Rp120.000`)**.
 * **Keputusan Agen:**
   * Tolak promo *Choco Milkshake* (alasan: sesama `MAIN_DRINK`, risiko kanibalisasi, serta CM/liter susu lebih rendah dari *Es Kopi Susu Aren*).
@@ -386,7 +386,7 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
 
 | Skenario | Konversi (dari 80 *anchor*/hari) | Porsi Terjual | Susu Diselamatkan | Sisa *Waste* Susu | Kontribusi di atas *Full HPP* Puding (`+Rp500`/porsi) | Total Laba Bersih Harian | Selisih vs Sebelum |
 |---|---|---|---|---|---|---|---|
-| **Sebelum (Baseline)** | 0% | 0 | 0 L | `6,0 L` (`-Rp120.000`) | Rp0 | **`Rp430.000`** | — |
+| **Sebelum (Baseline)** | 0% | 0 | 0 L | `6,0 L` (`-Rp120.000`) | Rp0 | **`Rp430.000`** | Acuan |
 | **Konservatif** | **10%** | `8 porsi` | `1,2 L` | `4,8 L` (`-Rp96.000`) | `+Rp4.000` | **`Rp458.000`** | `+Rp28.000` (`+6,51%`) |
 | **Moderat** | **20%** | `16 porsi` | `2,4 L` | `3,6 L` (`-Rp72.000`) | `+Rp8.000` | **`Rp486.000`** | `+Rp56.000` (`+13,02%`) |
 | **Optimis (Benchmark)** | **40%** | `32 porsi` | `4,8 L` | `1,2 L` (`-Rp24.000`) | `+Rp16.000` | **`Rp542.000`** | **`+Rp112.000` (`+26,05%`)** |
@@ -399,7 +399,7 @@ Format: *User Story* + *Acceptance Criteria* (**Given–When–Then**). Priorita
   * Pagi: `08.00–11.00 WIB` (~35% transaksi harian)
   * Siang: `11.30–13.30 WIB` (~25% transaksi harian)
   * Sore–Malam: `17.30–20.30 WIB` (~25% transaksi harian)
-* **Jam Sepi (*Off-Peak Hours*):** **`14.00–17.00 WIB`** (~15% transaksi harian) — target utama pembatasan diskon *anchor* Mode 1.
+* **Jam Sepi (*Off-Peak Hours*):** **`14.00–17.00 WIB`** (~15% transaksi harian), target utama pembatasan diskon *anchor* Mode 1.
 * **Kontrol *Attach Rate* Historis:**
   * *Butter Croissant*, *Extra Espresso Shot*, dan *Mini Milk Pudding* diset dengan *baseline attach rate* bersama *Es Kopi Susu Aren* masing-masing **`≤ 20%`** (lolos batas `< 25%`).
   * Minimal 1 menu pembanding lain dapat diset **`> 25%`** untuk pengujian filter penolakan *attach rate* tinggi di `docs/test-plan.md`.
@@ -478,12 +478,12 @@ Periode: **21 Desember 2026 – 6 Januari 2027** (17 hari kalender; **5 & 6 Janu
 * **7–16 Januari 2027:** Pemeliharaan *uptime* deployment, persiapan *pitch deck* & Q&A penguasaan teknis (*Code Ownership* 25% Final).
 * **17 Januari 2027:** **Live Demo Final** (eksekusi *pre-flight checklist* dari `docs/test-plan.md`).
 * **19 Januari 2027, 23.59 WIB:** Batas minimal kewajiban *live deployment* aktif.
-* **30 Januari 2027:** **Awarding** — *live deployment* tetap dijaga aktif hingga hari ini.
+* **30 Januari 2027:** **Awarding**: *live deployment* tetap dijaga aktif hingga hari ini.
 
 
 ---
 
-## 9. Addendum Sinkronisasi v2.0 — NALARIS (Multi-Tenant UMKM F&B, Local ML & R&D)
+## 9. Addendum Sinkronisasi v2.0 · NALARIS (Multi-Tenant UMKM F&B, Local ML & R&D)
 
 Penyelarasan cakupan produk final **NALARIS** yang telah diimplementasikan dan diverifikasi otomatis:
 

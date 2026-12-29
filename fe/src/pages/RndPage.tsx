@@ -1,20 +1,11 @@
-import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ArrowRight,
-  CheckCircle2,
-  FlaskConical,
-  Loader2,
-  Plus,
-  Send,
-  TrendingUp,
-} from 'lucide-react';
-import Reveal from '@/components/ui/Reveal';
+import { ArrowRightCircle, ArrowUpRight, ChevronLeft, ChevronRight, Loader2, TrendingUp } from 'lucide-react';
+import { Card, PHOTOS, PageHeader, PillTabs, trendPhoto, usePageTitle } from '@/components/ds';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/context/AuthContext';
-import { CATEGORY_META, formatPct, formatRp } from '@/lib/formatters';
+import { formatPct, formatPriceBand, formatRp, type MenuCategory } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import {
   api,
@@ -24,25 +15,43 @@ import {
   type RndProductConceptDto,
 } from '@/services/api';
 
-const MOMENTUM_META: Record<
-  MarketTrendDto['momentum'],
-  { label: string; badgeClass: string }
-> = {
-  NAIK_PESAT: {
-    label: 'Fast Rising',
-    badgeClass: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-  },
-  STABIL_TINGGI: {
-    label: 'High Demand',
-    badgeClass: 'border-[#C7DCFA] bg-[#EEF5FF] text-[#043FA5]',
-  },
-  EMERGING: {
-    label: 'Emerging Trend',
-    badgeClass: 'border-amber-200 bg-amber-50 text-amber-800',
-  },
+const MOMENTUM_LABEL: Record<MarketTrendDto['momentum'], string> = {
+  NAIK_PESAT: 'Naik pesat',
+  STABIL_TINGGI: 'Permintaan tinggi',
+  EMERGING: 'Mulai naik',
 };
 
+const CATEGORY_LABEL_ID: Record<MenuCategory, string> = {
+  MAIN_DRINK: 'Minuman',
+  FOOD_SNACK: 'Makanan',
+  DESSERT: 'Dessert',
+  ADD_ON: 'Tambahan',
+};
+
+/** Rentang harga ringkas untuk chip kartu tren, mis. "Rp22.000 - 32.000". */
+function compactBand(raw: string): string {
+  const nums = (raw.match(/\d[\d.,]*/g) ?? []).map((n) => Number(n.replace(/[.,]/g, ''))).filter((n) => n > 0);
+  const [lo, hi] = nums;
+  if (lo !== undefined && hi !== undefined) return `${formatRp(lo)} - ${hi.toLocaleString('id-ID')}`;
+  return formatPriceBand(raw);
+}
+
+const TILE_INPUT =
+  'h-[50px] w-full rounded-field bg-[#EFF5FD] px-4 text-[16px] font-medium text-n-navy outline-none placeholder:text-n-faint focus:ring-2 focus:ring-n-royal/30';
+
+function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {
+  return (
+    <div>
+      <label htmlFor={htmlFor} className="block text-[15px] font-bold text-n-muted">
+        {label}
+      </label>
+      <div className="mt-1.5">{children}</div>
+    </div>
+  );
+}
+
 export default function RndPage() {
+  usePageTitle('R&D menu');
   const { store } = useAuth();
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
@@ -53,8 +62,11 @@ export default function RndPage() {
   const [targetMargin, setTargetMargin] = useState('60');
   const [result, setResult] = useState<RndIdeationResponse | null>(null);
   const [editedConcepts, setEditedConcepts] = useState<RndProductConceptDto[]>([]);
+  const [focusedConceptId, setFocusedConceptId] = useState<string | null>(null);
   const [appliedIds, setAppliedIds] = useState<Record<string, boolean>>({});
   const [applyingId, setApplyingId] = useState<string | null>(null);
+  const trendRailRef = useRef<HTMLDivElement>(null);
+  const briefRef = useRef<HTMLElement>(null);
 
   const trendsQuery = useQuery({
     queryKey: ['rnd-trends', store?.id],
@@ -67,13 +79,15 @@ export default function RndPage() {
     onSuccess: (data) => {
       setResult(data);
       setEditedConcepts(data.concepts);
+      setFocusedConceptId(data.concepts[0]?.id ?? null);
       setAppliedIds({});
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     onError: (err) => {
       pushToast({
         variant: 'error',
-        title: 'Unable to run R&D ideation',
-        description: err instanceof ApiError ? err.message : 'Please try again shortly.',
+        title: 'Konsep belum bisa dibuat',
+        description: err instanceof ApiError ? err.message : 'Coba lagi sebentar lagi.',
       });
     },
   });
@@ -105,19 +119,19 @@ export default function RndPage() {
       await queryClient.invalidateQueries({ queryKey: ['overview'] });
       pushToast({
         variant: 'success',
-        title: `${res.menu.name} added to catalog`,
+        title: `${res.menu.name} masuk katalog`,
         description:
           res.created_ingredients.length > 0
-            ? `${res.created_ingredients.length} new ingredients created with starter batches.`
-            : 'All recipe ingredients linked to your existing catalog stock.',
+            ? `${res.created_ingredients.length} bahan baru dibuat beserta batch awal.`
+            : 'Semua bahan resep terhubung ke stok katalog yang ada.',
       });
     },
     onError: (err) => {
       setApplyingId(null);
       pushToast({
         variant: 'error',
-        title: 'Unable to publish product',
-        description: err instanceof ApiError ? err.message : 'Check product name and price.',
+        title: 'Menu belum bisa diterbitkan',
+        description: err instanceof ApiError ? err.message : 'Periksa nama dan harga menu.',
       });
     },
   });
@@ -126,6 +140,8 @@ export default function RndPage() {
     setSelectedTrendId(trend.id);
     setGoalText(trend.suggestedGoal);
     setTargetMargin(String(trend.targetMarginPct));
+    setResult(null);
+    briefRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -133,8 +149,8 @@ export default function RndPage() {
     if (goalText.trim().length < 3) {
       pushToast({
         variant: 'warning',
-        title: 'Enter a product brief first',
-        description: 'Or click one of the trending F&B concept cards above.',
+        title: 'Tulis konsep menu dulu',
+        description: 'Atau pilih salah satu tren pasar.',
       });
       return;
     }
@@ -146,10 +162,7 @@ export default function RndPage() {
     });
   };
 
-  const updateConceptField = (
-    id: string,
-    patch: Partial<Pick<RndProductConceptDto, 'name' | 'base_price_rp'>>
-  ) => {
+  const updateConceptField = (id: string, patch: Partial<Pick<RndProductConceptDto, 'name' | 'base_price_rp'>>) => {
     setEditedConcepts((prev) =>
       prev.map((c) => {
         if (c.id !== id) return c;
@@ -162,325 +175,163 @@ export default function RndPage() {
   };
 
   const trends = trendsQuery.data?.trends ?? [];
+  const hasResult = Boolean(result && editedConcepts.length > 0);
+  const focused = editedConcepts.find((c) => c.id === focusedConceptId) ?? editedConcepts[0];
 
-  return (
-    <div className="space-y-6">
-      {/* Clean Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-900">
-            R&amp;D Lab
-          </h1>
-          <p className="mt-0.5 text-[12.5px] text-slate-500">
-            Research F&amp;B trends, generate BOM recipes with deterministic HPP, and publish directly to catalog.
-          </p>
-        </div>
-        <Link
-          to="/catalog"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-[12.5px] font-medium text-slate-700 transition hover:border-[#043FA5] hover:text-[#043FA5]"
-        >
-          <span>Catalog &amp; Stock</span>
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Link>
-      </header>
+  const scrollTrends = (dir: 1 | -1) => {
+    const el = trendRailRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * (el.clientWidth * 0.9), behavior: 'smooth' });
+  };
 
-      {/* Action-First: R&D Brief Form at top */}
-      <section className="rounded-xl border border-slate-200/80 bg-white p-5">
-        <h2 className="text-[14px] font-semibold text-slate-900">
-          Product R&amp;D Brief
-        </h2>
-        <p className="mt-0.5 text-[12px] text-slate-500">
-          Describe a menu goal or click any market trend below to pre-fill.
-        </p>
+  const header = (
+    <div className="space-y-4 pb-1">
+      <PageHeader
+        title="Katalog & Stok"
+        storeName={store?.name}
+        actions={
+          store ? (
+            <a href={`/toko/${store.slug}`} target="_blank" rel="noreferrer" className="n-btn-soft px-9">
+              Lihat toko
+              <ArrowUpRight className="h-4 w-4" />
+            </a>
+          ) : null
+        }
+      />
+      <PillTabs
+        items={[
+          { key: 'ingredients', label: 'Bahan baku & batch', active: false, to: '/catalog' },
+          { key: 'menus', label: 'Menu & resep', active: false, to: '/catalog?tab=menus' },
+          { key: 'rnd', label: 'R&D menu', active: true, to: '/rnd' },
+          { key: 'profile', label: 'Profil toko', active: false, to: '/catalog?tab=profile' },
+        ]}
+      />
+    </div>
+  );
 
-        <form onSubmit={handleSubmit} className="mt-3.5">
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-            <div className="lg:col-span-6">
-              <label htmlFor="rnd-goal-text" className="text-[11.5px] font-medium text-slate-600">
-                Concept goal
-              </label>
-              <input
-                id="rnd-goal-text"
-                name="goalText"
-                type="text"
-                value={goalText}
-                onChange={(e) => setGoalText(e.target.value)}
-                placeholder='e.g. "Iced oat coffee under Rp 10,000 HPP for students"'
-                className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-              />
-            </div>
-            <div className="lg:col-span-2">
-              <label htmlFor="rnd-target-price" className="text-[11.5px] font-medium text-slate-600">
-                Target Price (Rp)
-              </label>
-              <input
-                id="rnd-target-price"
-                name="targetPrice"
-                type="number"
-                min={2000}
-                step={500}
-                value={targetPrice}
-                onChange={(e) => setTargetPrice(e.target.value)}
-                placeholder="Auto"
-                className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] tabular-nums text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-              />
-            </div>
-            <div className="lg:col-span-2">
-              <label htmlFor="rnd-target-margin" className="text-[11.5px] font-medium text-slate-600">
-                Target Margin (%)
-              </label>
-              <input
-                id="rnd-target-margin"
-                name="targetMargin"
-                type="number"
-                min={25}
-                max={85}
-                value={targetMargin}
-                onChange={(e) => setTargetMargin(e.target.value)}
-                className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] tabular-nums text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-              />
-            </div>
-            <div className="flex items-end lg:col-span-2">
-              <button
-                type="submit"
-                disabled={ideateMutation.isPending}
-                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[#043FA5] px-4 text-[13px] font-medium text-white transition hover:bg-[#033285] disabled:opacity-60"
-              >
-                {ideateMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Send className="h-3.5 w-3.5" />
-                )}
-                <span>Generate</span>
-              </button>
-            </div>
-          </div>
-        </form>
-      </section>
-
-      {/* Clean Market Trends Grid (no ingredient pill spam) */}
-      <section className="rounded-xl border border-slate-200/80 bg-white">
-        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
-          <h2 className="text-[14px] font-semibold text-slate-900">
-            Market Trends
-          </h2>
-          <span className="text-[11.5px] text-slate-500">
-            Select a trend to pre-fill the brief above
-          </span>
-        </div>
-
-        {trendsQuery.isLoading ? (
-          <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2 xl:grid-cols-3">
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-36 rounded-xl" />
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 divide-y divide-slate-100 md:grid-cols-2 md:divide-x xl:grid-cols-3">
-            {trends.map((trend) => {
-              const selected = selectedTrendId === trend.id;
-              const m = MOMENTUM_META[trend.momentum];
-              return (
-                <button
-                  key={trend.id}
-                  type="button"
-                  onClick={() => handleSelectTrend(trend)}
-                  className={cn(
-                    'flex flex-col justify-between p-5 text-left transition',
-                    selected
-                      ? 'bg-[#EEF5FF]/70 ring-1 ring-inset ring-[#043FA5]/40'
-                      : 'hover:bg-[#F8FAFC]'
-                  )}
-                >
-                  <div>
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="text-[13.5px] font-semibold text-slate-900">
-                        {trend.title}
-                      </p>
-                      <span
-                        className={cn(
-                          'shrink-0 text-[10.5px] font-medium',
-                          trend.momentum === 'NAIK_PESAT'
-                            ? 'text-emerald-700'
-                            : trend.momentum === 'STABIL_TINGGI'
-                              ? 'text-[#043FA5]'
-                              : 'text-amber-700'
-                        )}
-                      >
-                        {m.label}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">
-                      {trend.summary}
-                    </p>
-                    <p className="mt-2.5 text-[11px] text-slate-400">
-                      {trend.keyIngredients.join(' · ')}
-                    </p>
-                  </div>
-
-                  <div className="mt-3.5 flex items-center justify-between pt-2 text-[11.5px] tabular-nums">
-                    <span className="text-slate-600">{trend.priceBandRp}</span>
-                    <span className="font-semibold text-[#043FA5]">
-                      Target CM {trend.targetMarginPct}%
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Section 3: R&D Results & 1-Click Apply */}
-      {result && editedConcepts.length > 0 && (
-        <section className="space-y-4">
-          <div>
-            <h2 className="text-[16px] font-semibold text-slate-900">
-              3 Ready-to-Test Concepts ({result.store_name})
-            </h2>
-            <p className="text-xs text-slate-500">
-              Adjust names or selling prices if needed, then click Apply to Catalog to create ingredients and recipes automatically.
+  /* ---------- D19: hasil konsep ---------- */
+  if (hasResult && result && focused) {
+    return (
+      <div className="space-y-5">
+        {header}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,477fr)_minmax(0,607fr)]">
+          <Card title="Komposisi resep">
+            <p className="mt-1 text-[13px] font-medium text-n-muted">
+              {focused.name} · {CATEGORY_LABEL_ID[focused.category]}
             </p>
-          </div>
-
-          {result.overstock_opportunity && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
-              {result.overstock_opportunity}
+            <div className="mt-3">
+              {focused.ingredients.map((ing) => (
+                <div
+                  key={`${focused.id}-${ing.name}`}
+                  className="flex items-center justify-between gap-3 border-t border-n-divider py-3 text-[13px] font-bold text-n-navy"
+                >
+                  <span className="min-w-0 truncate">
+                    {ing.name}
+                    {!ing.is_existing && <span className="ml-2 text-[11px] font-bold text-n-warn">Bahan baru</span>}
+                  </span>
+                  <span className="shrink-0 tabular-nums">
+                    {ing.qty_per_serving.toLocaleString('id-ID')} {ing.unit}
+                  </span>
+                </div>
+              ))}
             </div>
-          )}
+            {result.overstock_opportunity && (
+              <p className="mt-2 text-[13px] font-bold leading-[17px] text-n-warn">{result.overstock_opportunity}</p>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setResult(null);
+                setEditedConcepts([]);
+              }}
+              className="n-btn-soft mt-5 w-full"
+            >
+              Konsep baru
+            </button>
+          </Card>
+          <div className="hidden overflow-hidden rounded-card lg:block">
+            <img src={PHOTOS.barista} alt="" className="h-full max-h-[307px] w-full object-cover" />
+          </div>
+        </div>
 
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+        <section className="pt-2">
+          <h2 className="text-[24px] font-bold leading-[1.25] tracking-[-0.02em] text-n-navy sm:text-[29px]">
+            {editedConcepts.length === 3 ? 'Tiga' : editedConcepts.length} konsep siap uji
+          </h2>
+          <p className="mt-2 text-[14px] text-n-muted">Sesuaikan harga jual sebelum memasukkan menu ke katalog.</p>
+          <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
             {editedConcepts.map((concept) => {
               const isApplied = Boolean(appliedIds[concept.id]);
               const isApplying = applyingId === concept.id && applyMutation.isPending;
-              const catMeta = CATEGORY_META[concept.category];
-
+              const isFocused = focused.id === concept.id;
               return (
                 <article
                   key={concept.id}
-                  className="flex flex-col justify-between rounded-[16px] border border-slate-200/80 bg-white p-5"
+                  className={cn('flex flex-col rounded-card border border-n-line bg-white p-6', isFocused && 'ring-2 ring-inset ring-n-royal/25')}
                 >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={cn(
-                          'rounded-md border px-2 py-0.5 text-[10px] font-medium',
-                          catMeta.badgeClass
-                        )}
-                      >
-                        {catMeta.label}
-                      </span>
-                      <span className="text-[11px] font-medium text-[#043FA5]">
-                        {concept.trendTag}
-                      </span>
+                  <label htmlFor={`concept-name-${concept.id}`} className="sr-only">
+                    Nama menu
+                  </label>
+                  <input
+                    id={`concept-name-${concept.id}`}
+                    type="text"
+                    value={concept.name}
+                    disabled={isApplied}
+                    onChange={(e) => updateConceptField(concept.id, { name: e.target.value })}
+                    className="-mx-1 w-full rounded-field bg-transparent px-1 text-[19px] font-bold text-n-navy outline-none focus:bg-n-cream disabled:opacity-100"
+                  />
+                  <p className="mt-1.5 line-clamp-2 text-[13px] leading-[17px] text-n-muted">{concept.pitch}</p>
+                  <div className="mt-4 border-t border-n-divider">
+                    <div className="flex items-center justify-between px-1.5 py-3 text-[13px] font-bold text-n-navy">
+                      <span>HPP resep</span>
+                      <span className="tabular-nums">{formatRp(concept.hpp_rp)}</span>
                     </div>
-
-                    <div>
-                      <label className="text-[10.5px] font-medium uppercase tracking-wide text-slate-400">
-                        Product Name (editable)
-                      </label>
-                      <input
-                        type="text"
-                        value={concept.name}
-                        disabled={isApplied}
-                        onChange={(e) =>
-                          updateConceptField(concept.id, { name: e.target.value })
-                        }
-                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-sm font-semibold text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none disabled:opacity-65"
-                      />
-                    </div>
-
-                    <p className="text-xs leading-relaxed text-slate-600">{concept.pitch}</p>
-
-                    {/* Economics Grid */}
-                    <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 text-center">
-                      <div>
-                        <p className="text-[10px] font-medium text-slate-500">Price</p>
-                        <input
-                          type="number"
-                          min={2000}
-                          step={500}
-                          disabled={isApplied}
-                          value={concept.base_price_rp}
-                          onChange={(e) =>
-                            updateConceptField(concept.id, {
-                              base_price_rp: Math.max(1000, Number(e.target.value) || 0),
-                            })
-                          }
-                          className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums text-[#043FA5]"
-                        />
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-medium text-slate-500">HPP / Serving</p>
-                        <p className="mt-1 text-xs font-semibold tabular-nums text-slate-800">
-                          {formatRp(concept.hpp_rp)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-medium text-slate-500">Margin (CM)</p>
-                        <p
-                          className={cn(
-                            'mt-1 text-xs font-semibold tabular-nums',
-                            concept.cm_pct >= 50 ? 'text-emerald-700' : 'text-amber-700'
-                          )}
-                        >
-                          {formatPct(concept.cm_pct)}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Recipe BOM Breakdown */}
-                    <div>
-                      <p className="mb-1.5 text-[11px] font-semibold text-slate-700">
-                        Recipe BOM ({concept.ingredients.length} ingredients)
-                      </p>
-                      <ul className="space-y-1.5">
-                        {concept.ingredients.map((ing) => (
-                          <li
-                            key={`${concept.id}-${ing.name}`}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-[#F8FAFC] px-2.5 py-1.5 text-[11px]"
-                          >
-                            <div className="min-w-0">
-                              <span className="font-medium text-slate-800">{ing.name}</span>
-                              <span
-                                className={cn(
-                                  'ml-1.5 rounded px-1.5 py-0.5 text-[9.5px] font-medium',
-                                  ing.is_existing
-                                    ? 'bg-[#EEF5FF] text-[#043FA5]'
-                                    : 'bg-amber-50 text-amber-800'
-                                )}
-                              >
-                                {ing.is_existing ? 'In Stock' : 'New Item'}
-                              </span>
-                            </div>
-                            <span className="shrink-0 font-mono text-[11px] text-slate-600">
-                              {ing.qty_per_serving} {ing.unit}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFocusedConceptId(concept.id);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="n-link px-1.5 text-[12px]"
+                    >
+                      {isFocused ? 'Resep ditampilkan di atas' : `Lihat resep (${concept.ingredients.length} bahan)`}
+                    </button>
                   </div>
-
-                  <div className="mt-4 border-t border-slate-100 pt-3">
+                  <label htmlFor={`concept-price-${concept.id}`} className="mt-4 block text-[12px] font-bold text-n-muted">
+                    Harga jual
+                  </label>
+                  <input
+                    id={`concept-price-${concept.id}`}
+                    type="number"
+                    min={2000}
+                    step={500}
+                    disabled={isApplied}
+                    value={concept.base_price_rp}
+                    onChange={(e) =>
+                      updateConceptField(concept.id, { base_price_rp: Math.max(1000, Number(e.target.value) || 0) })
+                    }
+                    className="mt-3 h-[46px] w-full rounded-field bg-n-tile px-2 text-center text-[13px] tabular-nums text-n-muted outline-none focus:ring-2 focus:ring-n-royal/30"
+                  />
+                  <p
+                    className={cn(
+                      'mt-4 text-[14px] font-bold tabular-nums',
+                      concept.cm_pct >= 50 ? 'text-n-success' : 'text-n-warn'
+                    )}
+                  >
+                    Margin kontribusi {formatPct(concept.cm_pct)}
+                  </p>
+                  <div className="mt-auto pt-5">
                     {isApplied ? (
-                      <div className="flex h-10 items-center justify-center gap-1.5 rounded-[10px] border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700">
-                        <CheckCircle2 className="h-4 w-4" />
-                        <span>Published to Catalog</span>
-                      </div>
+                      <p className="py-3 text-[14px] font-bold text-n-royal">Sudah terbit</p>
                     ) : (
                       <button
                         type="button"
-                        disabled={isApplying || applyMutation.isPending}
+                        disabled={applyMutation.isPending}
                         onClick={() => applyMutation.mutate(concept)}
-                        className="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#043FA5] px-4 text-xs font-medium text-white transition hover:bg-[#033285] disabled:opacity-60"
+                        className="n-btn-primary w-full"
                       >
-                        {isApplying ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Plus className="h-4 w-4" />
-                        )}
-                        <span>Apply to Store Catalog</span>
+                        {isApplying && <Loader2 className="h-4 w-4 animate-spin" />}
+                        Masuk katalog
                       </button>
                     )}
                   </div>
@@ -489,7 +340,179 @@ export default function RndPage() {
             })}
           </div>
         </section>
-      )}
+      </div>
+    );
+  }
+
+  /* ---------- 192:91: brief + tren pasar ---------- */
+  return (
+    <div className="space-y-5">
+      {header}
+
+      <form
+        onSubmit={handleSubmit}
+        className="rounded-card bg-n-hero px-5 pb-8 pt-7 text-white sm:px-[69px] sm:pb-9 sm:pt-[38px]"
+      >
+        <h2 className="text-center text-[24px] font-bold leading-[1.3] tracking-[-0.02em] sm:text-[30px]">
+          Ada ide menu baru hari ini?
+        </h2>
+        <label htmlFor="rnd-hero-goal" className="mt-4 block px-2.5 text-[15px] font-bold">
+          Target konsep
+        </label>
+        <div className="relative mt-3">
+          <input
+            id="rnd-hero-goal"
+            type="text"
+            value={goalText}
+            onChange={(e) => setGoalText(e.target.value)}
+            placeholder="Contoh: Minuman segar dari bahan yang tersedia di toko"
+            className="h-[54px] w-full rounded-full bg-white/10 pl-7 pr-16 text-[15px] text-white outline-none ring-white/40 placeholder:text-[#E4EEFF] focus:ring-2 sm:text-[16px]"
+          />
+          <button
+            type="submit"
+            disabled={ideateMutation.isPending}
+            aria-label="Buat konsep"
+            className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15"
+          >
+            {ideateMutation.isPending ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowRightCircle className="h-[26px] w-[26px]" strokeWidth={1.5} />}
+          </button>
+        </div>
+      </form>
+
+      <section>
+        <h2 className="px-0.5 text-[22px] font-bold tracking-[-0.02em] text-n-navy sm:text-[25px]">Tren pasar</h2>
+        {trendsQuery.isLoading ? (
+          <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-[409px] rounded-card" />
+            ))}
+          </div>
+        ) : trends.length === 0 ? (
+          <p className="mt-4 n-card-sub">Belum ada tren pasar untuk jenis usaha ini.</p>
+        ) : (
+          <div className="relative mt-5">
+            <div
+              ref={trendRailRef}
+              className="no-scrollbar -mx-[18px] flex snap-x snap-mandatory gap-5 overflow-x-auto px-[18px] sm:mx-0 sm:px-0"
+            >
+              {trends.map((trend, idx) => {
+                const selected = selectedTrendId === trend.id;
+                return (
+                  <article
+                    key={trend.id}
+                    className={cn(
+                      'relative h-[409px] w-[85%] shrink-0 snap-start overflow-hidden rounded-card bg-n-navy text-white sm:w-[calc((100%-40px)/3)]',
+                      selected && 'ring-4 ring-n-royal/40'
+                    )}
+                  >
+                    <img src={trendPhoto(trend.title, idx)} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
+                    <div className="absolute inset-x-0 bottom-0 h-[277px] rounded-card bg-[linear-gradient(180deg,rgba(16,38,83,0)_0%,rgba(16,38,83,0.82)_45%,#102653_100%)]" />
+                    <div className="absolute inset-x-8 top-6 flex items-center justify-between gap-2">
+                      <span className="whitespace-nowrap rounded-full bg-n-royal px-[18px] py-1.5 text-[12px] font-bold tabular-nums">
+                        {compactBand(trend.priceBandRp)}
+                      </span>
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#D9F7E6] px-2.5 py-1.5 text-[12px] font-bold text-[#147552]">
+                        <TrendingUp className="h-3.5 w-3.5" />
+                        {MOMENTUM_LABEL[trend.momentum]}
+                      </span>
+                    </div>
+                    <div className="absolute inset-x-[23px] bottom-5">
+                      <h3 className="line-clamp-2 text-[22px] font-bold leading-[30px] sm:text-[24px]">{trend.title}</h3>
+                      <p className="mt-1.5 line-clamp-2 text-[14px] font-medium leading-[19px] text-white/90">{trend.summary}</p>
+                      <p className="mt-1 text-[12px] font-medium text-white/70">Target margin {trend.targetMarginPct}%</p>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectTrend(trend)}
+                        aria-pressed={selected}
+                        className="mt-3 flex h-[42px] w-full items-center justify-center rounded-full bg-white text-[16px] font-bold text-n-royal transition-colors hover:bg-n-soft"
+                      >
+                        {selected ? 'Tren dipilih' : 'Gunakan tren'}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            {trends.length > 3 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => scrollTrends(-1)}
+                  aria-label="Tren sebelumnya"
+                  className="absolute -left-5 top-1/2 hidden h-[43px] w-[43px] -translate-y-1/2 items-center justify-center rounded-full bg-[#001866] text-white shadow-lg md:flex"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollTrends(1)}
+                  aria-label="Tren berikutnya"
+                  className="absolute -right-5 top-1/2 hidden h-[43px] w-[43px] -translate-y-1/2 items-center justify-center rounded-full bg-[#001866] text-white shadow-lg md:flex"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section ref={briefRef} className="n-card scroll-mt-6">
+        <h2 className="text-[21px] font-bold leading-7 text-n-navy">Rancang menu baru</h2>
+        <form onSubmit={handleSubmit} className="mt-6 sm:mt-[34px]">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,480fr)_minmax(0,260fr)_minmax(0,274fr)] md:gap-[18px]">
+            <Field label="Konsep" htmlFor="rnd-goal-text">
+              <input
+                id="rnd-goal-text"
+                name="goalText"
+                type="text"
+                value={goalText}
+                onChange={(e) => setGoalText(e.target.value)}
+                placeholder="Minuman kopi dengan susu oat"
+                className={TILE_INPUT}
+              />
+            </Field>
+            <Field label="Target harga" htmlFor="rnd-target-price">
+              <input
+                id="rnd-target-price"
+                name="targetPrice"
+                type="number"
+                min={2000}
+                step={500}
+                value={targetPrice}
+                onChange={(e) => setTargetPrice(e.target.value)}
+                placeholder="Otomatis"
+                className={cn(TILE_INPUT, 'tabular-nums')}
+              />
+            </Field>
+            <Field label="Target margin (%)" htmlFor="rnd-target-margin">
+              <input
+                id="rnd-target-margin"
+                name="targetMargin"
+                type="number"
+                min={25}
+                max={85}
+                value={targetMargin}
+                onChange={(e) => setTargetMargin(e.target.value)}
+                className={cn(TILE_INPUT, 'tabular-nums')}
+              />
+            </Field>
+          </div>
+          <div className="mt-8 flex flex-col gap-4 sm:mt-[52px] sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-[15px] font-medium leading-[22px] text-n-muted sm:text-[17px]">
+              Nalaris akan menyiapkan tiga konsep beserta resep dan estimasi margin.
+            </p>
+            <button
+              type="submit"
+              disabled={ideateMutation.isPending}
+              className="n-btn-primary h-12 shrink-0 px-10 text-[15px]"
+            >
+              {ideateMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Buat 3 konsep
+            </button>
+          </div>
+        </form>
+      </section>
     </div>
   );
 }

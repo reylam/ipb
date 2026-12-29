@@ -29,12 +29,12 @@ Agar sistem **benar-benar selesai, stabil, dan teruji** dalam **~14 hari kerja e
 
 ```mermaid
 flowchart LR
-    subgraph Client["Frontend SPA (Vercel — React + Vite + Tailwind)"]
+    subgraph Client["Frontend SPA (Vercel, React + Vite + Tailwind)"]
         DASH["Dashboard Admin (Radar, 4 Kuadran, HITL, Evaluasi)"]
         SHOP["Mock Storefront (Simulasi Jam & Smart Upsell Drawer)"]
     end
 
-    subgraph API["Backend API (Railway / Render — Node.js + Express.js)"]
+    subgraph API["Backend API (Railway / Render, Node.js + Express.js)"]
         CTRL["REST Controllers + Zod Validator"]
         PRESET["Scenario Preset Loader (Mode 1, Mode 2, Reset)"]
         ORCH["Agent Orchestrator (Retry, Fallback, Trace Builder)"]
@@ -46,7 +46,7 @@ flowchart LR
         GEMINI["Gemini API (@google/genai Function Calling)"]
     end
 
-    subgraph DB["Data Layer (Supabase — PostgreSQL + Prisma ORM)"]
+    subgraph DB["Data Layer (Supabase, PostgreSQL + Prisma ORM)"]
         PG[("PostgreSQL (12 Tabel Inti)")]
     end
 
@@ -82,18 +82,18 @@ flowchart LR
 
 | No. | Tabel Inti Final | Sumber / Penggabungan | Alasan Penyederhanaan |
 |---|---|---|---|
-| 1 | `ingredients` | `ingredients` | Tetap — master bahan kritis & harga aktif saat ini |
-| 2 | `ingredient_price_history` | `ingredient_price_history` | Tetap — audit histori kenaikan harga bahan (Mode 1) |
-| 3 | `ingredient_batches` | `ingredient_batches` | Tetap — pelacakan stok per *batch*, `DTE`, & *food safety* |
-| 4 | `menus` | `menus` | Tetap — katalog 12 menu, kategori, harga reguler, *flag* kemasan |
-| 5 | `menu_recipes` | `menu_recipes` | Tetap — relasi BOM (`menu_id` ↔ `ingredient_id`, takaran per porsi) |
+| 1 | `ingredients` | `ingredients` | Tetap, master bahan kritis & harga aktif saat ini |
+| 2 | `ingredient_price_history` | `ingredient_price_history` | Tetap, audit histori kenaikan harga bahan (Mode 1) |
+| 3 | `ingredient_batches` | `ingredient_batches` | Tetap, pelacakan stok per *batch*, `DTE`, & *food safety* |
+| 4 | `menus` | `menus` | Tetap, katalog 12 menu, kategori, harga reguler, *flag* kemasan |
+| 5 | `menu_recipes` | `menu_recipes` | Tetap, relasi BOM (`menu_id` ↔ `ingredient_id`, takaran per porsi) |
 | 6 | `orders` | `orders` + **`sales_channels`** | Disatukan via *enum* `SalesChannel` (`DIRECT_WEB`, `GOFOOD`, `GRABFOOD`, `SHOPEEFOOD`) + kolom `channel_commission_rate` |
-| 7 | `order_items` | `order_items` | Tetap — detail item per `receipt_id` untuk agregasi *attach rate* & *menu mix* |
+| 7 | `order_items` | `order_items` | Tetap, detail item per `receipt_id` untuk agregasi *attach rate* & *menu mix* |
 | 8 | `promo_rules` | `promo_rules` + **`vouchers`** | Disatukan via *enum* `PromoRuleType` (`VOUCHER_FLAT`, `OFFPEAK_DISCOUNT`, `PERCENT_DISCOUNT`) |
-| 9 | `upsell_rules` | `upsell_rules` | Tetap — aturan *smart upsell* (`max_quota`, `used_quota`, `promo_price`, jam aktif) |
-| 10 | `agent_runs` | `agent_runs` | Tetap — siklus investigasi, mode, `parent_run_id` (*re-plan*), metrik token |
-| 11 | `agent_tool_logs` | `agent_tool_logs` | Tetap — *Agent Trace* terstruktur buatan sistem per langkah *tool* |
-| 12 | `approval_requests` | `approval_requests` + **`promo_evaluations`** | Disatukan — keputusan HITL + cek stok fisik 1 menit + edit kuota + kolom `evaluation_snapshot_json` (Simulasi Hari+3) |
+| 9 | `upsell_rules` | `upsell_rules` | Tetap, aturan *smart upsell* (`max_quota`, `used_quota`, `promo_price`, jam aktif) |
+| 10 | `agent_runs` | `agent_runs` | Tetap, siklus investigasi, mode, `parent_run_id` (*re-plan*), metrik token |
+| 11 | `agent_tool_logs` | `agent_tool_logs` | Tetap · *Agent Trace* terstruktur buatan sistem per langkah *tool* |
+| 12 | `approval_requests` | `approval_requests` + **`promo_evaluations`** | Disatukan, keputusan HITL + cek stok fisik 1 menit + edit kuota + kolom `evaluation_snapshot_json` (Simulasi Hari+3) |
 
 ### 2.2 Diagram ERD (`erDiagram`)
 
@@ -243,7 +243,7 @@ erDiagram
     }
 ```
 
-### 2.3 Skema Prisma (`schema.prisma` — Kontrak Data)
+### 2.3 Skema Prisma (`schema.prisma` · Kontrak Data)
 
 > *Catatan:* Seluruh nominal uang disimpan sebagai **`Int` (Rupiah bulat)** untuk menghindari *floating-point rounding error*. Takaran bahan disimpan sebagai `Float` (satuan terkecil: `ml`, `g`, `pcs`, `lbr`).
 
@@ -616,7 +616,7 @@ stateDiagram-v2
 
 Seluruh 6 *tool* diimplementasikan sebagai fungsi TypeScript murni di atas Prisma/PostgreSQL. **Tidak ada baris transaksi mentah yang keluar dari lapisan ini ke LLM.**
 
-### 4.1 Tool 1 — `analyze_menu_roles`
+### 4.1 Tool 1 · `analyze_menu_roles`
 * **Fungsi:** Menghitung *menu mix*, CM (tanpa *double-counting* kemasan), 4 kuadran **Kasavana-Smith (70%)**, *co-purchase rate*, pangsa keranjang pelanggan baru, dan flag `is_traffic_driver`.
 * **Input JSON Schema:**
   ```json
@@ -674,7 +674,7 @@ Seluruh 6 *tool* diimplementasikan sebagai fungsi TypeScript murni di atas Prism
 
 ---
 
-### 4.2 Tool 2 — `scan_inventory_radar`
+### 4.2 Tool 2 · `scan_inventory_radar`
 * **Fungsi:** Menghitung `DOI`, `DTE`, status keamanan pangan (`EXPIRED_BLOCKED` untuk `DTE ≤ 0`), surplus stok (`DOI > DTE`), serta mengurutkan prioritas menu berbahan sama berdasarkan **`CM per liter/unit bahan kritis`**.
 * **Input JSON Schema:**
   ```json
@@ -716,7 +716,7 @@ Seluruh 6 *tool* diimplementasikan sebagai fungsi TypeScript murni di atas Prism
 
 ---
 
-### 4.3 Tool 3 — `analyze_hourly_traffic`
+### 4.3 Tool 3 · `analyze_hourly_traffic`
 * **Fungsi:** Mengelompokkan struk 60 hari ke jendela *peak* vs *off-peak* (**14.00–17.00 WIB**) dan menghitung rata-rata transaksi *anchor* per hari pada tiap jendela jam.
 * **Input JSON Schema:**
   ```json
@@ -747,7 +747,7 @@ Seluruh 6 *tool* diimplementasikan sebagai fungsi TypeScript murni di atas Prism
 
 ---
 
-### 4.4 Tool 4 — `find_upsell_candidates`
+### 4.4 Tool 4 · `find_upsell_candidates`
 * **Fungsi:** Menyaring kandidat *upsell* untuk *anchor* terpilih menggunakan **3 filter anti-kanibalisasi + 1 guardrail kuota & jendela jam**, sekaligus merekam kandidat yang **ditolak beserta alasan eksplisit**.
 * **Input JSON Schema:**
   ```json
@@ -802,7 +802,7 @@ Seluruh 6 *tool* diimplementasikan sebagai fungsi TypeScript murni di atas Prism
 
 ---
 
-### 4.5 Tool 5 — `simulate_profit_scenarios`
+### 4.5 Tool 5 · `simulate_profit_scenarios`
 * **Fungsi:** Menghitung proyeksi **sebelum vs sesudah** dalam 3 skenario (**konservatif, moderat, optimis**) secara 100% deterministik.
 * **Input JSON Schema:**
   ```json
@@ -836,7 +836,7 @@ Seluruh 6 *tool* diimplementasikan sebagai fungsi TypeScript murni di atas Prism
 
 ---
 
-### 4.6 Tool 6 — `stage_store_actions`
+### 4.6 Tool 6 · `stage_store_actions`
 * **Fungsi:** Menyimpan draf aturan promo & *smart upsell* (`status = DRAFT_STAGED`) serta membuat record `approval_requests` (`status = PENDING_APPROVAL`). **Dilarang keras mengaktifkan aturan ke `ACTIVE` dari dalam *tool* ini.**
 * **Input JSON Schema:**
   ```json
@@ -1052,27 +1052,27 @@ flowchart TD
 
 ### 7.3 Blueprint Blok Layout 4 Halaman Utama
 
-1. **Halaman 1 — *Dashboard Overview***
+1. **Halaman 1 · *Dashboard Overview***
    * Baris KPI: Jumlah Menu Aktif (`12`), Bahan Kritis `DOI > DTE` (badge merah), *Margin Leak* Terdeteksi, Status Token Rata-rata (`≤ 2.500 tok`).
    * **Banner *Proactive Anomaly Watchdog*** (otomatis muncul jika `anomalies[].length > 0`): merangkum anomali aktif (mis. *"Susu Segar surplus 6,0 L (DTE 1 hari)"* atau *"CM Es Kopi Susu Aren turun ke 3,95%"*) dengan 1 tombol aksi **`Jalankan Investigasi Agen`**.
    * **Panel *Dual-Mode Trigger*** (menonjol di atas): *Input* teks bebas + tombol *Jalankan Investigasi* + 2 tombol cepat: **`Preset Mode 1: Susu Rp24.000/L`** & **`Preset Mode 2: Overstock Susu (DTE 1)`**.
    * **Grid 2 Kolom:** Kiri = **Radar Stok DOI vs DTE** (progress bar & badge `EXPIRED_BLOCKED` / `KRITIS` / `AMAN`); Kanan = **Matriks 4 Kuadran Kasavana-Smith** (*scatter chart*, garis vertikal **`5,83%`**, garis horizontal *weighted avg CM*, badge `TRAFFIC DRIVER`).
-2. **Halaman 2 — *Investigasi Agen & Gerbang HITL* (5 Elemen Wajib)**
+2. **Halaman 2 · *Investigasi Agen & Gerbang HITL* (5 Elemen Wajib)**
    * **Banner Fallback** (hanya muncul bila `used_fallback = true`): *"Mode Aman Deterministik aktif (API LLM sedang melambat)"*.
    * **Kolom Kiri:** **(1) *Agent Trace*** (stepper vertikal bernomor: ikon *tool*, fakta angka, alasan bisnis, durasi ms, badge token) + **(2) Kandidat Ditolak** (kartu merah muda dengan *chip* alasan eksplisit).
    * **Kolom Kanan:** **(3) Proyeksi Sebelum vs Sesudah** (bar chart + tabel 3 skenario `10% / 20% / 40%` lengkap label **"Asumsi Simulasi"**) + **(4) Cek Stok Fisik 1 Menit & Edit Kuota** (input angka aktual + slider/input `max_quota` + peringatan bila stok `0`) + **(5) 3 Tombol Keputusan** (*Approve & Terapkan*, *Modifikasi & Approve*, *Reject*).
-3. **Halaman 3 — *Mock Storefront***
+3. **Halaman 3 · *Mock Storefront***
    * *Control Bar Demo:* **Simulasi Jam Operasional (`08:00` – `21:00 WIB`)** dengan tombol cepat `09:00 (Ramai)` vs `15:00 (Sepi)` agar aturan jam Mode 1 langsung terbukti.
    * **Katalog Grid Menu** (dengan badge diskon jam sepi / harga reguler) + **Cart Sidebar**.
    * ***Smart Upsell Drawer*** (muncul otomatis saat *anchor* masuk keranjang): menampilkan nama promo, harga spesial, **hitung mundur kuota (`Sisa 40 / 40`)**, tombol *Tambah ke Keranjang*, dan otomatis tersembunyi saat `remaining_quota = 0`.
-4. **Halaman 4 — *Evaluasi Pasca-Promo (Simulasi Hari+3)***
-   * **Banner Permanen (kuning/biru jelas):** **`DATA SIMULASI PASCA-EKSEKUSI (HARI+3) — Bukan transaksi riil 3 hari`**.
+4. **Halaman 4 · *Evaluasi Pasca-Promo (Simulasi Hari+3)***
+   * **Banner Permanen (kuning/biru jelas):** **`DATA SIMULASI PASCA-EKSEKUSI (HARI+3) · Bukan transaksi riil 3 hari`**.
    * 4 Kartu Perbandingan Proyeksi vs Realisasi: Konversi *Upsell*, *Waste* Terselamatkan (L & Rp), *Blended Margin*, dan Status Anti-Kanibalisasi (`AMAN` / `WASPADA`).
 
 ### 7.4 Strategi *Low-Friction UMKM* (Anti-*Data-Entry-Fatigue*)
 Agar pemilik kafe tidak merasa repot saat mencatat operasional sehari-hari:
-1. ***Perpetual Inventory* (FEFO *Auto-Deduction*):** Stok keluar **100% otomatis** — setiap *checkout* memotong `ingredient_batches.remaining_qty` sesuai resep (`menu_recipes`) mulai dari *batch* paling cepat kedaluwarsa (`ORDER BY expires_at ASC`). Pemilik/staf hanya mencatat stok masuk saat belanja supplier (2–3×/minggu).
-2. **Pareto Top 10–15 Bahan Kritis:** Tidak perlu mencatat garam, tisu, atau es batu — cukup bahan mahal dan cepat basi yang menggerakkan laba.
+1. ***Perpetual Inventory* (FEFO *Auto-Deduction*):** Stok keluar **100% otomatis**: setiap *checkout* memotong `ingredient_batches.remaining_qty` sesuai resep (`menu_recipes`) mulai dari *batch* paling cepat kedaluwarsa (`ORDER BY expires_at ASC`). Pemilik/staf hanya mencatat stok masuk saat belanja supplier (2–3×/minggu).
+2. **Pareto Top 10–15 Bahan Kritis:** Tidak perlu mencatat garam, tisu, atau es batu, cukup bahan mahal dan cepat basi yang menggerakkan laba.
 3. ***POS-Agnostic Sync* / Impor Ringan:** Data transaksi dibaca dari POS yang sudah dipakai pemilik (CSV export/sync di `P2` & *roadmap*), bukan ketik ulang struk manual.
 4. **Pemicu 1 Kalimat Natural & *Proactive Watchdog*:** Radar proaktif menangkap anomali otomatis; bila perlu input manual, cukup ketik *"Harga susu naik jadi Rp24.000/L"* tanpa mengisi *form* panjang multi-kolom.
 5. **Cek Stok Fisik 1 Menit Terarah:** Hanya diminta untuk **1 bahan kritis** yang terdeteksi radar (mengoreksi selisih dapur/*shrinkage*), bukan *stock opname* seluruh gudang.
@@ -1096,7 +1096,7 @@ Agar pemilik kafe tidak merasa repot saat mencatat operasional sehari-hari:
 
 ---
 
-## 9. Addendum Arsitektur v2.0 — NALARIS Hybrid Local ML, Multi-Agent Critic & Multi-Tenant SaaS
+## 9. Addendum Arsitektur v2.0 · NALARIS Hybrid Local ML, Multi-Agent Critic & Multi-Tenant SaaS
 
 Pembaruan ini menyelaraskan dokumen desain dengan implementasi produksi **NALARIS** (Multi-Tenant UMKM F&B):
 
@@ -1112,11 +1112,11 @@ Untuk menekan biaya dan latensi token LLM (serta menjamin determinisme 100%), se
 
 ### 9.2 Multi-Agent Self-Correction Loop (Strategist + Finance & Risk Critic Agent)
 Sebelum draf berhenti di gerbang HITL (`runStageStoreActions`), **Finance & Risk Critic Agent** (`apps/api/src/agent/criticAgent.ts`) mengaudit usulan Strategist terhadap **5 guardrail keras** secara lokal (hemat ~680 token LLM per siklus):
-1. `FOOD_SAFETY_DTE` — nol ketergantungan pada batch `EXPIRED_BLOCKED`.
-2. `ANTI_CANNIBALIZATION` — otomatis menghapus pasangan upsell sesama `MAIN_DRINK`.
-3. `MARGIN_FLOOR` — otomatis menaikkan `promoPriceRp` jika melanggar batas margin aman.
-4. `WINDOW_CAPACITY` — otomatis memperluas jendela upsell menjadi `08.00–21.00 WIB` bila kuota melampaui kapasitas jam sepi.
-5. `PO_SHELF_LIFE` — memastikan cakupan hari pada draf PO restok (`draft_restock_order`, tool ke-7) selalu di bawah umur simpan bahan.
+1. `FOOD_SAFETY_DTE`: nol ketergantungan pada batch `EXPIRED_BLOCKED`.
+2. `ANTI_CANNIBALIZATION`: otomatis menghapus pasangan upsell sesama `MAIN_DRINK`.
+3. `MARGIN_FLOOR`: otomatis menaikkan `promoPriceRp` jika melanggar batas margin aman.
+4. `WINDOW_CAPACITY`: otomatis memperluas jendela upsell menjadi `08.00–21.00 WIB` bila kuota melampaui kapasitas jam sepi.
+5. `PO_SHELF_LIFE`: memastikan cakupan hari pada draf PO restok (`draft_restock_order`, tool ke-7) selalu di bawah umur simpan bahan.
 
 Hasil audit (`score 0–100`, `verdict: PASS | REVISED_AND_PASS`, daftar revisi) dicatat sebagai langkah `critic_risk_audit` di `AgentToolLog` dan ditampilkan langsung pada kartu HITL.
 

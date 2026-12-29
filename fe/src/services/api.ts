@@ -110,6 +110,9 @@ export interface InventoryRadarItemDto {
   status: 'KRITIS' | 'EXPIRED_BLOCKED' | 'AMAN';
   expiredBlockedCount: number;
   expiredBlockedQty: number;
+  /** Stock that will expire before it is used (0 unless status is KRITIS). */
+  atRiskQty?: number;
+  atRiskValueRp?: number;
 }
 
 export interface MenuMatrixItemDto {
@@ -142,6 +145,7 @@ export interface OverviewResponse {
     total_orders_60d: number;
     critical_inventory_count: number;
     anomaly_count: number;
+    waste_risk_value_rp?: number;
     last_tool_output_tokens: number;
     token_budget_limit: number;
   };

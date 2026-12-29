@@ -1193,6 +1193,10 @@ export function createApp({
       }
       const doiDays = dailyUsage > 0 ? round2(usableQty / dailyUsage) : 0;
       const isOverstock = dteDays > 0 && doiDays > dteDays;
+      // Same formula as the watchdog: stock that will not be used before the earliest batch expires
+      const atRiskQty = isOverstock
+        ? Math.max(0, Math.round(usableQty - dailyUsage * dteDays))
+        : 0;
       return {
         code: ing.code,
         name: ing.name,
@@ -1209,6 +1213,8 @@ export function createApp({
           : 'AMAN',
         expiredBlockedCount: expired.length,
         expiredBlockedQty: expired.reduce((acc, b) => acc + b.remainingQty, 0),
+        atRiskQty,
+        atRiskValueRp: Math.round(atRiskQty * ing.currentUnitCostRp),
       };
     });
 
@@ -1222,6 +1228,7 @@ export function createApp({
           (r) => r.status === 'KRITIS'
         ).length,
         anomaly_count: anomalies.length,
+        waste_risk_value_rp: inventoryRadar.reduce((acc, r) => acc + r.atRiskValueRp, 0),
         last_tool_output_tokens: latestRun?.toolOutputTokens ?? 0,
         token_budget_limit: 2500,
       },

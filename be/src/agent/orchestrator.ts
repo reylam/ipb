@@ -660,9 +660,16 @@ async function executeDeterministicFallback(params: {
         ? ` Menghormati preferensi pemilik: mengecualikan ${combinedExclusions.join(', ')}.`
         : '';
 
-    const surplusLabel = overstockCode && cache.lastRadar?.unitCostRpPerMl !== undefined
-      ? `${(surplusMl / 1000).toFixed(1)} L/kg`
-      : `${surplusMl}`;
+    // Label surplus dengan satuan asli bahan: g -> kg, ml -> L, satuan lain (pcs, lbr) apa adanya.
+    const overstockUnit = storeIngs.find((i) => i.code === overstockCode)?.unit ?? '';
+    const fmtNum = (n: number, digits: number) =>
+      n.toLocaleString('id-ID', { maximumFractionDigits: digits });
+    const surplusLabel =
+      overstockUnit === 'g'
+        ? `${fmtNum(surplusMl / 1000, 1)} kg`
+        : overstockUnit === 'ml'
+          ? `${fmtNum(surplusMl / 1000, 1)} L`
+          : `${fmtNum(surplusMl, 0)} ${overstockUnit}`.trim();
 
     await executeSingleTool(
       repo,

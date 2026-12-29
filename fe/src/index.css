@@ -6,16 +6,96 @@
   html {
     scroll-behavior: smooth;
     overscroll-behavior-y: none;
-    scrollbar-color: #73a6e9 #edf2fb;
+    scrollbar-color: #94a6c0 #f5f8fd;
   }
 
   body {
-    @apply bg-[#FAFBFD] text-[#041319] font-sans;
-    font-family: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    @apply bg-n-cream font-sans text-n-navy antialiased;
+    font-feature-settings: 'tnum' 0, 'cv11' 1;
   }
 
   button:not(:disabled):active {
     transform: scale(0.985);
+  }
+}
+
+/* Komponen dasar Nalaris (mengikuti Nalaris.fig Page 1) */
+@layer components {
+  .n-card {
+    @apply rounded-card border border-n-line bg-white p-6;
+  }
+  .n-card-dark {
+    @apply rounded-card bg-n-dark p-6 text-white;
+  }
+  .n-card-title {
+    @apply text-[20px] font-bold leading-[26px] text-n-navy;
+  }
+  .n-card-sub {
+    @apply text-[15px] font-medium leading-5 text-n-muted;
+  }
+  .n-label {
+    @apply text-[13px] font-medium leading-[17px] text-n-muted;
+  }
+  .n-btn {
+    @apply inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-[14px] font-bold leading-[18px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-n-royal/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-55;
+  }
+  .n-btn-primary {
+    @apply n-btn bg-n-royal text-white hover:bg-n-royal-hover;
+  }
+  .n-btn-soft {
+    @apply n-btn bg-n-soft text-n-royal hover:bg-n-soft-hover;
+  }
+  .n-btn-lime {
+    @apply n-btn bg-white text-n-royal hover:bg-n-soft;
+  }
+  .n-btn-dark {
+    @apply n-btn bg-n-navy text-white hover:bg-n-deep;
+  }
+  .n-btn-danger {
+    @apply n-btn bg-n-danger-bg text-n-danger hover:bg-[#F8D9DD];
+  }
+  .n-chip {
+    @apply inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-5 text-[14px] font-bold leading-[18px] transition-colors duration-150;
+  }
+  .n-chip-on {
+    @apply n-chip bg-n-royal text-white;
+  }
+  .n-chip-off {
+    @apply n-chip bg-n-soft text-n-royal hover:bg-n-soft-hover;
+  }
+  .n-input {
+    @apply h-[46px] w-full rounded-[12px] border border-n-divider bg-white px-[14px] text-[14px] font-medium text-n-navy outline-none transition-colors placeholder:text-n-faint focus:border-n-royal disabled:opacity-60;
+  }
+  .n-row {
+    @apply flex items-center justify-between gap-4 border-t border-n-divider py-[13px] text-[14px] font-bold leading-[18px] text-n-navy;
+  }
+  .n-link {
+    @apply inline-flex items-center gap-1 text-[14px] font-bold text-n-royal transition-colors hover:text-n-royal-hover;
+  }
+  .n-eyebrow {
+    @apply text-[16px] font-medium leading-[21px] text-n-cloud;
+  }
+  .n-tab {
+    @apply relative inline-flex h-11 shrink-0 items-center whitespace-nowrap pb-1 text-[15px] font-medium text-n-muted transition-colors hover:text-n-navy;
+  }
+  .n-tab-on {
+    @apply n-tab font-bold text-n-royal after:absolute after:inset-x-0 after:bottom-[-1px] after:h-[3px] after:rounded-full after:bg-n-royal hover:text-n-royal;
+  }
+  /* Auth & toko pembeli */
+  .p-btn {
+    @apply inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 font-jakarta text-[14px] font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-n-brand/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-55;
+  }
+  .p-btn-primary {
+    @apply p-btn bg-n-brand text-white hover:bg-n-brand-hover;
+  }
+  .p-btn-soft {
+    @apply p-btn bg-n-sky text-n-brand hover:bg-n-sky-hover;
+  }
+  .p-input {
+    @apply h-[46px] w-full rounded-[12px] border border-n-field bg-white px-[14px] font-jakarta text-[14px] font-medium text-n-ink outline-none transition-colors placeholder:text-n-slate/80 focus:border-n-brand;
+  }
+  .p-label {
+    @apply font-jakarta text-[12px] font-semibold leading-[17px] text-n-slate;
   }
 }
 
@@ -25,17 +105,17 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #edf2fb;
+  background: #fbfaf5;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #73a6e9;
+  background: #bcc7df;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #043fa5;
+  background: #073cc2;
 }
 
 @keyframes patraPageIn {
@@ -149,7 +229,7 @@
 }
 
 .app-skeleton {
-  background: linear-gradient(95deg, #e8effa 25%, #f6f9ff 50%, #e8effa 75%);
+  background: linear-gradient(95deg, #e2eaff 25%, #f4f7fc 50%, #e2eaff 75%);
   background-size: 220% 100%;
   animation: patraShimmer 1.45s ease-in-out infinite;
 }

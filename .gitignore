@@ -8,3 +8,18 @@ coverage/
 *.log
 .DS_Store
 Thumbs.db
+
+# File desain & dokumen biner (besar, simpan di luar repo)
+*.fig
+docs/*.docx
+docs/*.pdf
+
+# Cache build TypeScript / Vite
+*.tsbuildinfo
+.vite/
+
+# Editor & pengaturan lokal
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.claude/settings.local.json

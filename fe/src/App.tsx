@@ -33,11 +33,11 @@ const queryClient = new QueryClient({
 function PageLoader() {
   return (
     <div className="space-y-4 p-6">
-      <Skeleton className="h-9 w-56 rounded-xl" />
-      <Skeleton className="h-44 w-full rounded-2xl" />
+      <Skeleton className="h-9 w-56 rounded-field" />
+      <Skeleton className="h-44 w-full rounded-card" />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Skeleton className="h-56 rounded-2xl" />
-        <Skeleton className="h-56 rounded-2xl" />
+        <Skeleton className="h-56 rounded-card" />
+        <Skeleton className="h-56 rounded-card" />
       </div>
     </div>
   );
@@ -48,7 +48,7 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F4F7FC] p-6">
-        <Skeleton className="h-12 w-56 rounded-xl" />
+        <Skeleton className="h-12 w-56 rounded-field" />
       </div>
     );
   }

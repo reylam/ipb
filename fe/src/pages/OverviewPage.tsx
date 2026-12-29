@@ -1,102 +1,88 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertTriangle,
-  ArrowRight,
-  Loader2,
-  RefreshCw,
-  Send,
-} from 'lucide-react';
-import {
-  CartesianGrid,
-  Cell,
-  ReferenceLine,
-  ResponsiveContainer,
-  Scatter,
-  ScatterChart,
-  Tooltip,
-  XAxis,
-  YAxis,
-  ZAxis,
-} from 'recharts';
+import { ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
+import { Card, HeroCard, PageHeader, ProgressBar, usePageTitle } from '@/components/ds';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/context/AuthContext';
-import {
-  formatPct,
-  formatQty,
-  formatRp,
-  formatWibClock,
-  QUADRANT_META,
-  type MenuQuadrant,
-} from '@/lib/formatters';
+import { formatPct, formatPriceBand, formatQty, formatRp, QUADRANT_META, type MenuQuadrant } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import { api, ApiError, type MenuMatrixItemDto } from '@/services/api';
+import { api, ApiError, type InventoryRadarItemDto, type MenuMatrixItemDto } from '@/services/api';
 
-const QUADRANTS: MenuQuadrant[] = ['STAR', 'PLOWHORSE', 'PUZZLE', 'DOG'];
+/** Matrix tiles follow the axes: top = high margin, right = high popularity. */
+const QUADRANT_ORDER: MenuQuadrant[] = ['STAR', 'PLOWHORSE', 'PUZZLE', 'DOG'];
+const RADAR_PREVIEW_COUNT = 4;
+const DECISION_PREVIEW_COUNT = 4;
+const TWO_COL = 'grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,607fr)_minmax(0,477fr)]';
 
-function MatrixTooltip({
-  active,
-  payload,
-}: {
-  active?: boolean;
-  payload?: { payload?: MenuMatrixItemDto }[];
-}) {
-  if (!active || !payload?.length) return null;
-  const item = payload[0]?.payload;
-  if (!item) return null;
-  const meta = QUADRANT_META[item.quadrant];
+const FULL_AUDIT_TEXT =
+  'Audit menyeluruh toko: periksa semua stok kritis, kebocoran margin menu, dan kebutuhan PO restok.';
 
+const QUICK_PROMPTS = [
+  { label: 'Harga susu naik 20%', prompt: 'Harga susu segar naik 20%, lindungi margin menu' },
+  { label: 'Bundel stok berlebih', prompt: 'Rekomendasikan bundel hemat untuk stok yang hampir kedaluwarsa' },
+];
+
+function expiryLabel(days: number): string {
+  if (days <= 0) return 'hari ini';
+  if (days <= 1) return 'besok';
+  return `${Math.round(days)} hari`;
+}
+
+function formatDays(days: number): string {
+  return `${days.toLocaleString('id-ID', { maximumFractionDigits: 1 })} hari`;
+}
+
+/** Ratio of days of inventory to days to expiry, 0..100. */
+function runwayRatio(ing: InventoryRadarItemDto): number {
+  if (ing.dteDays > 0) return Math.min(100, Math.round((ing.doiDays / ing.dteDays) * 100));
+  return ing.status === 'AMAN' ? 0 : 100;
+}
+
+type RadarKind = 'critical' | 'watch' | 'blocked' | 'safe';
+
+function radarKind(ing: InventoryRadarItemDto): RadarKind {
+  if (ing.status === 'KRITIS') return 'critical';
+  if (ing.status === 'EXPIRED_BLOCKED') return 'blocked';
+  if (ing.dteDays > 0 && ing.avgDailyUsage > 0 && runwayRatio(ing) >= 50) return 'watch';
+  return 'safe';
+}
+
+function OverviewSkeleton({ onReload }: { onReload: () => void }) {
+  const lines = (
+    <div className="mt-5 space-y-[22px]">
+      <Skeleton className="h-[18px] w-full rounded-full" />
+      <Skeleton className="h-[18px] w-[74%] rounded-full" />
+      <Skeleton className="h-[18px] w-full rounded-full" />
+      <Skeleton className="h-[18px] w-[74%] rounded-full" />
+    </div>
+  );
   return (
-    <div className="min-w-[190px] rounded-xl border border-slate-200 bg-white p-3 shadow-md">
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-xs font-semibold text-slate-900">{item.name}</p>
-        <span
-          className={cn(
-            'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium',
-            meta.bgClass,
-            meta.textClass
-          )}
-        >
-          {meta.label}
-        </span>
-      </div>
-      {item.isTrafficDriver && (
-        <p className="mt-1 text-[10.5px] font-medium text-amber-700">
-          Traffic Driver ({formatPct(Math.round(item.newCustBasketShare * 1000) / 10)})
-        </p>
-      )}
-      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] tabular-nums">
-        <span className="text-slate-500">Menu mix</span>
-        <span className="text-right font-medium text-slate-900">{formatPct(item.mixPct)}</span>
-        <span className="text-slate-500">CM / serving</span>
-        <span className="text-right font-medium text-slate-900">{formatRp(item.cmRp)}</span>
-        <span className="text-slate-500">Margin</span>
-        <span className={cn('text-right font-medium', item.cmPct < 15 ? 'text-rose-600' : 'text-emerald-700')}>
-          {formatPct(item.cmPct)}
-        </span>
-      </div>
+    <div className={TWO_COL} aria-busy="true">
+      <Card title="Memuat ringkasan…">
+        {lines}
+        <button type="button" onClick={onReload} className="n-btn-primary mt-[26px] w-full">
+          Muat ulang ringkasan
+        </button>
+      </Card>
+      <Card title="Radar Stok">{lines}</Card>
     </div>
   );
 }
 
 export default function OverviewPage() {
+  usePageTitle('Ringkasan');
   const { store } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
 
-  const [clockText, setClockText] = useState(() => formatWibClock());
   const [promptText, setPromptText] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
-  const [mobileQuadrant, setMobileQuadrant] = useState<MenuQuadrant>('PLOWHORSE');
-  const [showAllAnomalies, setShowAllAnomalies] = useState(false);
-
-  useEffect(() => {
-    const id = window.setInterval(() => setClockText(formatWibClock()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
+  const [detailQuadrant, setDetailQuadrant] = useState<MenuQuadrant | null>(null);
+  const [showAllDecisions, setShowAllDecisions] = useState(false);
+  const [showAllRadar, setShowAllRadar] = useState(false);
 
   const overviewQuery = useQuery({
     queryKey: ['overview', store?.id],
@@ -124,10 +110,9 @@ export default function OverviewPage() {
       navigate(`/agent/${res.run_id}`);
     },
     onError: (err) => {
-      const msg =
-        err instanceof ApiError ? err.message : 'Unable to run AI investigation.';
+      const msg = err instanceof ApiError ? err.message : 'Analisis AI belum bisa dijalankan.';
       setInputError(msg);
-      pushToast({ variant: 'error', title: 'Request declined', description: msg });
+      pushToast({ variant: 'error', title: 'Permintaan belum diproses', description: msg });
     },
   });
 
@@ -135,578 +120,493 @@ export default function OverviewPage() {
     e.preventDefault();
     const trimmed = promptText.trim();
     if (!trimmed) {
-      setInputError('Enter an operational prompt or short question.');
+      setInputError('Tulis kondisi toko atau pertanyaan singkat terlebih dahulu.');
       return;
     }
     runMutation.mutate({ trigger_type: 'FREE_TEXT', trigger_text: trimmed });
   };
 
   const data = overviewQuery.data;
+  const storeName = data?.store?.name ?? store?.name;
 
   const sortedRadar = useMemo(() => {
     const list = data?.inventory_radar ?? [];
-    const rank = (status: string) =>
-      status === 'KRITIS' ? 0 : status === 'EXPIRED_BLOCKED' ? 1 : 2;
-    return [...list].sort((a, b) => rank(a.status) - rank(b.status));
+    const rank = (ing: InventoryRadarItemDto) =>
+      ({ critical: 0, blocked: 1, watch: 2, safe: 3 })[radarKind(ing)];
+    return [...list].sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        (b.atRiskValueRp ?? 0) - (a.atRiskValueRp ?? 0) ||
+        runwayRatio(b) - runwayRatio(a)
+    );
   }, [data?.inventory_radar]);
 
-  const mobileItems = useMemo(
-    () => (data?.menu_matrix.items ?? []).filter((item) => item.quadrant === mobileQuadrant),
-    [data?.menu_matrix.items, mobileQuadrant]
-  );
+  const matrix = data?.menu_matrix;
+  const pendingRunId = data?.pending_approval_run_id ?? null;
 
-  return (
-    <div className="space-y-6">
-      {/* Single Clean Page Header (zero duplication) */}
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-900">
-            Dashboard
-          </h1>
-          <p className="mt-0.5 text-[12.5px] text-slate-500">
-            {data?.store?.name ?? store?.name ?? 'Store'} · {clockText}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {data?.pending_approval_run_id && (
+  const header = (
+    <PageHeader
+      title="Ringkasan"
+      storeName={storeName}
+      actions={
+        data && (
+          <>
             <button
               type="button"
-              onClick={() => navigate(`/agent/${data.pending_approval_run_id}`)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#043FA5] px-3.5 text-[12.5px] font-medium text-white transition hover:bg-[#033285]"
+              onClick={() => void overviewQuery.refetch()}
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-n-soft text-n-royal transition-colors hover:bg-n-soft-hover"
+              aria-label="Muat ulang ringkasan"
+              title="Muat ulang ringkasan"
             >
-              <span>Review Approval</span>
-              <ArrowRight className="h-3.5 w-3.5" />
+              <RefreshCw className={cn('h-4 w-4', overviewQuery.isFetching && 'animate-spin')} />
             </button>
-          )}
-          <button
-            type="button"
-            disabled={runMutation.isPending}
-            onClick={() =>
-              runMutation.mutate({
-                trigger_type: 'FULL_STORE_AUDIT',
-                trigger_text:
-                  'Run full store audit: inspect all critical stock, menu margin leaks, and restock PO needs.',
-              })
-            }
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[12.5px] font-medium text-slate-700 transition hover:border-[#043FA5] hover:text-[#043FA5] disabled:opacity-50"
-          >
-            <span>Full Audit</span>
-          </button>
+            <button
+              type="button"
+              disabled={runMutation.isPending}
+              onClick={() => runMutation.mutate({ trigger_type: 'FULL_STORE_AUDIT', trigger_text: FULL_AUDIT_TEXT })}
+              className="n-btn-soft"
+            >
+              {runMutation.isPending && runMutation.variables?.trigger_type === 'FULL_STORE_AUDIT' && (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              )}
+              Audit toko
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(pendingRunId ? `/agent/${pendingRunId}` : '/agent')}
+              className="n-btn-primary px-8"
+            >
+              Tinjau keputusan
+            </button>
+          </>
+        )
+      }
+    />
+  );
+
+  if (overviewQuery.isLoading) {
+    return (
+      <div className="space-y-5">
+        {header}
+        <OverviewSkeleton onReload={() => void overviewQuery.refetch()} />
+      </div>
+    );
+  }
+
+  if (overviewQuery.isError || !data) {
+    return (
+      <div className="space-y-5">
+        {header}
+        <Card title="Gagal memuat ringkasan">
+          <p className="mt-3 text-[14px] font-bold text-n-danger">
+            {overviewQuery.error instanceof ApiError ? overviewQuery.error.message : 'Koneksi ke toko terputus.'}
+          </p>
           <button
             type="button"
             onClick={() => void overviewQuery.refetch()}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:text-slate-900"
-            aria-label="Refresh dashboard"
+            disabled={overviewQuery.isFetching}
+            className="n-btn-primary mt-5 w-full"
           >
-            <RefreshCw className={cn('h-3.5 w-3.5', overviewQuery.isFetching && 'animate-spin')} />
+            {overviewQuery.isFetching && <Loader2 className="h-4 w-4 animate-spin" />}
+            Muat ulang ringkasan
           </button>
-        </div>
-      </header>
+        </Card>
+      </div>
+    );
+  }
 
-      {overviewQuery.isLoading ? (
-        <div className="space-y-5">
-          <Skeleton className="h-24 w-full rounded-xl" />
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <Skeleton className="h-80 rounded-xl lg:col-span-5" />
-            <Skeleton className="h-80 rounded-xl lg:col-span-7" />
+  const isEmptyStore = data.kpis.active_menu_count === 0 && data.inventory_radar.length === 0;
+
+  /* ---------- D05: toko kosong ---------- */
+  if (isEmptyStore) {
+    const trends = trendsQuery.data?.trends ?? [];
+    return (
+      <div className="space-y-5">
+        {header}
+        <HeroCard
+          eyebrow="Selamat datang"
+          value={<span className="text-[30px] leading-[1.15] sm:text-[40px] sm:leading-[50px]">Mulai dari katalog kosong</span>}
+          caption="Lengkapi bahan dan resep untuk menghitung margin."
+          photo="barista"
+        />
+        <div className={TWO_COL}>
+          <Card
+            title={
+              <>
+                <span className="mr-4 tabular-nums">01</span>Impor bahan
+              </>
+            }
+            subtitle="Gunakan file Excel atau Google Sheets."
+          >
+            <Link to="/catalog" className="n-btn-primary mt-6 w-full">
+              Impor bahan
+            </Link>
+          </Card>
+          <div className="space-y-5">
+            <Card
+              title={
+                <>
+                  <span className="mr-4 tabular-nums">02</span>Buat menu pertama
+                </>
+              }
+              subtitle="Susun resep dari bahan yang tersedia."
+            >
+              <Link to="/catalog?tab=menus" className="n-btn-primary mt-6 w-full">
+                Tambah menu
+              </Link>
+            </Card>
+            {trends.length > 0 && (
+              <Card title="Peluang Pasar">
+                <div className="mt-4">
+                  {trends.slice(0, 3).map((t) => (
+                    <div key={t.id} className="n-row">
+                      <span className="min-w-0">
+                        <span className="block truncate">{t.title}</span>
+                        <span className="mt-1 block text-[12px] font-medium text-n-muted">
+                          Margin {t.targetMarginPct}% · {formatPriceBand(t.priceBandRp)}
+                        </span>
+                      </span>
+                      <Link to="/rnd" className="n-link shrink-0">
+                        R&amp;D Menu Baru
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
           </div>
         </div>
-      ) : overviewQuery.isError || !data ? (
-        <div className="rounded-xl border border-rose-200 bg-white p-8 text-center">
-          <AlertTriangle className="mx-auto h-8 w-8 text-rose-500" />
-          <h2 className="mt-2.5 text-sm font-semibold text-slate-900">Unable to load dashboard</h2>
-          <button
-            type="button"
-            onClick={() => void overviewQuery.refetch()}
-            className="mt-4 inline-flex h-9 items-center gap-2 rounded-lg bg-[#043FA5] px-4 text-xs font-medium text-white hover:bg-[#033285]"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>Retry</span>
+      </div>
+    );
+  }
+
+  /* ---------- D04p/u/d: rincian kuadran ---------- */
+  if (detailQuadrant && matrix) {
+    const meta = QUADRANT_META[detailQuadrant];
+    const items = matrix.items
+      .filter((i) => i.quadrant === detailQuadrant)
+      .sort((a, b) => b.mixPct - a.mixPct);
+    return (
+      <div className="space-y-5">
+        {header}
+        <Card
+          title={`${meta.label} (${items.length})`}
+          subtitle={
+            <span className="tabular-nums">
+              Batas populer {formatPct(matrix.popThresholdPct)} · Rata-rata margin/porsi {formatRp(matrix.weightedAvgCmRp)}
+            </span>
+          }
+        >
+          <div className="mt-4">
+            {items.length === 0 ? (
+              <p className="border-t border-n-divider pt-3 text-[14px] text-n-muted">Tidak ada menu di kuadran ini.</p>
+            ) : (
+              items.map((item) => (
+                <div key={item.code} className="n-row">
+                  <span className="min-w-0">
+                    <span className="block truncate">
+                      {item.name}
+                      {item.isTrafficDriver && (
+                        <span className="ml-2 text-[12px] font-bold text-n-warn">Penarik pengunjung</span>
+                      )}
+                    </span>
+                    <span className="mt-1 block text-[13px] font-medium tabular-nums text-n-muted">
+                      Porsi {formatPct(item.mixPct)} · margin {formatRp(item.cmRp)} ·{' '}
+                      <span className={item.cmPct < 15 ? 'text-n-danger' : 'text-n-success'}>{formatPct(item.cmPct)}</span>
+                    </span>
+                  </span>
+                  <span className="shrink-0 tabular-nums">{formatRp(item.netPriceRp)}</span>
+                </div>
+              ))
+            )}
+          </div>
+          <button type="button" onClick={() => setDetailQuadrant(null)} className="n-btn-primary mt-2 w-full">
+            Kembali ke Ringkasan
           </button>
-        </div>
-      ) : (
-        <>
-          {/* Single-Layer Segmented KPI Bar (Mercury/Stripe style, zero fake sparklines) */}
-          <section className="grid grid-cols-2 divide-y divide-slate-200/80 rounded-xl border border-slate-200/80 bg-white sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-            <div className="px-5 py-4">
-              <p className="text-[12px] text-slate-500">Active Menu SKUs</p>
-              <p className="mt-1.5 text-[24px] font-semibold tracking-tight text-slate-900 tabular-nums">
-                {data.kpis.active_menu_count}
-              </p>
-              <p className="mt-1 text-[11.5px] text-slate-400">
-                {data.kpis.total_orders_60d.toLocaleString('en-US')} orders (60d)
-              </p>
-            </div>
-            <div className="px-5 py-4">
-              <p className="text-[12px] text-slate-500">Critical Stock</p>
-              <p
-                className={cn(
-                  'mt-1.5 text-[24px] font-semibold tracking-tight tabular-nums',
-                  data.kpis.critical_inventory_count > 0 ? 'text-rose-600' : 'text-slate-900'
-                )}
-              >
-                {data.kpis.critical_inventory_count}
-              </p>
-              <p className="mt-1 text-[11.5px] text-slate-400">DOI exceeds DTE</p>
-            </div>
-            <div className="px-5 py-4">
-              <p className="text-[12px] text-slate-500">Watchdog Alerts</p>
-              <p
-                className={cn(
-                  'mt-1.5 text-[24px] font-semibold tracking-tight tabular-nums',
-                  data.kpis.anomaly_count > 0 ? 'text-amber-600' : 'text-slate-900'
-                )}
-              >
-                {data.kpis.anomaly_count}
-              </p>
-              <p className="mt-1 text-[11.5px] text-slate-400">Active anomalies</p>
-            </div>
-            <div className="px-5 py-4">
-              <p className="text-[12px] text-slate-500">Agent Tool Tokens</p>
-              <p className="mt-1.5 text-[24px] font-semibold tracking-tight text-slate-900 tabular-nums">
-                {data.kpis.last_tool_output_tokens}
-              </p>
-              <p className="mt-1 text-[11.5px] text-slate-400">
-                Cap {data.kpis.token_budget_limit.toLocaleString('en-US')} tok
-              </p>
-            </div>
-          </section>
+        </Card>
+      </div>
+    );
+  }
 
-          {data.kpis.active_menu_count === 0 && data.inventory_radar.length === 0 ? (
-            <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="flex flex-col justify-between rounded-xl border border-slate-200/80 bg-white p-6">
-                <div>
-                  <p className="text-[11px] font-medium uppercase tracking-wider text-[#043FA5]">
-                    R&amp;D Lab
-                  </p>
-                  <h2 className="mt-2 text-base font-semibold text-slate-900">
-                    Design your first high-margin menu
-                  </h2>
-                  <p className="mt-1.5 text-[13px] leading-relaxed text-slate-500">
-                    Explore market trends matched to your business format, generate full recipe BOMs with deterministic HPP, and publish directly to your catalog.
-                  </p>
-                </div>
-                <Link
-                  to="/rnd"
-                  className="mt-5 inline-flex h-9 w-fit items-center gap-1.5 rounded-lg bg-[#043FA5] px-4 text-xs font-medium text-white transition hover:bg-[#033285]"
-                >
-                  <span>Open R&amp;D Lab</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
+  const wasteRp = data.kpis.waste_risk_value_rp ?? 0;
+  const criticalCount = data.kpis.critical_inventory_count;
+  const criticalRows = sortedRadar.filter((ing) => radarKind(ing) === 'critical');
+  const decisionRows = showAllDecisions ? criticalRows : criticalRows.slice(0, DECISION_PREVIEW_COUNT);
+  const radarList = showAllRadar ? sortedRadar : sortedRadar.slice(0, RADAR_PREVIEW_COUNT);
+  const otherAnomalies = data.anomalies.filter(
+    (a) => !criticalRows.some((ing) => a.title.toLowerCase().includes(ing.name.toLowerCase()))
+  );
 
-              <div className="flex flex-col justify-between rounded-xl border border-slate-200/80 bg-white p-6">
-                <div>
-                  <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                    Catalog &amp; Spreadsheets
-                  </p>
-                  <h2 className="mt-2 text-base font-semibold text-slate-900">
-                    Import existing ingredients and recipes
-                  </h2>
-                  <p className="mt-1.5 text-[13px] leading-relaxed text-slate-500">
-                    Upload an Excel (.xlsx) file, paste a public Google Sheets URL, or log perishable batches manually to activate FEFO tracking.
-                  </p>
-                </div>
-                <Link
-                  to="/catalog"
-                  className="mt-5 inline-flex h-9 w-fit items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 text-xs font-medium text-slate-800 transition hover:border-[#043FA5] hover:text-[#043FA5]"
-                >
-                  <span>Go to Catalog</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-            </section>
+  const investigate = (ing: InventoryRadarItemDto) => {
+    const match = data.anomalies.find((a) => a.title.toLowerCase().includes(ing.name.toLowerCase()));
+    runMutation.mutate({
+      trigger_type: 'WATCHDOG',
+      trigger_text:
+        match?.suggestedTriggerText ??
+        `Stok ${ing.name} berisiko kedaluwarsa sebelum terpakai. Cari promo pasangan yang aman.`,
+    });
+  };
+
+  return (
+    <div className="space-y-5">
+      {header}
+
+      <HeroCard
+        className="mt-1"
+        eyebrow="Nilai stok berisiko"
+        value={<span className="tabular-nums">{formatRp(wasteRp)}</span>}
+        caption={
+          criticalCount > 0
+            ? `${criticalCount} bahan berisiko terbuang.${criticalRows[0] ? ` Dahulukan ${formatQty(criticalRows[0].atRiskQty ?? criticalRows[0].usableQty, criticalRows[0].unit)} ${criticalRows[0].name.toLowerCase()} ${expiryLabel(criticalRows[0].dteDays)}.` : ''}`
+            : 'Belum ada bahan yang berisiko terbuang sebelum terpakai.'
+        }
+        photo="croissant"
+        action={
+          pendingRunId ? (
+            <button
+              type="button"
+              onClick={() => navigate(`/agent/${pendingRunId}`)}
+              className="n-btn-lime h-12 whitespace-nowrap px-8"
+            >
+              Tinjau promo
+              <ArrowUpRight className="h-4 w-4" />
+            </button>
+          ) : undefined
+        }
+      />
+
+      <div className={TWO_COL}>
+        {/* Perlu keputusan */}
+        <Card
+          title="Perlu keputusan"
+          actions={<span className="pt-1 text-[13px] font-medium text-n-muted">Nilai berisiko</span>}
+        >
+          {criticalRows.length === 0 && otherAnomalies.length === 0 ? (
+            <p className="mt-3 n-card-sub">Belum ada stok kritis atau kebocoran margin. Toko dalam kondisi aman.</p>
           ) : (
-            <>
-              {/* Compact Command Bar + Watchdog Alerts */}
-              <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-                {/* Command Input */}
-                <section className="rounded-xl border border-slate-200/80 bg-white p-5 lg:col-span-5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-[14px] font-semibold text-slate-900">
-                      Ask AI Strategist
-                    </h2>
-                    {data.feedback_memory_count > 0 && (
-                      <span className="text-[11px] text-[#043FA5]">
-                        {data.feedback_memory_count} owner notes saved
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-1 text-[12px] text-slate-500">
-                    Simulate a cost spike, check stock risk, or stage a bundle promo.
-                  </p>
-
-                  <form onSubmit={handleSubmit} className="mt-3.5 flex gap-2">
-                    <label htmlFor="dashboard-agent-prompt" className="sr-only">
-                      AI Strategist operational prompt
-                    </label>
-                    <input
-                      id="dashboard-agent-prompt"
-                      name="agentPrompt"
-                      type="text"
-                      value={promptText}
-                      onChange={(e) => {
-                        setPromptText(e.target.value);
-                        if (inputError) setInputError(null);
-                      }}
-                      placeholder='e.g. "Fresh milk rose 20%, suggest bundle"'
-                      className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={runMutation.isPending}
-                      className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#043FA5] px-3.5 text-[12.5px] font-medium text-white transition hover:bg-[#033285] disabled:opacity-60"
-                    >
-                      {runMutation.isPending ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Send className="h-3.5 w-3.5" />
+            <div className="mt-4">
+              {decisionRows.map((ing) => {
+                const urgent = ing.dteDays <= 1;
+                return (
+                  <button
+                    key={ing.code}
+                    type="button"
+                    disabled={runMutation.isPending}
+                    onClick={() => investigate(ing)}
+                    className="group grid w-full grid-cols-[minmax(0,1fr)_auto_16px] items-center gap-x-4 gap-y-1 border-t border-n-divider py-[18px] text-left disabled:opacity-60 sm:grid-cols-[minmax(0,170px)_minmax(0,1fr)_auto_16px]"
+                    title={`Investigasi ${ing.name}`}
+                  >
+                    <span className="truncate text-[15px] font-bold text-n-navy">{ing.name}</span>
+                    <span
+                      className={cn(
+                        'col-start-1 row-start-2 truncate text-[14px] font-medium tabular-nums sm:col-start-auto sm:row-start-auto',
+                        urgent ? 'text-n-danger' : 'text-n-muted'
                       )}
-                      <span>Run</span>
-                    </button>
-                  </form>
-                  {inputError && (
-                    <p className="mt-1.5 text-xs text-rose-600">{inputError}</p>
-                  )}
-
-                  <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11.5px]">
-                    {[
-                      { label: 'Bundle expiring stock', prompt: 'Recommend smart bundles for expiring stock' },
-                      { label: 'Milk +20% spike', prompt: 'Fresh milk cost rose 20%, protect margin' },
-                    ].map((item) => (
-                      <button
-                        key={item.label}
-                        type="button"
-                        disabled={runMutation.isPending}
-                        onClick={() =>
-                          runMutation.mutate({
-                            trigger_type: 'FREE_TEXT',
-                            trigger_text: item.prompt,
-                          })
-                        }
-                        className="text-[#043FA5] underline-offset-2 hover:underline disabled:opacity-50"
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-
-                {/* Clean Watchdog Table */}
-                <section className="rounded-xl border border-slate-200/80 bg-white p-5 lg:col-span-7">
-                  <div className="flex items-center justify-between gap-2 pb-3">
-                    <h2 className="text-[14px] font-semibold text-slate-900">
-                      Watchdog Alerts
-                      <span className="ml-1.5 font-normal text-slate-400">
-                        ({data.anomalies.length})
-                      </span>
-                    </h2>
-                    {data.anomalies.length > 2 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowAllAnomalies((v) => !v)}
-                        className="text-[12px] font-medium text-[#043FA5] hover:underline"
-                      >
-                        {showAllAnomalies ? 'Show less' : `View all (${data.anomalies.length})`}
-                      </button>
-                    )}
-                  </div>
-
-                  {data.anomalies.length === 0 ? (
-                    <p className="py-4 text-[12.5px] text-slate-500">
-                      No critical stock or margin anomalies detected.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-slate-100">
-                      {(showAllAnomalies ? data.anomalies : data.anomalies.slice(0, 2)).map(
-                        (anomaly) => (
-                          <div
-                            key={`${anomaly.code}-${anomaly.title}`}
-                            className="flex flex-col justify-between gap-2.5 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center"
-                          >
-                            <div className="min-w-0">
-                              <p className="text-[13px] font-medium text-slate-900">
-                                {anomaly.title}
-                              </p>
-                              <p className="mt-0.5 text-[12px] text-slate-500">
-                                {anomaly.summary}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              disabled={runMutation.isPending}
-                              onClick={() =>
-                                runMutation.mutate({
-                                  trigger_type: 'WATCHDOG',
-                                  trigger_text: anomaly.suggestedTriggerText,
-                                })
-                              }
-                              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#C7DCFA] bg-[#EEF5FF] px-3 text-[12px] font-medium text-[#043FA5] transition hover:bg-[#043FA5] hover:text-white disabled:opacity-50"
-                            >
-                              <span>Investigate</span>
-                              <ArrowRight className="h-3 w-3" />
-                            </button>
-                          </div>
-                        )
-                      )}
-                    </div>
-                  )}
-                </section>
-              </div>
-
-              {/* 2-Column Core Analytics: Stock Radar + 4-Quadrant Menu Matrix */}
-              <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-                <section className="rounded-xl border border-slate-200/80 bg-white p-5 lg:col-span-5">
-                  <div className="flex items-baseline justify-between gap-2 border-b border-slate-100 pb-3">
-                    <h2 className="text-[14px] font-semibold text-slate-900">
-                      Stock Radar (DOI vs DTE)
-                    </h2>
-                    <span className="text-[11.5px] text-slate-500">
-                      {sortedRadar.length} tracked · {data.kpis.critical_inventory_count} critical
-                    </span>
-                  </div>
-
-                  <div className="max-h-[410px] divide-y divide-slate-100 overflow-y-auto pr-1">
-                    {sortedRadar.map((ing) => {
-                      const ratio =
-                        ing.dteDays > 0
-                          ? Math.min(100, Math.round((ing.doiDays / ing.dteDays) * 100))
-                          : ing.status === 'AMAN'
-                            ? 24
-                            : 100;
-                      const isCritical = ing.status === 'KRITIS';
-                      const isBlocked = ing.status === 'EXPIRED_BLOCKED';
-
-                      return (
-                        <div key={ing.code} className="py-3">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="truncate text-[13px] font-medium text-slate-900">
-                                {ing.name}
-                              </p>
-                              <p className="text-[11.5px] tabular-nums text-slate-500">
-                                {formatQty(ing.usableQty, ing.unit)} · {formatQty(ing.avgDailyUsage, ing.unit)}/d
-                              </p>
-                            </div>
-                            <span
-                              className={cn(
-                                'shrink-0 text-[11px] font-medium',
-                                isCritical
-                                  ? 'text-rose-600'
-                                  : isBlocked
-                                    ? 'text-slate-500'
-                                    : 'text-emerald-700'
-                              )}
-                            >
-                              {isCritical ? 'Critical' : isBlocked ? 'Blocked' : 'Healthy'}
-                            </span>
-                          </div>
-
-                          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                            <div
-                              className={cn(
-                                'h-full rounded-full',
-                                isCritical
-                                  ? 'bg-rose-500'
-                                  : isBlocked
-                                    ? 'bg-slate-400'
-                                    : 'bg-[#043FA5]'
-                              )}
-                              style={{ width: `${Math.max(6, ratio)}%` }}
-                            />
-                          </div>
-
-                          <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums text-slate-500">
-                            <span>
-                              DOI <strong className="text-slate-700">{ing.doiDays}</strong>d{' '}
-                              {ing.dteDays > 0 ? (
-                                <>
-                                  / DTE <strong className="text-slate-700">{ing.dteDays}</strong>d
-                                </>
-                              ) : ing.status === 'AMAN' ? (
-                                <>· Active batch safe</>
-                              ) : (
-                                <>/ DTE 0d</>
-                              )}
-                            </span>
-                            {ing.expiredBlockedCount > 0 && (
-                              <span className="text-[10.5px] text-slate-500">
-                                {ing.expiredBlockedCount} expired blocked
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-
-                <section className="rounded-xl border border-slate-200/80 bg-white p-5 lg:col-span-7">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 pb-3">
-                    <div>
-                      <h2 className="text-[14px] font-semibold text-slate-900">
-                        Menu Engineering Matrix
-                      </h2>
-                      <p className="mt-0.5 text-[11.5px] tabular-nums text-slate-500">
-                        Popularity threshold {formatPct(data.menu_matrix.popThresholdPct)} · Avg CM{' '}
-                        {formatRp(data.menu_matrix.weightedAvgCmRp)}
-                      </p>
-                    </div>
-                    <span className="inline-flex items-center gap-1.5 text-[11.5px] text-amber-700">
-                      <span className="h-2 w-2 rounded-full border-2 border-amber-700 bg-amber-300" />
-                      Traffic Driver
-                    </span>
-                  </div>
-
-                  <div className="mt-3 hidden h-[360px] w-full md:block">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ScatterChart margin={{ top: 16, right: 18, bottom: 16, left: 6 }}>
-                        <CartesianGrid stroke="#E2E8F0" strokeDasharray="3 3" />
-                        <XAxis
-                          type="number"
-                          dataKey="mixPct"
-                          name="Menu Mix"
-                          unit="%"
-                          tick={{ fontSize: 11, fill: '#64748B' }}
-                        />
-                        <YAxis
-                          type="number"
-                          dataKey="cmRp"
-                          name="CM"
-                          tick={{ fontSize: 11, fill: '#64748B' }}
-                          tickFormatter={(v: number) => `${Math.round(v / 1000)}k`}
-                        />
-                        <ZAxis range={[85, 85]} />
-                        <ReferenceLine
-                          x={data.menu_matrix.popThresholdPct}
-                          stroke="#94A3B8"
-                          strokeDasharray="4 4"
-                        />
-                        <ReferenceLine
-                          y={data.menu_matrix.weightedAvgCmRp}
-                          stroke="#94A3B8"
-                          strokeDasharray="4 4"
-                        />
-                        <Tooltip content={<MatrixTooltip />} cursor={{ strokeDasharray: '3 3' }} />
-                        <Scatter data={data.menu_matrix.items} isAnimationActive={false}>
-                          {data.menu_matrix.items.map((item) => (
-                            <Cell
-                              key={item.code}
-                              fill={QUADRANT_META[item.quadrant].color}
-                              stroke={item.isTrafficDriver ? '#B45309' : '#FFFFFF'}
-                              strokeWidth={item.isTrafficDriver ? 3 : 1.5}
-                            />
-                          ))}
-                        </Scatter>
-                      </ScatterChart>
-                    </ResponsiveContainer>
-                  </div>
-
-                  <div className="mt-2 hidden flex-wrap gap-4 border-t border-slate-100 pt-3 text-[11.5px] text-slate-600 md:flex">
-                    {QUADRANTS.map((q) => {
-                      const meta = QUADRANT_META[q];
-                      const count = data.menu_matrix.items.filter((i) => i.quadrant === q).length;
-                      return (
-                        <span key={q} className="inline-flex items-center gap-1.5 tabular-nums">
-                          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: meta.color }} />
-                          <span className="font-medium text-slate-800">{meta.label}</span>
-                          <span className="text-slate-400">({count})</span>
-                        </span>
-                      );
-                    })}
-                  </div>
-
-                  {/* Mobile Quadrant Tabs */}
-                  <div className="mt-3 md:hidden">
-                    <div className="no-scrollbar flex gap-2 overflow-x-auto border-b border-slate-200 pb-2">
-                      {QUADRANTS.map((q) => {
-                        const meta = QUADRANT_META[q];
-                        const active = mobileQuadrant === q;
-                        const count = data.menu_matrix.items.filter((i) => i.quadrant === q).length;
-                        return (
-                          <button
-                            key={q}
-                            type="button"
-                            onClick={() => setMobileQuadrant(q)}
-                            className={cn(
-                              'shrink-0 rounded-md px-2.5 py-1 text-xs font-medium tabular-nums',
-                              active
-                                ? 'bg-[#043FA5] text-white'
-                                : 'text-slate-600 hover:bg-slate-100'
-                            )}
-                          >
-                            {meta.label} ({count})
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="divide-y divide-slate-100">
-                      {mobileItems.map((item) => (
-                        <div key={item.code} className="flex items-center justify-between py-2.5">
-                          <div className="min-w-0">
-                            <p className="truncate text-[13px] font-medium text-slate-900">
-                              {item.name}
-                            </p>
-                            <p className="text-[11px] tabular-nums text-slate-500">
-                              Mix {formatPct(item.mixPct)}
-                            </p>
-                          </div>
-                          <div className="shrink-0 text-right tabular-nums">
-                            <p className="text-[13px] font-semibold text-slate-900">{formatRp(item.cmRp)}</p>
-                            <p className={cn('text-[11px]', item.cmPct < 15 ? 'text-rose-600' : 'text-emerald-700')}>
-                              {formatPct(item.cmPct)}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </section>
-              </div>
-
-              {/* Clean Market Opportunities Strip */}
-              {(trendsQuery.data?.trends.length ?? 0) > 0 && (
-                <section className="rounded-xl border border-slate-200/80 bg-white">
-                  <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-                    <h2 className="text-[14px] font-semibold text-slate-900">
-                      Market Opportunities
-                    </h2>
-                    <Link
-                      to="/rnd"
-                      className="inline-flex items-center gap-1 text-[12px] font-medium text-[#043FA5] hover:underline"
                     >
-                      <span>Open R&amp;D Lab</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
-                  </div>
-                  <div className="grid grid-cols-1 divide-y divide-slate-100 md:grid-cols-3 md:divide-x md:divide-y-0">
-                    {trendsQuery.data!.trends.slice(0, 3).map((t) => (
-                      <Link
-                        key={t.id}
-                        to="/rnd"
-                        className="block p-5 transition hover:bg-[#F8FAFC]"
-                      >
-                        <div className="flex items-baseline justify-between gap-2">
-                          <p className="text-[13.5px] font-medium text-slate-900">{t.title}</p>
-                          <span className="shrink-0 text-[11.5px] font-semibold tabular-nums text-[#043FA5]">
-                            {t.targetMarginPct}% CM
-                          </span>
-                        </div>
-                        <p className="mt-1.5 line-clamp-2 text-[12px] leading-relaxed text-slate-500">
-                          {t.summary}
-                        </p>
-                        <p className="mt-2.5 text-[11.5px] tabular-nums text-slate-400">
-                          {t.priceBandRp}
-                        </p>
-                      </Link>
-                    ))}
-                  </div>
-                </section>
+                      {formatQty(ing.atRiskQty ?? ing.usableQty, ing.unit)} · {expiryLabel(ing.dteDays)}
+                    </span>
+                    <span className="text-[16px] font-bold tabular-nums text-n-navy">{formatRp(ing.atRiskValueRp ?? 0)}</span>
+                    <ArrowUpRight className="h-4 w-4 text-n-royal transition-transform group-hover:-translate-y-0.5" />
+                  </button>
+                );
+              })}
+              {otherAnomalies.slice(0, criticalRows.length > 0 ? 2 : DECISION_PREVIEW_COUNT).map((anomaly) => (
+                <button
+                  key={`${anomaly.code}-${anomaly.title}`}
+                  type="button"
+                  disabled={runMutation.isPending}
+                  onClick={() => runMutation.mutate({ trigger_type: 'WATCHDOG', trigger_text: anomaly.suggestedTriggerText })}
+                  className="group flex w-full items-center gap-4 border-t border-n-divider py-[18px] text-left disabled:opacity-60"
+                  title={anomaly.summary}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-bold text-n-navy">{anomaly.title}</span>
+                    <span className="mt-1 block truncate text-[13px] font-medium text-n-muted">{anomaly.summary}</span>
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-n-royal" />
+                </button>
+              ))}
+              {criticalRows.length > DECISION_PREVIEW_COUNT && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllDecisions((v) => !v)}
+                  className="n-link mt-1 border-t border-n-divider pt-4"
+                >
+                  {showAllDecisions ? 'Tampilkan lebih sedikit' : `Lihat semua (${criticalRows.length})`}
+                </button>
               )}
-            </>
+            </div>
           )}
-        </>
+        </Card>
+
+        {/* Kinerja toko */}
+        <Card dark title="Kinerja toko">
+          <dl className="mt-8 grid grid-cols-2 gap-x-6">
+            {[
+              { label: 'Menu aktif', value: data.kpis.active_menu_count },
+              { label: 'Pesanan (60 hari)', value: data.kpis.total_orders_60d },
+              { label: 'Bahan kritis', value: criticalCount, warn: true },
+              { label: 'Peringatan aktif', value: data.kpis.anomaly_count },
+            ].map((kpi, idx) => (
+              <div key={kpi.label} className={cn(idx >= 2 && 'mt-6 border-t border-n-rule pt-6')}>
+                <dt className="text-[15px] font-medium text-n-mist">{kpi.label}</dt>
+                <dd
+                  className={cn(
+                    'mt-1.5 text-[34px] font-bold leading-[44px] tracking-[-0.02em] tabular-nums',
+                    kpi.warn && kpi.value > 0 ? 'text-n-warn-soft' : 'text-white'
+                  )}
+                >
+                  {kpi.value.toLocaleString('id-ID')}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+
+        {/* Radar stok */}
+        <Card
+          title="Radar stok"
+          actions={
+            sortedRadar.length > RADAR_PREVIEW_COUNT ? (
+              <button type="button" onClick={() => setShowAllRadar((v) => !v)} className="n-link pt-1">
+                {showAllRadar ? 'Ringkas' : 'Lihat semua'}
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
+            ) : undefined
+          }
+        >
+          <div className="mt-5 space-y-[18px]">
+            {radarList.map((ing) => {
+              const kind = radarKind(ing);
+              const ratio = kind === 'blocked' ? 100 : kind === 'safe' ? Math.max(4, runwayRatio(ing)) : Math.max(6, runwayRatio(ing));
+              return (
+                <div key={ing.code}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className={cn('min-w-0 truncate text-[14px] font-bold', kind === 'blocked' ? 'text-n-danger' : 'text-n-navy')}>
+                      {ing.name}
+                    </p>
+                    <span className="shrink-0 text-[13px] font-medium tabular-nums text-n-muted">
+                      {kind === 'blocked'
+                        ? `${ing.expiredBlockedCount} batch diblokir`
+                        : ing.avgDailyUsage > 0
+                          ? `${formatQty(ing.usableQty, ing.unit)} · ${formatDays(ing.doiDays)} / ${formatDays(ing.dteDays)}`
+                          : `${formatQty(ing.usableQty, ing.unit)} · belum dipakai`}
+                    </span>
+                  </div>
+                  <ProgressBar
+                    value={ratio}
+                    tone={kind === 'critical' || kind === 'blocked' ? 'risk' : kind === 'watch' ? 'warn' : 'royal'}
+                    className="mt-2"
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <p className="mt-5 text-[13px] font-medium text-n-muted">
+            {sortedRadar.length} bahan · {criticalCount} kritis · bar = hari stok dibanding umur simpan
+          </p>
+        </Card>
+
+        {/* Tanya Strategi AI */}
+        <Card
+          title="Tanya Strategi AI"
+          actions={
+            data.feedback_memory_count > 0 ? (
+              <span className="pt-1 text-[13px] font-medium text-n-muted">{data.feedback_memory_count} catatan</span>
+            ) : undefined
+          }
+          subtitle="Uji dampak harga atau cari pasangan menu."
+        >
+          <div className="mt-6 flex flex-wrap gap-2">
+            {QUICK_PROMPTS.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                disabled={runMutation.isPending}
+                onClick={() => runMutation.mutate({ trigger_type: 'FREE_TEXT', trigger_text: item.prompt })}
+                className="n-chip-off"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <form onSubmit={handleSubmit} className="mt-8">
+            <label htmlFor="dashboard-agent-prompt" className="sr-only">
+              Tulis pertanyaan
+            </label>
+            <div className="flex h-[71px] items-center gap-3 rounded-tile bg-n-cream pl-[18px] pr-3 focus-within:ring-2 focus-within:ring-n-royal/30">
+              <input
+                id="dashboard-agent-prompt"
+                name="agentPrompt"
+                type="text"
+                value={promptText}
+                onChange={(e) => {
+                  setPromptText(e.target.value);
+                  if (inputError) setInputError(null);
+                }}
+                placeholder="Tulis pertanyaan…"
+                className="min-w-0 flex-1 bg-transparent text-[15px] font-medium text-n-navy outline-none placeholder:text-n-muted"
+                aria-invalid={Boolean(inputError)}
+              />
+              <button
+                type="submit"
+                disabled={runMutation.isPending}
+                className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full bg-n-royal text-white transition-colors hover:bg-n-royal-hover disabled:opacity-60"
+                aria-label="Jalankan Strategi AI"
+              >
+                {runMutation.isPending && runMutation.variables?.trigger_type === 'FREE_TEXT' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ArrowUpRight className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+            {inputError && <p className="mt-2 text-[13px] font-bold text-n-danger">{inputError}</p>}
+          </form>
+        </Card>
+      </div>
+
+      {/* Matriks 4 kuadran */}
+      {matrix && (
+        <Card
+          title="Matriks 4 kuadran menu"
+          subtitle={
+            <span className="tabular-nums">
+              Batas popularitas {formatPct(matrix.popThresholdPct)}
+              <span className="mx-3 text-n-haze">/</span>
+              Rata-rata margin {formatRp(matrix.weightedAvgCmRp)}
+            </span>
+          }
+        >
+          {matrix.items.length === 0 ? (
+            <p className="mt-4 n-card-sub">Belum ada data penjualan menu untuk dipetakan.</p>
+          ) : (
+            <div className="mt-6 grid grid-cols-2 gap-[11px] lg:grid-cols-4">
+              {QUADRANT_ORDER.map((q) => {
+                const meta = QUADRANT_META[q];
+                const count = matrix.items.filter((i) => i.quadrant === q).length;
+                return (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => setDetailQuadrant(q)}
+                    className={cn(
+                      'group flex h-[89px] items-center justify-between rounded-tile px-[17px] text-left transition-shadow hover:shadow-[0_6px_19px_rgba(15,23,42,0.08)]',
+                      meta.bgClass
+                    )}
+                    title={meta.shortLabel}
+                  >
+                    <span>
+                      <span className="block text-[16px] font-bold text-n-navy">{meta.label}</span>
+                      <span className="mt-2 block text-[14px] font-medium text-n-muted">{count} menu</span>
+                    </span>
+                    <ArrowUpRight className="h-5 w-5 text-n-royal transition-transform group-hover:-translate-y-0.5" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </Card>
       )}
     </div>
   );

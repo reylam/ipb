@@ -1,24 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Activity,
-  Cpu,
-  Pause,
-  Play,
-  Receipt,
-  RefreshCw,
-  Sliders,
-} from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import Reveal from '@/components/ui/Reveal';
+import { Card, HeroCard, ProgressBar, Row, usePageTitle } from '@/components/ds';
+import { OpsHeader } from '@/components/layout/OpsHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/context/AuthContext';
@@ -46,11 +30,36 @@ const CHANNEL_OPTIONS: { value: ChannelKey; label: string; fee: string }[] = [
   { value: 'SHOPEEFOOD', label: 'ShopeeFood', fee: '15%' },
 ];
 
+const PRICE_MIN = -20;
+const PRICE_MAX = 40;
+
+function Field({ label, htmlFor, aside, children }: { label: string; htmlFor: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-2">
+        <label htmlFor={htmlFor} className="n-label">
+          {label}
+        </label>
+        {aside}
+      </div>
+      <div className="mt-2">{children}</div>
+    </div>
+  );
+}
+
+function signedPct(v: number): string {
+  return v > 0 ? `+${v}%` : `${v}%`;
+}
+
 export default function OperationsPage() {
+  usePageTitle('Operasional & Evaluasi');
   const { store } = useAuth();
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
-  const [tab, setTab] = useState<OpsTab>('live');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const tab: OpsTab = tabParam === 'whatif' || tabParam === 'ml' ? tabParam : 'live';
+  const setTab = (next: OpsTab) => setSearchParams(next === 'live' ? {} : { tab: next }, { replace: true });
 
   // What-If Simulator Controls
   const [selectedMenuCode, setSelectedMenuCode] = useState('');
@@ -95,25 +104,10 @@ export default function OperationsPage() {
       channel,
       voucherRp,
     });
-  }, [
-    opsQuery.data?.what_if_baselines,
-    selectedMenuCode,
-    costShockPct,
-    priceChangePct,
-    channel,
-    voucherRp,
-  ]);
+  }, [opsQuery.data?.what_if_baselines, selectedMenuCode, costShockPct, priceChangePct, channel, voucherRp]);
 
   const whatIfQuery = useQuery({
-    queryKey: [
-      'what-if',
-      store?.id,
-      selectedMenuCode,
-      costShockPct,
-      priceChangePct,
-      channel,
-      voucherRp,
-    ],
+    queryKey: ['what-if', store?.id, selectedMenuCode, costShockPct, priceChangePct, channel, voucherRp],
     queryFn: () =>
       api.runWhatIfSimulation({
         menu_code: selectedMenuCode,
@@ -136,656 +130,529 @@ export default function OperationsPage() {
       await queryClient.invalidateQueries({ queryKey: ['overview'] });
       pushToast({
         variant: 'success',
-        title: vars.status === 'ACTIVE' ? 'Rule resumed' : 'Rule paused',
-        description: 'Changes apply immediately on your public storefront.',
+        title: vars.status === 'ACTIVE' ? 'Promo dilanjutkan' : 'Promo dijeda',
+        description: 'Perubahan langsung berlaku di halaman toko.',
       });
     },
     onError: (err) => {
       pushToast({
         variant: 'error',
-        title: 'Unable to update rule status',
-        description: err instanceof ApiError ? err.message : 'Please try again.',
+        title: 'Status promo belum bisa diubah',
+        description: err instanceof ApiError ? err.message : 'Coba lagi.',
       });
     },
   });
 
   const ops = opsQuery.data;
+  const selectedMenu = menus.find((m) => m.code === selectedMenuCode);
 
-  return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-900">
-            Operations
-          </h1>
-          <p className="mt-0.5 text-[12.5px] text-slate-500">
-            Control live promos, monitor storefront receipts, simulate multi-channel elasticity, and inspect local ML telemetry.
-          </p>
+  const applyOptimalPrice = () => {
+    if (!activeWhatIf || !selectedMenu || selectedMenu.base_price_rp <= 0) return;
+    const raw = (activeWhatIf.optimalPoint.priceRp / selectedMenu.base_price_rp - 1) * 100;
+    const stepped = Math.round(raw / 5) * 5;
+    setPriceChangePct(Math.max(PRICE_MIN, Math.min(PRICE_MAX, stepped)));
+  };
+
+  const header = <OpsHeader active={tab} onSelect={setTab} />;
+
+  if (opsQuery.isLoading) {
+    return (
+      <div className="space-y-5">
+        {header}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,609fr)_minmax(0,479fr)]">
+          <Skeleton className="h-80 rounded-card" />
+          <Skeleton className="h-64 rounded-card" />
         </div>
-        <button
-          type="button"
-          onClick={() => void opsQuery.refetch()}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[12.5px] font-medium text-slate-700 transition hover:border-[#043FA5] hover:text-[#043FA5]"
-        >
-          <RefreshCw className={cn('h-3.5 w-3.5', opsQuery.isFetching && 'animate-spin')} />
-          <span>Refresh</span>
-        </button>
-      </header>
-
-      {/* Clean Underline Tabs */}
-      <div className="flex flex-wrap gap-6 border-b border-slate-200 text-[13px] font-medium">
-        {(
-          [
-            { key: 'live', label: 'Live Rules & Receipts', icon: Activity },
-            { key: 'whatif', label: 'What-If Simulator', icon: Sliders },
-            { key: 'ml', label: 'Local ML Models', icon: Cpu },
-          ] as const
-        ).map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setTab(key)}
-            className={cn(
-              'relative inline-flex items-center gap-1.5 pb-3 transition',
-              tab === key
-                ? 'text-[#043FA5]'
-                : 'text-slate-500 hover:text-slate-900'
-            )}
-          >
-            <Icon className="h-3.5 w-3.5" />
-            <span>{label}</span>
-            {tab === key && (
-              <span className="absolute inset-x-0 -bottom-px h-0.5 bg-[#043FA5]" />
-            )}
-          </button>
-        ))}
       </div>
+    );
+  }
 
-      {opsQuery.isLoading ? (
-        <Skeleton className="h-80 w-full rounded-xl" />
-      ) : tab === 'live' && ops ? (
-        <Reveal key="live">
+  if (opsQuery.isError || !ops) {
+    return (
+      <div className="space-y-5">
+        {header}
+        <Card title="Gagal memuat operasional">
+          <p className="mt-3 text-[14px] font-bold text-n-danger">
+            {opsQuery.error instanceof ApiError ? opsQuery.error.message : 'Koneksi ke toko terputus.'}
+          </p>
+          <button type="button" onClick={() => void opsQuery.refetch()} className="n-btn-primary mt-5 w-full">
+            Coba Lagi
+          </button>
+        </Card>
+      </div>
+    );
+  }
+
+  /* ---------- Live rules & receipts (D20) ---------- */
+  if (tab === 'live') {
+    const activeRules =
+      ops.promo_rules.filter((p) => p.status === 'ACTIVE').length + ops.upsell_rules.filter((u) => u.status === 'ACTIVE').length;
+    const revenue = ops.recent_orders.reduce((s, o) => s + o.total_net_rp, 0);
+    const hasRules = ops.promo_rules.length > 0 || ops.upsell_rules.length > 0;
+
+    const ruleRow = (opts: {
+      key: string;
+      kind: 'promo' | 'upsell';
+      id: string;
+      title: string;
+      status: string;
+      detail: string;
+      canToggle: boolean;
+    }) => {
+      const isActive = opts.status === 'ACTIVE';
+      return (
+        <div key={opts.key} className="n-row">
+          <span className="min-w-0">
+            <span className="block truncate">{opts.title}</span>
+            <span className="mt-1 block text-[12px] font-normal tabular-nums text-n-muted">
+              <span
+                className={cn(
+                  'font-bold',
+                  isActive ? 'text-n-success' : opts.status === 'EXHAUSTED' ? 'text-n-danger' : 'text-n-muted'
+                )}
+              >
+                {opts.kind === 'promo' ? 'Promo' : 'Upsell'} · {formatRuleStatus(opts.status)}
+              </span>
+              <span className="mx-1.5">·</span>
+              {opts.detail}
+            </span>
+          </span>
+          {opts.canToggle && (
+            <button
+              type="button"
+              disabled={toggleRuleMutation.isPending}
+              onClick={() =>
+                toggleRuleMutation.mutate({ kind: opts.kind, id: opts.id, status: isActive ? 'PAUSED' : 'ACTIVE' })
+              }
+              className={cn(isActive ? 'n-chip bg-n-warn-bg text-n-warn hover:bg-[#FBE5C2]' : 'n-chip-off', 'h-8 px-4')}
+            >
+              {isActive ? 'Jeda' : 'Lanjutkan'}
+            </button>
+          )}
+        </div>
+      );
+    };
+
+    return (
+      <div className="space-y-5">
+        {header}
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,609fr)_minmax(0,479fr)]">
           <div className="space-y-5">
-            {/* Single-Layer Segmented Summary Bar */}
-            <section className="grid grid-cols-1 divide-y divide-slate-200/80 rounded-xl border border-slate-200/80 bg-white sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-              <div className="px-5 py-3.5">
-                <p className="text-[12px] text-slate-500">Active Storefront Rules</p>
-                <p className="mt-1 text-[22px] font-semibold tabular-nums text-[#043FA5]">
-                  {ops.promo_rules.filter((p) => p.status === 'ACTIVE').length +
-                    ops.upsell_rules.filter((u) => u.status === 'ACTIVE').length}{' '}
-                  <span className="text-[12px] font-normal text-slate-400">live now</span>
-                </p>
-              </div>
-              <div className="px-5 py-3.5">
-                <p className="text-[12px] text-slate-500">Latest 25 Orders Revenue</p>
-                <p className="mt-1 text-[22px] font-semibold tabular-nums text-slate-900">
-                  {formatRp(ops.recent_orders.reduce((s, o) => s + o.total_net_rp, 0))}
-                </p>
-              </div>
-              <div className="px-5 py-3.5">
-                <p className="text-[12px] text-slate-500">Upsell Redemptions</p>
-                <p className="mt-1 text-[22px] font-semibold tabular-nums text-emerald-700">
-                  {ops.upsell_rules.reduce((s, u) => s + u.used_quota, 0)} /{' '}
-                  {ops.upsell_rules.reduce((s, u) => s + u.max_quota, 0)}
-                </p>
-              </div>
-            </section>
-
-          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-            {/* Active & Paused Rules Control */}
-            <section className="space-y-4 rounded-[16px] border border-slate-200/80 bg-white p-5 lg:col-span-5">
-              <div>
-                <h2 className="text-[15px] font-semibold text-slate-900">
-                  Promo &amp; Smart Upsell Rules
-                </h2>
-                <p className="text-[12px] text-slate-500">
-                  Pause or resume live rules displayed on /toko/{store?.slug}.
-                </p>
-              </div>
-
-              {ops.promo_rules.length === 0 && ops.upsell_rules.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] p-5 text-center text-[12.5px] text-slate-500">
-                  No active promo or upsell rules yet. Run an AI Strategist investigation and click Approve to publish.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {ops.promo_rules.map((p) => {
-                    const isActive = p.status === 'ACTIVE';
-                    return (
-                      <div
-                        key={p.id}
-                        className="flex items-start justify-between gap-3 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5"
-                      >
-                        <div className="min-w-0">
-                          <span
-                            className={cn(
-                              'inline-block rounded-md px-2 py-0.5 text-[10.5px] font-medium',
-                              isActive
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-slate-200 text-slate-600'
-                            )}
-                          >
-                            Promo · {formatRuleStatus(p.status)}
-                          </span>
-                          <p className="mt-1 text-xs font-semibold text-slate-900">{p.title}</p>
-                          <p className="text-[11px] tabular-nums text-slate-500">
-                            Discount {formatRp(p.discount_amount_rp)} ·{' '}
-                            {formatHourRange(p.active_start_hour, p.active_end_hour)}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={toggleRuleMutation.isPending}
-                          onClick={() =>
-                            toggleRuleMutation.mutate({
-                              kind: 'promo',
-                              id: p.id,
-                              status: isActive ? 'PAUSED' : 'ACTIVE',
-                            })
-                          }
-                          className={cn(
-                            'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium transition',
-                            isActive
-                              ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                              : 'bg-[#043FA5] text-white hover:bg-[#033285]'
-                          )}
-                        >
-                          {isActive ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-                          <span>{isActive ? 'Pause' : 'Resume'}</span>
-                        </button>
-                      </div>
-                    );
-                  })}
-
-                  {ops.upsell_rules.map((u) => {
-                    const isActive = u.status === 'ACTIVE';
-                    const isExhausted = u.status === 'EXHAUSTED';
-                    return (
-                      <div
-                        key={u.id}
-                        className="flex items-start justify-between gap-3 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5"
-                      >
-                        <div className="min-w-0">
-                          <span
-                            className={cn(
-                              'inline-block rounded-md px-2 py-0.5 text-[10.5px] font-medium',
-                              isActive
-                                ? 'bg-[#EEF5FF] text-[#043FA5]'
-                                : isExhausted
-                                  ? 'bg-rose-50 text-rose-700'
-                                  : 'bg-slate-200 text-slate-600'
-                            )}
-                          >
-                            Upsell · {formatRuleStatus(u.status)}
-                          </span>
-                          <p className="mt-1 text-xs font-semibold text-slate-900">{u.title}</p>
-                          <p className="text-[11px] tabular-nums text-slate-500">
-                            {formatRp(u.promo_price_rp)} · Quota {u.used_quota}/{u.max_quota} ·{' '}
-                            {formatHourRange(u.active_start_hour, u.active_end_hour)}
-                          </p>
-                        </div>
-                        {!isExhausted && (
-                          <button
-                            type="button"
-                            disabled={toggleRuleMutation.isPending}
-                            onClick={() =>
-                              toggleRuleMutation.mutate({
-                                kind: 'upsell',
-                                id: u.id,
-                                status: isActive ? 'PAUSED' : 'ACTIVE',
-                              })
-                            }
-                            className={cn(
-                              'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium transition',
-                              isActive
-                                ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                                : 'bg-[#043FA5] text-white hover:bg-[#033285]'
-                            )}
-                          >
-                            {isActive ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-                            <span>{isActive ? 'Pause' : 'Resume'}</span>
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            {/* Recent Real Orders Stream */}
-            <section className="rounded-[16px] border border-slate-200/80 bg-white p-5 lg:col-span-7">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="flex items-center gap-2 text-[15px] font-semibold text-slate-900">
-                    <Receipt className="h-4 w-4 text-[#043FA5]" />
-                    <span>Recent Receipts (Latest 25)</span>
-                  </h2>
-                  <p className="text-[12px] text-slate-500">
-                    Live checkout orders from /toko/{store?.slug} and imported POS CSV logs.
-                  </p>
-                </div>
-              </div>
-
-              {ops.recent_orders.length === 0 ? (
-                <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] p-6 text-center text-[12.5px] text-slate-500">
-                  No receipts recorded yet.
-                </p>
-              ) : (
-                <div className="mt-3 max-h-[600px] overflow-auto">
-                  <table className="w-full min-w-[560px] text-xs tabular-nums">
-                    <thead className="sticky top-0 border-b border-slate-200 bg-white text-[11px] text-slate-500">
-                      <tr>
-                        <th className="py-2.5 text-left font-medium">Receipt</th>
-                        <th className="py-2.5 text-left font-medium">Items</th>
-                        <th className="py-2.5 text-left font-medium">Channel</th>
-                        <th className="py-2.5 text-right font-medium">Net Total</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {ops.recent_orders.map((o) => (
-                        <tr key={o.id} className="hover:bg-[#F8FAFC]">
-                          <td className="py-2.5 pr-3">
-                            <p className="font-mono text-[11px] font-medium text-[#043FA5]">
-                              {o.receipt_id}
-                            </p>
-                            <p className="text-[10.5px] text-slate-400">
-                              {new Date(o.ordered_at).toLocaleString('en-US', {
-                                day: '2-digit',
-                                month: 'short',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </p>
-                          </td>
-                          <td className="py-2.5 pr-3 text-slate-600">
-                            {o.items.map((it) => `${it.qty}× ${it.menu_name}`).join(', ')}
-                          </td>
-                          <td className="whitespace-nowrap py-2.5 pr-3">
-                            <span className="inline-block whitespace-nowrap rounded-md border border-slate-200/80 bg-[#F8FAFC] px-2 py-0.5 text-[10.5px] font-medium text-slate-600">
-                              {formatSalesChannel(o.sales_channel)}
-                            </span>
-                          </td>
-                          <td className="whitespace-nowrap py-2.5 text-right font-semibold text-slate-900">
-                            {formatRp(o.total_net_rp)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          </div>
-          </div>
-        </Reveal>
-      ) : tab === 'whatif' ? (
-        <Reveal key="whatif">
-          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-            {/* Controls */}
-            <section className="space-y-4 rounded-[16px] border border-slate-200/80 bg-white p-5 lg:col-span-5">
-              <div>
-                <h2 className="text-[15px] font-semibold text-slate-900">
-                  Price Elasticity Model Parameters
-                </h2>
-                <p className="text-[12px] text-slate-500">
-                  Computed instantaneously in the local log-linear elasticity engine.
-                </p>
-              </div>
-
-              {menus.length === 0 ? (
-                <p className="rounded-xl bg-[#F8FAFC] p-4 text-xs text-slate-500">
-                  Add a menu item in Catalog first to run What-If simulations.
-                </p>
-              ) : (
-                <div className="space-y-4">
-                  <div>
-                    <label htmlFor="whatif-menu" className="text-xs font-medium text-slate-700">
-                      Select Menu
-                    </label>
-                    <select
-                      id="whatif-menu"
-                      value={selectedMenuCode}
-                      onChange={(e) => setSelectedMenuCode(e.target.value)}
-                      className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs font-medium text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                    >
-                      {menus.map((m) => (
-                        <option key={m.code} value={m.code}>
-                          {m.name} ({formatRp(m.base_price_rp)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <span className="text-xs font-medium text-slate-700">Sales Channel</span>
-                    <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                      {CHANNEL_OPTIONS.map((ch) => (
-                        <button
-                          key={ch.value}
-                          type="button"
-                          onClick={() => setChannel(ch.value)}
-                          className={cn(
-                            'rounded-[10px] border px-3 py-2 text-left text-xs transition',
-                            channel === ch.value
-                              ? 'border-[#043FA5] bg-[#EEF5FF] font-semibold text-[#043FA5]'
-                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                          )}
-                        >
-                          <span className="block">{ch.label}</span>
-                          <span className="text-[10.5px] text-slate-500">Fee {ch.fee}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between text-xs">
-                      <span className="font-medium text-slate-700">Ingredient Cost Shock</span>
-                      <span className="font-semibold tabular-nums text-[#043FA5]">
-                        {costShockPct > 0 ? `+${costShockPct}%` : `${costShockPct}%`}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={-20}
-                      max={60}
-                      step={5}
-                      value={costShockPct}
-                      onChange={(e) => setCostShockPct(Number(e.target.value))}
-                      className="mt-1.5 w-full accent-[#043FA5]"
-                    />
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between text-xs">
-                      <span className="font-medium text-slate-700">Selling Price Adjustment</span>
-                      <span className="font-semibold tabular-nums text-[#043FA5]">
-                        {priceChangePct > 0 ? `+${priceChangePct}%` : `${priceChangePct}%`}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={-20}
-                      max={40}
-                      step={5}
-                      value={priceChangePct}
-                      onChange={(e) => setPriceChangePct(Number(e.target.value))}
-                      className="mt-1.5 w-full accent-[#043FA5]"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="whatif-voucher" className="text-xs font-medium text-slate-700">
-                      Extra Voucher Discount (Rp)
-                    </label>
-                    <input
-                      id="whatif-voucher"
-                      type="number"
-                      min={0}
-                      step={500}
-                      value={voucherRp}
-                      onChange={(e) => setVoucherRp(Math.max(0, Number(e.target.value) || 0))}
-                      className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs tabular-nums text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-              )}
-            </section>
-
-            {/* Results & Sensitivity Curve */}
-            <section className="space-y-4 rounded-[16px] border border-slate-200/80 bg-white p-5 lg:col-span-7">
-              {activeWhatIf ? (
+            <Card title="Promo aktif">
+              {!hasRules ? (
                 <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-[15px] font-semibold text-slate-900">
-                        Profit Sensitivity Curve: {activeWhatIf.menuName}
-                      </h2>
-                      <p className="text-[11.5px] text-slate-500">
-                        Elasticity {activeWhatIf.elasticityUsed} · Channel fee{' '}
-                        {activeWhatIf.commissionRatePct}% · Break-even:{' '}
-                        <strong className="text-slate-800">
-                          {formatRp(activeWhatIf.simulated.breakevenPriceRp)}
-                        </strong>
-                      </p>
-                    </div>
-                    <span className="rounded-md border border-[#C7DCFA] bg-[#EEF5FF] px-2.5 py-1 text-[11px] font-semibold text-[#043FA5]">
-                      Optimal Price: {formatRp(activeWhatIf.optimalPoint.priceRp)}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-3">
-                      <p className="text-[10.5px] font-medium text-slate-500">Simulated Price</p>
-                      <p className="mt-1 text-sm font-semibold tabular-nums text-[#043FA5]">
-                        {formatRp(activeWhatIf.simulated.grossPriceRp)}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-3">
-                      <p className="text-[10.5px] font-medium text-slate-500">Margin / Serving</p>
-                      <p
-                        className={cn(
-                          'mt-1 text-sm font-semibold tabular-nums',
-                          activeWhatIf.simulated.unitCmRp >= 0
-                            ? 'text-emerald-700'
-                            : 'text-rose-600'
-                        )}
-                      >
-                        {formatRp(activeWhatIf.simulated.unitCmRp)} (
-                        {formatPct(activeWhatIf.simulated.unitCmPct)})
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-3">
-                      <p className="text-[10.5px] font-medium text-slate-500">Est. Daily Profit</p>
-                      <p className="mt-1 text-sm font-semibold tabular-nums text-slate-900">
-                        {formatRp(activeWhatIf.simulated.dailyProfitRp)}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-3">
-                      <p className="text-[10.5px] font-medium text-slate-500">Delta vs Baseline</p>
-                      <p
-                        className={cn(
-                          'mt-1 text-sm font-semibold tabular-nums',
-                          activeWhatIf.simulated.deltaDailyProfitRp >= 0
-                            ? 'text-emerald-700'
-                            : 'text-rose-600'
-                        )}
-                      >
-                        {formatSignedRp(activeWhatIf.simulated.deltaDailyProfitRp)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="h-60 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={activeWhatIf.sensitivityCurve}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                        <XAxis
-                          dataKey="priceRp"
-                          tick={{ fontSize: 11, fill: '#64748B' }}
-                          tickFormatter={(v) => `${Math.round(Number(v) / 1000)}k`}
-                        />
-                        <YAxis
-                          tick={{ fontSize: 11, fill: '#64748B' }}
-                          tickFormatter={(v) => `${Math.round(Number(v) / 1000)}k`}
-                        />
-                        <Tooltip
-                          formatter={(val: number) => [formatRp(val), 'Est. Daily Profit']}
-                          labelFormatter={(l) => `Selling Price: ${formatRp(Number(l))}`}
-                        />
-                        <Area
-                          type="monotone"
-                          dataKey="projectedDailyProfitRp"
-                          stroke="#043FA5"
-                          fill="#9EC1EB"
-                          fillOpacity={0.3}
-                          strokeWidth={2}
-                          isAnimationActive={false}
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
+                  <p className="mt-4 n-card-sub">
+                    Belum ada promo aktif. Tinjau dan setujui usulan di Strategi AI untuk mulai.
+                  </p>
+                  <Link to="/agent" className="n-btn-primary mt-5 w-full">
+                    Strategi AI
+                  </Link>
                 </>
               ) : (
-                <Skeleton className="h-64 w-full rounded-xl" />
+                <>
+                  <p className="mt-3 n-card-sub">Jeda atau lanjutkan promo yang tampil di /toko/{store?.slug}.</p>
+                  <div className="mt-4">
+                    {ops.promo_rules.map((p) =>
+                      ruleRow({
+                        key: `promo-${p.id}`,
+                        kind: 'promo',
+                        id: p.id,
+                        title: p.title,
+                        status: p.status,
+                        detail: `Diskon ${formatRp(p.discount_amount_rp)} · ${formatHourRange(p.active_start_hour, p.active_end_hour)}`,
+                        canToggle: true,
+                      })
+                    )}
+                    {ops.upsell_rules.map((u) =>
+                      ruleRow({
+                        key: `upsell-${u.id}`,
+                        kind: 'upsell',
+                        id: u.id,
+                        title: u.title,
+                        status: u.status,
+                        detail: `${formatRp(u.promo_price_rp)} · Kuota ${u.used_quota}/${u.max_quota} · ${formatHourRange(u.active_start_hour, u.active_end_hour)}`,
+                        canToggle: u.status !== 'EXHAUSTED',
+                      })
+                    )}
+                  </div>
+                </>
               )}
-            </section>
-          </div>
-        </Reveal>
-      ) : (
-        ops && (
-          <Reveal key="ml">
-            <div className="space-y-5">
-              {/* Local ML Engine Summary Banner */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[#C7DCFA] bg-[#EEF5FF] px-5 py-4 text-[#043FA5]">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide">
-                    {ops.ml_telemetry.engineLabel}
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-700">
-                    All 7-day demand forecasts, Z-Score/MAD anomaly scans, and market basket lift rules execute locally with zero LLM token overhead.
-                  </p>
+            </Card>
+
+            <Card
+              title="Transaksi terbaru"
+              subtitle="Pesanan dari halaman toko dan transaksi impor kasir."
+            >
+              {ops.recent_orders.length === 0 ? (
+                <p className="mt-4 n-card-sub">Belum ada transaksi tercatat.</p>
+              ) : (
+                <div className="mt-5 max-h-[640px] overflow-y-auto pr-1">
+                  {ops.recent_orders.map((o) => (
+                    <div key={o.id} className="border-t border-n-line py-4">
+                      <div className="flex items-baseline justify-between gap-3 text-[13px] font-bold text-n-navy">
+                        <span className="truncate">{o.receipt_id}</span>
+                        <span className="shrink-0 tabular-nums">{formatRp(o.total_net_rp)}</span>
+                      </div>
+                      <p className="mt-2.5 text-[14px] text-n-muted">
+                        {new Date(o.ordered_at).toLocaleString('id-ID', {
+                          day: 'numeric',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                        <span className="mx-2.5">·</span>
+                        {formatSalesChannel(o.sales_channel)}
+                      </p>
+                      <p className="mt-2 text-[14px] leading-[18px] text-n-muted">
+                        {o.items.map((it) => `${it.qty}× ${it.menu_name}`).join(', ')}
+                      </p>
+                    </div>
+                  ))}
                 </div>
-                <span className="shrink-0 rounded-md bg-white px-3 py-1 text-xs font-semibold tabular-nums text-[#043FA5]">
-                  {ops.ml_telemetry.computeMs} ms · Rp0 LLM
+              )}
+            </Card>
+          </div>
+
+          <Card dark title="Omzet 25 pesanan terakhir" className="lg:sticky lg:top-6">
+            <p className="mt-5 text-[30px] font-extrabold leading-9 tracking-[-0.03em] tabular-nums text-n-mint">
+              {formatRp(revenue)}
+            </p>
+            <div className="mt-5">
+              <div className="flex items-center justify-between border-t border-white/80 py-[13px] text-[13px] font-bold">
+                <span>Promo aktif</span>
+                <span className="tabular-nums">{activeRules}</span>
+              </div>
+              <div className="flex items-center justify-between border-t border-white/80 py-[13px] text-[13px] font-bold">
+                <span>Promo terpakai</span>
+                <span className="tabular-nums">
+                  {ops.upsell_rules.reduce((s, u) => s + u.used_quota, 0)} / {ops.upsell_rules.reduce((s, u) => s + u.max_quota, 0)}
                 </span>
               </div>
-
-              <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-                {/* Holt-Winters 7-Day Forecast Table */}
-                <section className="rounded-[16px] border border-slate-200/80 bg-white p-5 lg:col-span-7">
-                  <h2 className="text-[15px] font-semibold text-slate-900">
-                    7-Day Ingredient Demand Forecast (Holt-Winters)
-                  </h2>
-                  {ops.ml_telemetry.forecasts.length === 0 ? (
-                    <p className="mt-4 text-xs text-slate-500">No ingredients available to forecast yet.</p>
-                  ) : (
-                    <div className="mt-3 overflow-x-auto">
-                      <table className="w-full min-w-[520px] text-xs tabular-nums">
-                        <thead className="border-b border-slate-200 text-[11px] text-slate-500">
-                          <tr>
-                            <th className="py-2 text-left font-medium">Ingredient</th>
-                            <th className="py-2 text-right font-medium">7-Day Demand</th>
-                            <th className="py-2 text-right font-medium">Forecast DOI</th>
-                            <th className="py-2 text-right font-medium">Trend</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {ops.ml_telemetry.forecasts.map((f) => (
-                            <tr key={f.ingredientCode}>
-                              <td className="py-2.5">
-                                <p className="font-medium text-slate-900">{f.ingredientName}</p>
-                                <p className="text-[10.5px] text-slate-400">
-                                  Stock {formatQty(f.currentUsableQty, f.unit)} · Weekend factor{' '}
-                                  {f.weekendMultiplier}×
-                                </p>
-                              </td>
-                              <td className="py-2.5 text-right font-medium text-slate-800">
-                                {formatQty(f.forecastNext7DaysTotal, f.unit)}
-                              </td>
-                              <td className="py-2.5 text-right font-semibold text-[#043FA5]">
-                                {f.forecastedDoiDays >= 90 ? '90+ d' : `${f.forecastedDoiDays} d`}
-                              </td>
-                              <td className="py-2.5 text-right">
-                                <span
-                                  className={cn(
-                                    'rounded-md px-2 py-0.5 text-[10.5px] font-medium',
-                                    f.trendDirection === 'NAIK'
-                                      ? 'bg-emerald-50 text-emerald-700'
-                                      : f.trendDirection === 'TURUN'
-                                        ? 'bg-amber-50 text-amber-800'
-                                        : 'bg-slate-100 text-slate-600'
-                                  )}
-                                >
-                                  {formatStatusLabel(f.trendDirection)} ({f.trendSlopePct > 0 ? '+' : ''}
-                                  {f.trendSlopePct}%)
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </section>
-
-                {/* Market Basket Lift & Statistical Anomalies */}
-                <section className="space-y-4 rounded-[16px] border border-slate-200/80 bg-white p-5 lg:col-span-5">
-                  <div>
-                    <h2 className="text-[15px] font-semibold text-slate-900">
-                      Market Basket Association Mining (Lift)
-                    </h2>
-                    <p className="text-[12px] text-slate-500">
-                      Statistical pairing strength used to filter smart upsell candidates.
-                    </p>
-                  </div>
-                  {ops.ml_telemetry.basketRules.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      Not enough multi-item orders yet to compute basket lift.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {ops.ml_telemetry.basketRules.map((r) => (
-                        <div
-                          key={`${r.anchorCode}-${r.consequentCode}`}
-                          className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 text-xs"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="font-medium text-slate-900">
-                              {r.anchorName} → {r.consequentName}
-                            </p>
-                            <span className="shrink-0 font-mono text-[11px] font-semibold text-[#043FA5]">
-                              Lift {r.lift}×
-                            </span>
-                          </div>
-                          <p className="mt-1 text-[11px] tabular-nums text-slate-500">
-                            Confidence {formatPct(r.confidencePct)} · Support {formatPct(r.supportPct)} ·{' '}
-                            {r.coOrders} co-orders
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="border-t border-slate-100 pt-3">
-                    <h3 className="text-xs font-semibold text-slate-900">
-                      Statistical Anomaly Detector (Z-Score &amp; MAD)
-                    </h3>
-                    <div className="mt-2 space-y-2">
-                      {ops.ml_telemetry.anomalies.map((a) => (
-                        <div
-                          key={a.metric}
-                          className="flex items-center justify-between rounded-lg border border-slate-100 bg-[#F8FAFC] px-3 py-2 text-xs tabular-nums"
-                        >
-                          <div>
-                            <p className="font-medium text-slate-800">{a.metric}</p>
-                            <p className="text-[10.5px] text-slate-500">
-                              Z={a.zScore} · MAD={a.madScore}
-                            </p>
-                          </div>
-                          <span
-                            className={cn(
-                              'rounded-md px-2 py-0.5 text-[10.5px] font-medium',
-                              a.severity === 'ANOMALY'
-                                ? 'bg-rose-50 text-rose-700'
-                                : a.severity === 'WATCH'
-                                  ? 'bg-amber-50 text-amber-800'
-                                  : 'bg-emerald-50 text-emerald-700'
-                            )}
-                          >
-                            {formatStatusLabel(a.severity)} ({a.anomalyScore}/100)
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </section>
-              </div>
             </div>
-          </Reveal>
-        )
-      )}
+            <Link to="/evaluations" className="n-btn mt-1 w-full bg-n-mint text-n-navy hover:bg-white">
+              Lihat Evaluasi
+            </Link>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------- What-If simulator (D21) ---------- */
+  if (tab === 'whatif') {
+    const curve = activeWhatIf?.sensitivityCurve ?? [];
+    const profits = curve.map((p) => p.projectedDailyProfitRp);
+    const maxProfit = Math.max(1, ...profits);
+    const minProfit = Math.min(0, ...profits);
+    const optimalPrice = activeWhatIf?.optimalPoint.priceRp;
+    const prices = curve.map((p) => p.priceRp);
+    const minPrice = Math.min(...prices);
+    const maxPrice = Math.max(...prices);
+    const simulatedPrice = activeWhatIf?.simulated.grossPriceRp ?? 0;
+    const simulatedPos = maxPrice > minPrice ? ((simulatedPrice - minPrice) / (maxPrice - minPrice)) * 100 : 50;
+
+    return (
+      <div className="space-y-5">
+        {header}
+        {menus.length === 0 && !catalogQuery.isLoading ? (
+          <Card title="Simulasi harga" subtitle="Tambahkan menu di Katalog terlebih dahulu untuk menjalankan simulasi.">
+            <Link to="/catalog?tab=menus" className="n-btn-primary mt-5 w-full">
+              Katalog &amp; Stok
+            </Link>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,609fr)_minmax(0,479fr)]">
+            <Card title={activeWhatIf ? `Laba per harga jual · ${activeWhatIf.menuName}` : 'Laba per harga jual'}>
+              {activeWhatIf ? (
+                <>
+                  <p className="mt-4 n-card-sub tabular-nums">
+                    Elastisitas {activeWhatIf.elasticityUsed} · Biaya {activeWhatIf.commissionRatePct}% · Titik impas{' '}
+                    {formatRp(activeWhatIf.simulated.breakevenPriceRp)}
+                  </p>
+                  <div className="mt-5 flex h-[120px] items-end gap-1.5" role="img" aria-label="Kurva laba harian per harga jual">
+                    {curve.map((p) => {
+                      const isOptimal = p.priceRp === optimalPrice;
+                      const h = ((p.projectedDailyProfitRp - minProfit) / (maxProfit - minProfit || 1)) * 100;
+                      return (
+                        <div
+                          key={p.priceRp}
+                          className={cn(
+                            'flex-1 rounded-t-[4px] transition-[height] duration-300',
+                            isOptimal ? 'bg-n-royal' : p.projectedDailyProfitRp < 0 ? 'bg-n-danger-bg' : 'bg-[#AFC2FF]'
+                          )}
+                          style={{ height: `${Math.max(6, h)}%` }}
+                          title={`${formatRp(p.priceRp)} · laba harian ${formatRp(p.projectedDailyProfitRp)}`}
+                        />
+                      );
+                    })}
+                  </div>
+                  <p className="mt-5 text-[14px] font-bold tabular-nums text-n-success">
+                    Harga optimal {formatRp(activeWhatIf.optimalPoint.priceRp)}
+                  </p>
+                  <p className="mt-5 text-[13px] font-bold tabular-nums text-n-navy">
+                    Harga uji<span className="ml-2.5">{formatRp(simulatedPrice)}</span>
+                  </p>
+                  <ProgressBar value={simulatedPos} className="mt-3 bg-n-soft" />
+                  <div className="mt-4 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPriceChangePct(0)}
+                      className="n-btn-soft tabular-nums"
+                      title="Kembali ke harga jual saat ini"
+                    >
+                      {formatRp(selectedMenu?.base_price_rp ?? simulatedPrice)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={applyOptimalPrice}
+                      className="n-btn-primary tabular-nums"
+                      title="Simulasikan dengan harga optimal"
+                    >
+                      {formatRp(activeWhatIf.optimalPoint.priceRp)}
+                    </button>
+                  </div>
+                </>
+              ) : whatIfQuery.isError ? (
+                <p className="mt-4 text-[14px] font-bold text-n-danger">Simulasi belum bisa dihitung. Coba pilih menu lain.</p>
+              ) : (
+                <Skeleton className="mt-5 h-56 w-full rounded-tile" />
+              )}
+            </Card>
+
+            <Card title="Simulasi harga">
+              <div className="mt-5 space-y-4">
+                <Field label="Menu" htmlFor="whatif-menu">
+                  <select
+                    id="whatif-menu"
+                    value={selectedMenuCode}
+                    onChange={(e) => setSelectedMenuCode(e.target.value)}
+                    className="n-input"
+                  >
+                    {menus.map((m) => (
+                      <option key={m.code} value={m.code}>
+                        {m.name} ({formatRp(m.base_price_rp)})
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Kanal" htmlFor="whatif-channel">
+                  <select
+                    id="whatif-channel"
+                    value={channel}
+                    onChange={(e) => setChannel(e.target.value as ChannelKey)}
+                    className="n-input"
+                  >
+                    {CHANNEL_OPTIONS.map((ch) => (
+                      <option key={ch.value} value={ch.value}>
+                        {ch.label} (biaya {ch.fee})
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field
+                  label="Kenaikan biaya bahan"
+                  htmlFor="whatif-cost"
+                  aside={<span className="text-[13px] font-bold tabular-nums text-n-royal">{signedPct(costShockPct)}</span>}
+                >
+                  <input
+                    id="whatif-cost"
+                    type="range"
+                    min={-20}
+                    max={60}
+                    step={5}
+                    value={costShockPct}
+                    onChange={(e) => setCostShockPct(Number(e.target.value))}
+                    className="w-full accent-n-royal"
+                  />
+                </Field>
+                <Field
+                  label="Penyesuaian harga jual"
+                  htmlFor="whatif-price"
+                  aside={<span className="text-[13px] font-bold tabular-nums text-n-royal">{signedPct(priceChangePct)}</span>}
+                >
+                  <input
+                    id="whatif-price"
+                    type="range"
+                    min={PRICE_MIN}
+                    max={PRICE_MAX}
+                    step={5}
+                    value={priceChangePct}
+                    onChange={(e) => setPriceChangePct(Number(e.target.value))}
+                    className="w-full accent-n-royal"
+                  />
+                </Field>
+                <Field label="Voucher tambahan (Rp)" htmlFor="whatif-voucher">
+                  <input
+                    id="whatif-voucher"
+                    type="number"
+                    min={0}
+                    step={500}
+                    value={voucherRp}
+                    onChange={(e) => setVoucherRp(Math.max(0, Number(e.target.value) || 0))}
+                    className="n-input tabular-nums"
+                  />
+                </Field>
+              </div>
+              {activeWhatIf && (
+                <div className="mt-5">
+                  <Row
+                    label="Margin per porsi"
+                    value={`${formatRp(activeWhatIf.simulated.unitCmRp)} (${formatPct(activeWhatIf.simulated.unitCmPct)})`}
+                    valueClassName={cn('tabular-nums', activeWhatIf.simulated.unitCmRp < 0 && 'text-n-danger')}
+                  />
+                  <Row
+                    label="Estimasi laba harian"
+                    value={formatRp(activeWhatIf.simulated.dailyProfitRp)}
+                    valueClassName="tabular-nums"
+                  />
+                  <p
+                    className={cn(
+                      'mt-1 text-[14px] font-bold tabular-nums',
+                      activeWhatIf.simulated.deltaDailyProfitRp >= 0 ? 'text-n-success' : 'text-n-danger'
+                    )}
+                  >
+                    Selisih dari kondisi awal<span className="ml-3.5">{formatSignedRp(activeWhatIf.simulated.deltaDailyProfitRp)}</span>
+                  </p>
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /* ---------- Local ML models (D22) ---------- */
+  const ml = ops.ml_telemetry;
+  const [topRule, ...otherRules] = ml.basketRules;
+
+  return (
+    <div className="space-y-5">
+      {header}
+      <HeroCard
+        eyebrow="Model ML lokal"
+        value={
+          <span className="tabular-nums">
+            {ml.computeMs} ms<span className="mx-3 sm:mx-6">·</span>Rp0 LLM
+          </span>
+        }
+        caption={
+          <>
+            Holt-Winters<span className="mx-3">/</span>Basket lift<span className="mx-3">/</span>Z-Score
+          </>
+        }
+        photo="barista"
+      />
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,609fr)_minmax(0,479fr)]">
+        <div className="space-y-5">
+          <Card title="Prakiraan 7 hari">
+            {ml.forecasts.length === 0 ? (
+              <p className="mt-4 n-card-sub">Belum ada bahan untuk diprakirakan.</p>
+            ) : (
+              <div className="mt-5">
+                {ml.forecasts.map((f) => (
+                  <div key={f.ingredientCode} className="n-row">
+                    <span className="min-w-0">
+                      <span className="block truncate">{f.ingredientName}</span>
+                      <span className="mt-1 block text-[12px] font-normal tabular-nums text-n-muted">
+                        Stok {formatQty(f.currentUsableQty, f.unit)} · Faktor akhir pekan {f.weekendMultiplier}× ·{' '}
+                        <span
+                          className={
+                            f.trendDirection === 'NAIK' ? 'text-n-success' : f.trendDirection === 'TURUN' ? 'text-n-warn' : undefined
+                          }
+                        >
+                          {formatStatusLabel(f.trendDirection)} ({f.trendSlopePct > 0 ? '+' : ''}
+                          {f.trendSlopePct}%)
+                        </span>
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right tabular-nums">
+                      <span className="block">{formatQty(f.forecastNext7DaysTotal, f.unit)}</span>
+                      <span className="mt-1 block text-[12px] font-normal text-n-muted">
+                        Sisa {f.forecastedDoiDays >= 90 ? '90+ hari' : `${f.forecastedDoiDays} hari`}
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card dark title="Pola belanja">
+            {!topRule ? (
+              <p className="mt-4 text-[14px] text-n-mist">Belum cukup pesanan multi-item untuk menghitung pola belanja.</p>
+            ) : (
+              <>
+                <p className="mt-4 text-[14px]">
+                  {topRule.anchorName} → {topRule.consequentName}
+                </p>
+                <p className="mt-4 text-[30px] font-extrabold leading-9 tracking-[-0.03em] tabular-nums text-n-mint">
+                  {topRule.lift}×
+                </p>
+                <p className="mt-3 text-[14px] tabular-nums">
+                  Keyakinan {formatPct(topRule.confidencePct)} · Dukungan {formatPct(topRule.supportPct)} · {topRule.coOrders}{' '}
+                  pesanan bersama
+                </p>
+                {otherRules.length > 0 && (
+                  <div className="mt-5">
+                    {otherRules.map((r) => (
+                      <div
+                        key={`${r.anchorCode}-${r.consequentCode}`}
+                        className="flex items-center justify-between gap-3 border-t border-n-rule py-3 text-[13px]"
+                      >
+                        <span className="min-w-0 truncate text-n-mist">
+                          {r.anchorName} → {r.consequentName}
+                        </span>
+                        <span className="shrink-0 font-bold tabular-nums text-n-mint">{r.lift}×</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </Card>
+        </div>
+
+        <Card title="Deteksi anomali">
+          {ml.anomalies.length === 0 ? (
+            <p className="mt-4 n-card-sub">Belum ada metrik yang dipantau.</p>
+          ) : (
+            <div className="mt-2">
+              {ml.anomalies.map((a, idx) => {
+                const tone = a.severity === 'ANOMALY' ? 'danger' : a.severity === 'WATCH' ? 'warn' : 'success';
+                const maxVal = Math.max(Math.abs(a.latestValue), Math.abs(a.mean), 1);
+                return (
+                  <div key={a.metric} className={cn('py-4', idx > 0 && 'border-t border-n-line')}>
+                    <p
+                      className={cn(
+                        'text-[14px] font-bold tabular-nums',
+                        tone === 'danger' ? 'text-n-danger' : tone === 'warn' ? 'text-n-warn' : 'text-n-success'
+                      )}
+                    >
+                      {formatStatusLabel(a.severity)} ({a.anomalyScore}/100)
+                    </p>
+                    <p className="mt-2 text-[14px] text-n-muted">{a.metric}</p>
+                    <div className="mt-3 space-y-2 text-[12px] tabular-nums text-n-muted">
+                      <div className="grid grid-cols-[72px_1fr] items-center gap-3">
+                        <span>Rata-rata</span>
+                        <div className="h-5 rounded-[4px] bg-[#AFC2FF]" style={{ width: `${Math.max(4, (Math.abs(a.mean) / maxVal) * 100)}%` }} />
+                      </div>
+                      <div className="grid grid-cols-[72px_1fr] items-center gap-3">
+                        <span>Terbaru</span>
+                        <div className="h-5 rounded-[4px] bg-n-royal" style={{ width: `${Math.max(4, (Math.abs(a.latestValue) / maxVal) * 100)}%` }} />
+                      </div>
+                    </div>
+                    <p className="mt-2.5 text-[12px] tabular-nums text-n-faint">
+                      Z={a.zScore} · MAD={a.madScore}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      </div>
     </div>
   );
 }

@@ -42,7 +42,7 @@
 
 Seluruh angka di bawah diverifikasi dengan **toleransi `Rp0`** (bilangan bulat Rupiah) dan `±0,01%` untuk persentase.
 
-### `TC-ECON-01` — *Golden Benchmark* Mode 2 (*Fixture* Terisolasi 2 Menu Bersusu)
+### `TC-ECON-01` · *Golden Benchmark* Mode 2 (*Fixture* Terisolasi 2 Menu Bersusu)
 * **Setup (*Fixture* Terpisah dari Mode 1):**
   * Susu segar (`ING-01`): `Rp20/ml` (`Rp20.000/L`), stok layak pakai `20.000 ml` (`20,0 L`), **`DTE = 1 hari`**.
   * **Menu A (`M01` Es Kopi Susu Aren):** harga `Rp20.000`, HPP `Rp14.000` (`150 ml` susu `Rp3.000` + `Rp11.000` lain-lain), CM **`Rp6.000`**, volume `80 cup/hari` (`12,0 L`), efisiensi **`Rp40.000 CM/L`**, total CM harian = `Rp480.000`.
@@ -56,7 +56,7 @@ Seluruh angka di bawah diverifikasi dengan **toleransi `Rp0`** (bilangan bulat R
   * **Moderat 20% (`16 porsi`, `2,4 L` terselamatkan, sisa waste `3,6 L` = `Rp72.000`):** **`Rp486.000`** (`+Rp56.000` / `+13,02%`).
   * **Optimis 40% (`32 porsi`, `4,8 L` terselamatkan, sisa waste `1,2 L` = `Rp24.000`):** **`Rp542.000`** (`+Rp112.000` / `+26,05%`).
 
-### `TC-ECON-02` — Dataset Penuh 12 Menu (*Demo Live* Mode 2)
+### `TC-ECON-02` · Dataset Penuh 12 Menu (*Demo Live* Mode 2)
 * **Setup:** Panggil `POST /api/presets/mode_2_overstock/load`. Dataset penuh mencakup `M01` (`12,0 L`), `M02` (`2,0 L`), `M06` Roti Bakar Susu (`0,5 L`), dan `M07` Matcha Latte (`1,5 L`).
 * ***Assertion* Wajib:**
   * Total pemakaian normal susu = **`16,0 L/hari`**.
@@ -65,7 +65,7 @@ Seluruh angka di bawah diverifikasi dengan **toleransi `Rp0`** (bilangan bulat R
   * Delta laba bersih absolut identik dengan benchmark: **`+Rp28.000` (10%)**, **`+Rp56.000` (20%)**, **`+Rp112.000` (40%)**; persentase *uplift* otomatis dihitung terhadap *baseline* laba seluruh menu susu aktif.
   * Pengurangan *waste* susu pada skenario 40% = **`80,0%`** (`4,8 L / 6,0 L`).
 
-### `TC-ECON-03` — Skenario Voucher Mode 1 & Komisi *Sales Channel*
+### `TC-ECON-03` · Skenario Voucher Mode 1 & Komisi *Sales Channel*
 * **Kasus A (Demo `DIRECT_WEB`, komisi `0%`, `packaging_included_in_hpp = true`):**
   * Input: `ING-01` naik `Rp20/ml → Rp24/ml` (`Rp24.000/L`), voucher `Rp4.800` pada `M01`.
   * Expected: `net_price_rp = 15200`, `hpp_rp = 14600` (`14000 + 150 × 4`), `cm_rp = 600`, `cm_pct = 3.95`, biaya kemasan **tidak** dikurangkan dua kali.
@@ -75,19 +75,19 @@ Seluruh angka di bawah diverifikasi dengan **toleransi `Rp0`** (bilangan bulat R
 * **Kasus C (`packaging_included_in_hpp = false`):**
   * Pastikan `packaging_cost_rp` dikurangkan tepat **1 kali** dari CM.
 
-### `TC-ECON-04` — *Pricing Floor* Normal vs Darurat & *Food Safety* (`DTE <= 0`)
+### `TC-ECON-04` · *Pricing Floor* Normal vs Darurat & *Food Safety* (`DTE <= 0`)
 
 | Kasus | `DTE` | `full_hpp_rp` | `new_cost_rp` | `promo_price_rp` | Expected Result |
 |---|---|---|---|---|---|
-| Normal — harga di bawah/sama HPP | `5 hari` | `4.500` | `1.500` | `4.500` | **DITOLAK** (`BELOW_NORMAL_FLOOR`) |
-| Normal — harga di atas HPP | `5 hari` | `4.500` | `1.500` | `5.000` | **LOLOS** |
-| Darurat — di atas biaya baru (< HPP penuh) | `1 hari` | `4.500` | `1.500` | `4.000` | **LOLOS** (`EMERGENCY_DTE_LE_2`) |
-| Darurat — di bawah/sama biaya baru | `2 hari` | `4.500` | `1.500` | `1.500` | **DITOLAK** (`BELOW_EMERGENCY_FLOOR`) |
+| Normal, harga di bawah/sama HPP | `5 hari` | `4.500` | `1.500` | `4.500` | **DITOLAK** (`BELOW_NORMAL_FLOOR`) |
+| Normal, harga di atas HPP | `5 hari` | `4.500` | `1.500` | `5.000` | **LOLOS** |
+| Darurat, di atas biaya baru (< HPP penuh) | `1 hari` | `4.500` | `1.500` | `4.000` | **LOLOS** (`EMERGENCY_DTE_LE_2`) |
+| Darurat, di bawah/sama biaya baru | `2 hari` | `4.500` | `1.500` | `1.500` | **DITOLAK** (`BELOW_EMERGENCY_FLOOR`) |
 | Kedaluwarsa (*Food Safety*) | `0` atau `-1` | `4.500` | `1.500` | `5.000` | **BLOKIR MUTLAK** (`EXPIRED_BLOCKED`) |
 
-### `TC-ECON-05` — Aturan 70% Kasavana-Smith, *Traffic Driver* & Mode Produksi `PRE_BATCHED`
+### `TC-ECON-05` · Aturan 70% Kasavana-Smith, *Traffic Driver* & Mode Produksi `PRE_BATCHED`
 * **Kasavana-Smith:** Dengan `12` menu aktif, pastikan `pop_threshold_pct == 5.83`. Menu dengan `mix_pct = 6.0` → populer; `5.5` → kurang populer.
-* ***Traffic Driver* (Negatif — anti salah klasifikasi menu kecil):** Menu dengan `co_purchase_rate = 60%`, `order_penetration_rate = 10%` (`< 25%`), `new_cust_basket_share = 20%` (`< 50%`) → **wajib** `is_traffic_driver = false`.
+* ***Traffic Driver* (Negatif, anti salah klasifikasi menu kecil):** Menu dengan `co_purchase_rate = 60%`, `order_penetration_rate = 10%` (`< 25%`), `new_cust_basket_share = 20%` (`< 50%`) → **wajib** `is_traffic_driver = false`.
 * **Produksi `PRE_BATCHED`:** Bila `M03` diset `PRE_BATCHED` (`max_quota = 40`, terjual `32`, sisa tak terjual `8 porsi`), biaya porsi terbuang `8 × Rp1.500 = Rp12.000` wajib dikurangkan sehingga total laba skenario 40% menjadi `Rp542.000 - Rp12.000 = Rp530.000`.
 
 ---
@@ -226,15 +226,15 @@ WHERE expires_at <= NOW() AND status = 'AVAILABLE';
 
 | Waktu | Durasi | Segmen & Aksi Layar | Poin Penjurian yang Wajib Terlihat |
 |---|---|---|---|
-| `0:00–0:15` | 15 dtk | **Pembukaan & Konteks Dashboard** — tampilkan *0-click Demo Workspace* (Radar Stok DOI/DTE & Matriks 4 Kuadran Kasavana-Smith `5,83%`). | 1 Pelanggan Utama (UMKM F&B), 3 masalah inti, UI bersih tanpa login. |
-| `0:15–0:55` | 40 dtk | **Mode 1 (*Cost-Spike*)** — ketik *"Harga susu naik jadi Rp24.000/L"* (atau tekan Preset Mode 1) → lihat *Agent Trace* berjalan (*tool calling*) → tunjukkan `M01` *Traffic Driver* `64%`, `CM Rp600 (3,95%)`, ditolak *Roti Bakar Susu* & *Matcha Latte*, lolos *Butter Croissant* & *Extra Shot* → *Approve*. | *Tool calling*, penalaran adaptif, *anti-cannibalization*, gerbang HITL. |
-| `0:55–1:45` | 50 dtk | **Mode 2 (*Overstock Clearance*) + *Storefront*** — klik *Preset Mode 2* (`22,0 L`, `DTE = 1`, surplus `6,0 L` / `Rp120.000`) → sorot penolakan *Choco Milkshake*, pilihan *Mini Milk Pudding* `+Rp5.000`, kuota `40`, perluasan jam *All-Day*, proyeksi `10% / 20% / 40%` (`+Rp28rb / +Rp56rb / +Rp112rb`) → lakukan **cek stok fisik 1 menit** → klik *Approve* → pindah ke **Mock Storefront** → tambahkan *Es Kopi Susu Aren* → tunjukkan *smart upsell drawer* `Sisa 40/40` → *checkout* → kuota turun jadi **`39/40`**. | *Beyond text generation*, *pricing floor* darurat, *zero math hallucination*, aksi nyata & kuota atomik. |
-| `1:45–2:05` | 20 dtk | **Evaluasi Hari+3 (Simulasi) & Kontrol Jam** — buka tab Evaluasi Hari+3 (sorot badge **Data Simulasi**) & tunjukkan sekilas kontrol simulasi jam `09:00` vs `15:00`. | *Closed-loop evaluation*, transparansi data simulasi. |
-| `2:05–2:15` | 10 dtk | **Penutup** — kembali ke panel audit ringkas (`tool_output_tokens <= 2.500`), ringkas dampak & tutup singkat. | Efisiensi API AI & kesiapan produksi. |
+| `0:00–0:15` | 15 dtk | **Pembukaan & Konteks Dashboard**: tampilkan *0-click Demo Workspace* (Radar Stok DOI/DTE & Matriks 4 Kuadran Kasavana-Smith `5,83%`). | 1 Pelanggan Utama (UMKM F&B), 3 masalah inti, UI bersih tanpa login. |
+| `0:15–0:55` | 40 dtk | **Mode 1 (*Cost-Spike*)**: ketik *"Harga susu naik jadi Rp24.000/L"* (atau tekan Preset Mode 1) → lihat *Agent Trace* berjalan (*tool calling*) → tunjukkan `M01` *Traffic Driver* `64%`, `CM Rp600 (3,95%)`, ditolak *Roti Bakar Susu* & *Matcha Latte*, lolos *Butter Croissant* & *Extra Shot* → *Approve*. | *Tool calling*, penalaran adaptif, *anti-cannibalization*, gerbang HITL. |
+| `0:55–1:45` | 50 dtk | **Mode 2 (*Overstock Clearance*) + *Storefront***: klik *Preset Mode 2* (`22,0 L`, `DTE = 1`, surplus `6,0 L` / `Rp120.000`) → sorot penolakan *Choco Milkshake*, pilihan *Mini Milk Pudding* `+Rp5.000`, kuota `40`, perluasan jam *All-Day*, proyeksi `10% / 20% / 40%` (`+Rp28rb / +Rp56rb / +Rp112rb`) → lakukan **cek stok fisik 1 menit** → klik *Approve* → pindah ke **Mock Storefront** → tambahkan *Es Kopi Susu Aren* → tunjukkan *smart upsell drawer* `Sisa 40/40` → *checkout* → kuota turun jadi **`39/40`**. | *Beyond text generation*, *pricing floor* darurat, *zero math hallucination*, aksi nyata & kuota atomik. |
+| `1:45–2:05` | 20 dtk | **Evaluasi Hari+3 (Simulasi) & Kontrol Jam**: buka tab Evaluasi Hari+3 (sorot badge **Data Simulasi**) & tunjukkan sekilas kontrol simulasi jam `09:00` vs `15:00`. | *Closed-loop evaluation*, transparansi data simulasi. |
+| `2:05–2:15` | 10 dtk | **Penutup**: kembali ke panel audit ringkas (`tool_output_tokens <= 2.500`), ringkas dampak & tutup singkat. | Efisiensi API AI & kesiapan produksi. |
 
 *(Tips rekaman 1-take: jalankan 1× `Reset Demo` + pemanasan server 2 menit sebelum mulai merekam agar tidak ada cold-start Railway/Render.)*
 
-### 7.2 *Pre-Flight Checklist* — Sebelum Submission & *Code Freeze* (**6 Januari 2027, 23.59 WIB**)
+### 7.2 *Pre-Flight Checklist* · Sebelum Submission & *Code Freeze* (**6 Januari 2027, 23.59 WIB**)
 
 **Kesiapan Teknis:**
 - [ ] Seluruh `unit test` (`TC-ECON-01..05`), `integration test`, & query integritas (`TC-DATA-01..07`) **LULUS 100%**.
@@ -247,15 +247,15 @@ WHERE expires_at <= NOW() AND status = 'AVAILABLE';
 **Kelengkapan Berkas Resmi (Guidebook hal. 16–20, 25):**
 - [ ] **Proposal Teknis** (`SoftDev_Nama Tim_Nama Ketua Tim_Proposal.pdf`, ≤ 10 MB): A4, *Times New Roman* 14/12, spasi 1,5, *justified*, margin 4-3-3-3 cm, maks. 10 hal isi + 1 hal Daftar Pustaka IEEE + 5 hal Lampiran (3–6 screenshot). **Semua link sumber kompetitor sudah terverifikasi.**
 - [ ] **Poster Karya** (`SoftDev_Nama Tim_Nama Ketua Tim_Poster.png/jpg`, ≤ 5 MB): vertikal **4:5**, **`1080×1350 px`**, **QR Code** diuji scan dari HP langsung membuka preview tanpa login.
-- [ ] **Surat Pernyataan Orisinalitas** (`SoftDev_Nama Tim_Nama Ketua Tim_Orisinalitas.pdf`, ≤ 2 MB): template resmi, tanda tangan + meterai, **memuat deklarasi penggunaan alat bantu AI** (*wajib — tanpa deklarasi = diskualifikasi*).
+- [ ] **Surat Pernyataan Orisinalitas** (`SoftDev_Nama Tim_Nama Ketua Tim_Orisinalitas.pdf`, ≤ 2 MB): template resmi, tanda tangan + meterai, **memuat deklarasi penggunaan alat bantu AI** (*wajib, tanpa deklarasi = diskualifikasi*).
 - [ ] **Video Demonstrasi**: **`90 dtk – 3 mnt`**, ≥ 720p, *1-take* tanpa potongan *error*, diunggah YouTube *Unlisted* atau GDrive *Anyone with the link can view*.
 - [ ] **Submit di Dashboard Peserta (`league.gdgocipb.com`) minimal 3 jam sebelum pukul 23.59 WIB** (terlambat 1 menit = ditolak sistem).
 
-### 7.3 *Pre-Flight Checklist* — Sebelum *Live Demo Final* (**17 Januari 2027**)
+### 7.3 *Pre-Flight Checklist* · Sebelum *Live Demo Final* (**17 Januari 2027**)
 
 - [ ] ***Pitch Deck* sudah diunggah sebelum `16 Januari 2027 23.59 WIB`** (`SoftDev_Nama Tim_Nama Ketua Tim_PitchDeck.pdf`, ≤ 20 MB, maks. 15 slide di luar cover/lampiran, wajib daftar *library/dependency* + lisensi & **deklarasi alat AI**).
 - [ ] *Technical Meeting* (12 Jan) telah diikuti & nomor urut tampil tercatat.
-- [ ] **Pemeliharaan legal pasca-*freeze*** (tanpa mengubah kode/arsitektur — Guidebook hal. 21):
+- [ ] **Pemeliharaan legal pasca-*freeze*** (tanpa mengubah kode/arsitektur · Guidebook hal. 21):
   - [ ] Server di-*warm-up* 15 menit sebelum tampil (`GET /api/health` = `200 OK`).
   - [ ] Kuota / billing `GEMINI_API_KEY` dipastikan masih aman & tersedia.
   - [ ] Jalankan `Reset Demo` (`baseline_reset`, `clear_feedback_memory: true`) agar data awal bersih.

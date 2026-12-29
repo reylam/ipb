@@ -123,8 +123,8 @@ export async function detectStoreAnomalies(
       anomalies.push({
         code: 'OVERSTOCK_DOI_GT_DTE',
         severity: 'CRITICAL',
-        title: `Surplus ${ing.name}: ${surplusVal} ${unitLabel} (DTE ${dteDays}d)`,
-        summary: `Usable stock (${usableLabel}) exceeds normal usage (${dailyLabel}/day). Value at risk of waste: Rp${surplusRp.toLocaleString('id-ID')}.`,
+        title: `Surplus ${ing.name} ${surplusVal} ${unitLabel}, kedaluwarsa dalam ${dteDays} hari`,
+        summary: `Stok layak pakai ${usableLabel} melebihi pemakaian normal ${dailyLabel}/hari. Nilai berisiko terbuang: Rp${surplusRp.toLocaleString('id-ID')}.`,
         suggestedMode: 'MODE_2_OVERSTOCK',
         suggestedTriggerText: `${ing.name} has ${surplusVal} ${unitLabel} overstock expiring in ${dteDays} days`,
         presetMode: 'mode_2_overstock',
@@ -182,8 +182,8 @@ export async function detectStoreAnomalies(
       anomalies.push({
         code: 'COST_SPIKE_TRAFFIC_DRIVER',
         severity: 'CRITICAL',
-        title: `Margin Leak on ${item.name} (CM ${item.cmPct}%)`,
-        summary: `Traffic Driver item (${round2(item.newCustBasketShare * 100)}% of new customer baskets) leaves only Rp${item.cmRp.toLocaleString('id-ID')}/cup after cost spikes and active vouchers.`,
+        title: `Margin ${item.name} tergerus, tinggal ${item.cmPct}%`,
+        summary: `Menu penarik pelanggan (ada di ${round2(item.newCustBasketShare * 100)}% keranjang pelanggan baru) hanya menyisakan Rp${item.cmRp.toLocaleString('id-ID')}/porsi setelah kenaikan harga bahan dan voucher aktif.`,
         suggestedMode: 'MODE_1_COST_SPIKE',
         suggestedTriggerText: `Fresh milk cost rose to Rp${(unitCosts['ING-01'] ?? 24) * 1000}/L`,
         presetMode: 'mode_1_cost_spike',

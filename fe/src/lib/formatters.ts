@@ -58,8 +58,8 @@ export function formatQty(qty: number, unit: string): string {
 
 export function formatHourRange(start: number, end: number): string {
   const pad = (h: number) => `${String(h).padStart(2, '0')}:00`;
-  if (start <= 8 && end >= 21) return `All day (${pad(start)}–${pad(end)})`;
-  return `${pad(start)}–${pad(end)} WIB`;
+  if (start <= 8 && end >= 21) return `All day (${pad(start)}\u2013${pad(end)})`;
+  return `${pad(start)}\u2013${pad(end)} WIB`;
 }
 
 export function formatWibClock(now: Date = new Date()): string {
@@ -91,51 +91,23 @@ export const BUSINESS_TYPE_META: Record<
 };
 
 export const REJECTION_REASON_LABELS: Record<string, string> = {
-  SAME_CATEGORY_MAIN_DRINK: 'Same main category (cannibalization risk)',
-  HIGH_BASELINE_ATTACH_RATE: 'Already frequently co-purchased (> 25%)',
-  USES_SPIKED_INGREDIENT: 'Uses an ingredient experiencing a cost spike',
-  BELOW_NORMAL_FLOOR: 'Promo price below full recipe HPP',
-  BELOW_EMERGENCY_FLOOR: 'Promo price below incremental ingredient cost',
-  EXCLUDED_BY_OWNER: 'Excluded by store owner',
-  EXPIRED_BLOCKED: 'Batch past food-safety threshold (DTE <= 0)',
+  SAME_CATEGORY_MAIN_DRINK: 'Sesama minuman utama, berisiko kanibalisasi',
+  HIGH_BASELINE_ATTACH_RATE: 'Sudah sering dibeli bersama (> 25%)',
+  USES_SPIKED_INGREDIENT: 'Memakai bahan yang sedang naik harga',
+  BELOW_NORMAL_FLOOR: 'Harga promo di bawah HPP resep penuh',
+  BELOW_EMERGENCY_FLOOR: 'Harga promo di bawah biaya bahan tambahan',
+  EXCLUDED_BY_OWNER: 'Dikecualikan oleh pemilik toko',
+  EXPIRED_BLOCKED: 'Batch kedaluwarsa, diblokir demi keamanan pangan',
 };
 
 export const QUADRANT_META: Record<
   MenuQuadrant,
   { label: string; shortLabel: string; color: string; bgClass: string; textClass: string; borderClass: string }
 > = {
-  STAR: {
-    label: 'Stars',
-    shortLabel: 'High Pop · High Margin',
-    color: '#15803D',
-    bgClass: 'bg-emerald-50',
-    textClass: 'text-emerald-700',
-    borderClass: 'border-emerald-200',
-  },
-  PLOWHORSE: {
-    label: 'Plowhorses',
-    shortLabel: 'High Pop · Low Margin',
-    color: '#043FA5',
-    bgClass: 'bg-[#EEF5FF]',
-    textClass: 'text-[#043FA5]',
-    borderClass: 'border-[#C7DCFA]',
-  },
-  PUZZLE: {
-    label: 'Puzzles',
-    shortLabel: 'Low Pop · High Margin',
-    color: '#D97706',
-    bgClass: 'bg-amber-50',
-    textClass: 'text-amber-800',
-    borderClass: 'border-amber-200',
-  },
-  DOG: {
-    label: 'Dogs',
-    shortLabel: 'Low Pop · Low Margin',
-    color: '#64748B',
-    bgClass: 'bg-slate-100',
-    textClass: 'text-slate-700',
-    borderClass: 'border-slate-200',
-  },
+  STAR: { label: 'Bintang', shortLabel: 'Laris · margin tinggi', color: '#144DB6', bgClass: 'bg-n-soft', textClass: 'text-n-royal', borderClass: 'border-n-soft' },
+  PLOWHORSE: { label: 'Favorit', shortLabel: 'Laris · margin rendah', color: '#147246', bgClass: 'bg-n-success-bg', textClass: 'text-n-success', borderClass: 'border-n-success-bg' },
+  PUZZLE: { label: 'Potensial', shortLabel: 'Kurang laris · margin tinggi', color: '#D88028', bgClass: 'bg-n-warn-bg', textClass: 'text-n-warn', borderClass: 'border-n-warn-bg' },
+  DOG: { label: 'Evaluasi', shortLabel: 'Kurang laris · margin rendah', color: '#526684', bgClass: 'bg-n-dog-bg', textClass: 'text-n-dog', borderClass: 'border-n-dog-bg' },
 };
 
 export const CATEGORY_META: Record<
@@ -144,27 +116,27 @@ export const CATEGORY_META: Record<
 > = {
   MAIN_DRINK: {
     label: 'Main Drinks',
-    tileBg: 'bg-[#EEF5FF]',
-    iconColor: 'text-[#043FA5]',
-    badgeClass: 'bg-[#EEF5FF] text-[#043FA5] border-[#C7DCFA]',
+    tileBg: 'bg-n-soft',
+    iconColor: 'text-n-royal',
+    badgeClass: 'bg-n-soft text-n-royal border-n-soft',
   },
   FOOD_SNACK: {
     label: 'Snacks & Sides',
-    tileBg: 'bg-sky-50',
-    iconColor: 'text-sky-800',
-    badgeClass: 'bg-sky-50 text-sky-800 border-sky-200',
+    tileBg: 'bg-n-sky',
+    iconColor: 'text-n-brand',
+    badgeClass: 'bg-n-sky text-n-brand border-n-sky',
   },
   DESSERT: {
     label: 'Desserts',
-    tileBg: 'bg-indigo-50',
-    iconColor: 'text-indigo-800',
-    badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+    tileBg: 'bg-n-mint',
+    iconColor: 'text-n-success',
+    badgeClass: 'bg-n-mint text-n-success border-n-mint',
   },
   ADD_ON: {
     label: 'Add-ons',
-    tileBg: 'bg-slate-100',
-    iconColor: 'text-slate-700',
-    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+    tileBg: 'bg-n-dog-bg',
+    iconColor: 'text-n-dog',
+    badgeClass: 'bg-n-dog-bg text-n-dog border-n-dog-bg',
   },
 };
 
@@ -173,28 +145,28 @@ export const RUN_STATUS_META: Record<
   { label: string; badgeClass: string }
 > = {
   RUNNING: {
-    label: 'Running',
-    badgeClass: 'bg-[#EEF5FF] text-[#043FA5] border-[#C7DCFA]',
+    label: 'Sedang Dianalisis',
+    badgeClass: 'bg-n-soft text-n-royal border-n-soft',
   },
   PENDING_APPROVAL: {
-    label: 'Pending Approval',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    label: 'Menunggu Persetujuan',
+    badgeClass: 'bg-n-warn-bg text-n-warn border-n-warn-bg',
   },
   COMPLETED_APPROVED: {
-    label: 'Active on Storefront',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    label: 'Aktif di Toko',
+    badgeClass: 'bg-n-success-bg text-n-success border-n-success-bg',
   },
   COMPLETED_REJECTED: {
-    label: 'Rejected',
-    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    label: 'Ditolak',
+    badgeClass: 'bg-n-danger-bg text-n-danger border-n-danger-bg',
   },
   COMPLETED_READONLY: {
-    label: 'Read-only Analysis',
-    badgeClass: 'bg-[#EEF5FF] text-[#043FA5] border-[#C7DCFA]',
+    label: 'Analisis Baca Saja',
+    badgeClass: 'bg-n-soft text-n-royal border-n-soft',
   },
   FAILED: {
-    label: 'Failed',
-    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    label: 'Gagal',
+    badgeClass: 'bg-n-danger-bg text-n-danger border-n-danger-bg',
   },
 };
 
@@ -203,29 +175,29 @@ export const APPROVAL_STATUS_META: Record<
   { label: string; badgeClass: string }
 > = {
   PENDING_APPROVAL: {
-    label: 'Pending Approval',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    label: 'Menunggu Persetujuan',
+    badgeClass: 'bg-n-warn-bg text-n-warn border-n-warn-bg',
   },
   APPROVED: {
-    label: 'Approved & Live',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    label: 'Disetujui & Aktif',
+    badgeClass: 'bg-n-success-bg text-n-success border-n-success-bg',
   },
   MODIFIED_APPROVED: {
-    label: 'Modified & Live',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    label: 'Diubah & Aktif',
+    badgeClass: 'bg-n-success-bg text-n-success border-n-success-bg',
   },
   REJECTED: {
-    label: 'Rejected',
-    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    label: 'Ditolak',
+    badgeClass: 'bg-n-danger-bg text-n-danger border-n-danger-bg',
   },
 };
 
 export const RULE_STATUS_LABELS: Record<string, string> = {
-  ACTIVE: 'Active',
-  PAUSED: 'Paused',
-  EXHAUSTED: 'Quota Reached',
-  DRAFT_STAGED: 'Staged Draft',
-  REJECTED: 'Rejected',
+  ACTIVE: 'Aktif',
+  PAUSED: 'Dijeda',
+  EXHAUSTED: 'Kuota habis',
+  DRAFT_STAGED: 'Draf siap',
+  REJECTED: 'Ditolak',
 };
 
 export const SALES_CHANNEL_LABELS: Record<string, string> = {
@@ -236,33 +208,33 @@ export const SALES_CHANNEL_LABELS: Record<string, string> = {
 };
 
 export const EVALUATION_STATUS_LABELS: Record<string, string> = {
-  ON_TRACK: 'On Track',
-  ABOVE_TARGET: 'Above Target',
-  WATCH: 'Watch',
+  ON_TRACK: 'Sesuai target',
+  ABOVE_TARGET: 'Di atas target',
+  WATCH: 'Pantau',
 };
 
 export const INVENTORY_STATUS_LABELS: Record<string, string> = {
-  KRITIS: 'Critical',
-  EXPIRED_BLOCKED: 'Expired (Blocked)',
-  AMAN: 'Healthy',
+  KRITIS: 'Kritis',
+  EXPIRED_BLOCKED: 'Kedaluwarsa (diblokir)',
+  AMAN: 'Aman',
 };
 
 export const TREND_DIRECTION_LABELS: Record<string, string> = {
-  NAIK: 'Rising',
-  STABIL: 'Stable',
-  TURUN: 'Falling',
+  NAIK: 'Naik',
+  STABIL: 'Stabil',
+  TURUN: 'Turun',
 };
 
 export const ANOMALY_SEVERITY_LABELS: Record<string, string> = {
   NORMAL: 'Normal',
-  WATCH: 'Watch',
-  ANOMALY: 'Attention',
+  WATCH: 'Pantau',
+  ANOMALY: 'Perlu perhatian',
 };
 
 export const OPPORTUNITY_TAG_LABELS: Record<string, string> = {
-  ORGANIC_STRONG: 'Organic Strong',
-  UPSELL_OPPORTUNITY: 'Upsell Opportunity',
-  NEUTRAL: 'Neutral',
+  ORGANIC_STRONG: 'Organik kuat',
+  UPSELL_OPPORTUNITY: 'Peluang upsell',
+  NEUTRAL: 'Netral',
 };
 
 function toCleanTitleCase(raw: string): string {
@@ -306,4 +278,9 @@ export function formatStatusLabel(raw: string): string {
   if (key in ANOMALY_SEVERITY_LABELS) return ANOMALY_SEVERITY_LABELS[key]!;
   if (key in OPPORTUNITY_TAG_LABELS) return OPPORTUNITY_TAG_LABELS[key]!;
   return toCleanTitleCase(raw);
+}
+
+/** "Rp22.000 - Rp32.000" menjadi "Rp22.000 sampai Rp32.000" (tanpa tanda pisah). */
+export function formatPriceBand(raw: string): string {
+  return raw.replace(/\s*[-\u2013\u2014]\s*/g, ' sampai ');
 }

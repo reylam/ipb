@@ -1,25 +1,20 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
+import { ArrowUpRight, Check, Download, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import {
-  Check,
-  Copy,
-  Download,
-  ExternalLink,
-  FileSpreadsheet,
-  Link2,
-  Loader2,
-  PackagePlus,
-  Plus,
-  Search,
-  Store,
-  Trash2,
-  Upload,
-  Utensils,
-  X,
-} from 'lucide-react';
+  Card,
+  ChoiceChips,
+  PHOTOS,
+  PageHeader,
+  PillTabs,
+  ProgressBar,
+  menuPhoto,
+  storeInitials,
+  usePageTitle,
+} from '@/components/ds';
 import { Skeleton } from '@/components/ui/Skeleton';
-import Reveal from '@/components/ui/Reveal';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -31,33 +26,111 @@ import {
   type BusinessType,
   type MenuCategory,
 } from '@/lib/formatters';
-import {
-  downloadIngredientXlsxTemplate,
-  parseIngredientsSpreadsheetFile,
-} from '@/lib/ingredientSheet';
+import { downloadIngredientXlsxTemplate, parseIngredientsSpreadsheetFile } from '@/lib/ingredientSheet';
 import { cn } from '@/lib/utils';
-import {
-  api,
-  ApiError,
-  type ParsedIngredientImportDto,
-  type WasteReasonCode,
-} from '@/services/api';
+import { api, ApiError, type CatalogIngredientDto, type ParsedIngredientImportDto, type WasteReasonCode } from '@/services/api';
 
-const WASTE_REASON_OPTIONS: { value: WasteReasonCode; label: string }[] = [
-  { value: 'OVER_ORDERING', label: 'Over-Ordering' },
-  { value: 'LOW_TRAFFIC', label: 'Low Traffic / Weather' },
-  { value: 'STORAGE_ISSUE', label: 'Storage / Chiller Issue' },
-  { value: 'SUPPLIER_DEFECT', label: 'Supplier Quality Defect' },
-  { value: 'OVER_PREP', label: 'Over-Prep' },
+const WASTE_REASON_ID: Record<WasteReasonCode, string> = {
+  OVER_ORDERING: 'Pemesanan berlebih',
+  LOW_TRAFFIC: 'Trafik rendah',
+  STORAGE_ISSUE: 'Penyimpanan',
+  SUPPLIER_DEFECT: 'Kualitas pemasok',
+  OVER_PREP: 'Produksi berlebih',
+};
+
+const WASTE_REASON_OPTIONS: { value: WasteReasonCode; label: string }[] = (
+  Object.keys(WASTE_REASON_ID) as WasteReasonCode[]
+).map((value) => ({ value, label: WASTE_REASON_ID[value] }));
+
+const UNIT_OPTIONS: { value: ParsedIngredientImportDto['unit']; label: string }[] = [
+  { value: 'g', label: 'Gram (g)' },
+  { value: 'ml', label: 'Mililiter (ml)' },
+  { value: 'pcs', label: 'Buah (pcs)' },
+  { value: 'lbr', label: 'Lembar (lbr)' },
 ];
 
+const CATEGORY_LABEL_ID: Record<MenuCategory, string> = {
+  MAIN_DRINK: 'Minuman',
+  FOOD_SNACK: 'Makanan',
+  DESSERT: 'Dessert',
+  ADD_ON: 'Tambahan',
+};
+
+const BUSINESS_TYPE_ID: Record<BusinessType, string> = {
+  COFFEE_SHOP: 'Kedai kopi',
+  BAKERY_PASTRY: 'Bakery & pastry',
+  FAST_CASUAL: 'Makanan cepat saji',
+  BEVERAGE_BAR: 'Kedai minuman',
+  CUSTOM: 'Usaha F&B lain',
+};
+
+type MenuGroup = 'all' | 'food' | 'drink' | 'other';
+const MENU_GROUPS: { key: MenuGroup; label: string }[] = [
+  { key: 'all', label: 'Semua' },
+  { key: 'food', label: 'Makanan' },
+  { key: 'drink', label: 'Minuman' },
+  { key: 'other', label: 'Lainnya' },
+];
+
+const WEBHOOK_STORAGE_KEY = 'nalaris_webhook_url';
+const INGREDIENT_PREVIEW_ROWS = 10;
+
 type TabKey = 'ingredients' | 'menus' | 'profile';
+type CatalogIngredient = CatalogIngredientDto;
+
+function earliestExpiry(ing: CatalogIngredient): string | null {
+  const active = ing.batches.filter((b) => b.remaining_qty > 0);
+  return active.reduce<string | null>((min, b) => (min === null || b.expires_at < min ? b.expires_at : min), null);
+}
+
+function formatShortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+}
+
+function ingredientStatus(ing: CatalogIngredient): { label: string; cls: string; action: boolean } {
+  if (ing.batches.length === 0 || ing.usable_qty <= 0) return { label: 'Cek stok', cls: 'bg-n-soft text-n-royal', action: true };
+  if (ing.is_critical) return { label: 'Kritis', cls: 'bg-n-danger-bg text-n-danger', action: false };
+  const blocked = ing.batches.some((b) => b.status === 'EXPIRED' && b.remaining_qty > 0);
+  if (blocked) return { label: 'Cek batch', cls: 'bg-n-soft text-n-royal', action: true };
+  return { label: 'Aman', cls: 'bg-n-success-bg text-n-success', action: false };
+}
+
+function Field({
+  label,
+  htmlFor,
+  children,
+  className,
+  big = false,
+}: {
+  label: ReactNode;
+  htmlFor?: string;
+  children: ReactNode;
+  className?: string;
+  big?: boolean;
+}) {
+  return (
+    <div className={className}>
+      <label htmlFor={htmlFor} className={big ? 'block text-[17px] font-medium text-n-muted' : 'n-label block'}>
+        {label}
+      </label>
+      <div className={big ? 'mt-3' : 'mt-2'}>{children}</div>
+    </div>
+  );
+}
 
 export default function CatalogPage() {
   const { store, setStore } = useAuth();
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
-  const [tab, setTab] = useState<TabKey>('ingredients');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const tab: TabKey = tabParam === 'menus' || tabParam === 'profile' ? tabParam : 'ingredients';
+  const setTab = (next: TabKey) => {
+    setSearchParams(next === 'ingredients' ? {} : { tab: next }, { replace: true });
+    setSearchTerm('');
+  };
+  const [ingView, setIngView] = useState<'list' | 'add'>('list');
+  usePageTitle(ingView === 'add' ? 'Tambah bahan' : 'Katalog & Stok');
 
   // Add ingredient state
   const [ingName, setIngName] = useState('');
@@ -69,6 +142,7 @@ export default function CatalogPage() {
   // Quick inline price edit
   const [editingIngId, setEditingIngId] = useState<string | null>(null);
   const [editingIngCost, setEditingIngCost] = useState('');
+  const [showAllIngredients, setShowAllIngredients] = useState(false);
 
   // Add batch state
   const [batchIngId, setBatchIngId] = useState('');
@@ -82,17 +156,23 @@ export default function CatalogPage() {
   const [menuOtherCost, setMenuOtherCost] = useState('0');
   const [recipeIngCode, setRecipeIngCode] = useState('');
   const [recipeQty, setRecipeQty] = useState('');
-  const [draftRecipes, setDraftRecipes] = useState<
-    { ingredient_code: string; qty_per_serving: number }[]
-  >([]);
+  const [draftRecipes, setDraftRecipes] = useState<{ ingredient_code: string; qty_per_serving: number }[]>([]);
 
   // Store profile state
   const [storeName, setStoreName] = useState(store?.name ?? '');
-  const [storeType, setStoreType] = useState<BusinessType>(
-    store?.business_type ?? 'COFFEE_SHOP'
-  );
+  const [storeType, setStoreType] = useState<BusinessType>(store?.business_type ?? 'COFFEE_SHOP');
   const [storeCity, setStoreCity] = useState(store?.city ?? '');
+  const [webhookUrl, setWebhookUrl] = useState(() => {
+    try {
+      return localStorage.getItem(WEBHOOK_STORAGE_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [copied, setCopied] = useState(false);
+  const [menuGroup, setMenuGroup] = useState<MenuGroup>('all');
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const profilePhoto = storeType === 'BAKERY_PASTRY' ? PHOTOS.croissant : (menuPhoto('es kopi') ?? PHOTOS.latte);
 
   const catalogQuery = useQuery({
     queryKey: ['catalog', store?.id],
@@ -102,15 +182,10 @@ export default function CatalogPage() {
 
   const wasteSummary = catalogQuery.data?.waste_summary;
   const logWasteMutation = useMutation({
-    mutationFn: (p: { batchId: string; reason: WasteReasonCode }) =>
-      api.logBatchWaste(p.batchId, { reason: p.reason }),
+    mutationFn: (p: { batchId: string; reason: WasteReasonCode }) => api.logBatchWaste(p.batchId, { reason: p.reason }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['catalog'] });
-      pushToast({
-        variant: 'success',
-        title: 'Waste cause updated',
-        description: 'Root-cause breakdown recalculated.',
-      });
+      pushToast({ variant: 'success', title: 'Waste cause updated', description: 'Root-cause breakdown recalculated.' });
     },
     onError: (err) => {
       pushToast({
@@ -133,6 +208,7 @@ export default function CatalogPage() {
       setIngName('');
       setIngCost('');
       setIngInitStock('');
+      setIngView('list');
       await invalidateAll();
       pushToast({ variant: 'success', title: 'Bahan baku ditambahkan' });
     },
@@ -146,8 +222,7 @@ export default function CatalogPage() {
   });
 
   const updateIngMutation = useMutation({
-    mutationFn: ({ id, cost }: { id: string; cost: number }) =>
-      api.updateIngredient(id, { current_unit_cost_rp: cost }),
+    mutationFn: ({ id, cost }: { id: string; cost: number }) => api.updateIngredient(id, { current_unit_cost_rp: cost }),
     onSuccess: async () => {
       setEditingIngId(null);
       await invalidateAll();
@@ -261,7 +336,8 @@ export default function CatalogPage() {
   };
 
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
-  const storefrontUrl = store ? `${window.location.origin}/toko/${store.slug}` : '';
+  const storefrontPath = store ? `/toko/${store.slug}` : '';
+  const storefrontUrl = store ? `${window.location.origin}${storefrontPath}` : '';
 
   useEffect(() => {
     if (!storefrontUrl) {
@@ -269,11 +345,7 @@ export default function CatalogPage() {
       return;
     }
     let active = true;
-    QRCode.toDataURL(storefrontUrl, {
-      width: 220,
-      margin: 1,
-      color: { dark: '#043FA5', light: '#FFFFFF' },
-    })
+    QRCode.toDataURL(storefrontUrl, { width: 240, margin: 1, color: { dark: '#102653', light: '#FFFFFF' } })
       .then((url) => {
         if (active) setQrDataUrl(url);
       })
@@ -293,20 +365,22 @@ export default function CatalogPage() {
   };
 
   const [csvSummary, setCsvSummary] = useState<string | null>(null);
+  const [csvFile, setCsvFile] = useState<File | null>(null);
   const [sheetUrl, setSheetUrl] = useState('');
   const [importPreviewRows, setImportPreviewRows] = useState<ParsedIngredientImportDto[]>([]);
   const [importSourceLabel, setImportSourceLabel] = useState<string | null>(null);
+  const [lastSavedImport, setLastSavedImport] = useState<{ rows: ParsedIngredientImportDto[]; total: number } | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
 
   const fetchSheetMutation = useMutation({
     mutationFn: api.fetchIngredientSheet,
     onSuccess: (res) => {
       setImportPreviewRows(res.items);
-      setImportSourceLabel(`Google Sheets (${res.items.length} baris siap diatur)`);
+      setImportSourceLabel(`Google Sheets · ${res.items.length} baris`);
       pushToast({
         variant: 'success',
         title: `${res.items.length} bahan dibaca dari Google Sheets`,
-        description: 'Periksa atau ubah data di tabel pratinjau sebelum menyimpan.',
+        description: 'Periksa atau ubah data di pratinjau sebelum menyimpan.',
       });
     },
     onError: (err) => {
@@ -320,7 +394,8 @@ export default function CatalogPage() {
 
   const batchImportMutation = useMutation({
     mutationFn: api.batchImportIngredients,
-    onSuccess: async (res) => {
+    onSuccess: async (res, rows) => {
+      setLastSavedImport({ rows, total: res.total_processed });
       setImportPreviewRows([]);
       setImportSourceLabel(null);
       setSheetUrl('');
@@ -348,7 +423,7 @@ export default function CatalogPage() {
     try {
       const rows = await parseIngredientsSpreadsheetFile(file);
       setImportPreviewRows(rows);
-      setImportSourceLabel(`${file.name} (${rows.length} baris siap diatur)`);
+      setImportSourceLabel(`${file.name} · ${rows.length} baris`);
       pushToast({
         variant: 'success',
         title: `${rows.length} bahan terbaca dari ${file.name}`,
@@ -363,14 +438,10 @@ export default function CatalogPage() {
     }
   };
 
-  const updatePreviewRow = (
-    idx: number,
-    patch: Partial<ParsedIngredientImportDto>
-  ) => {
-    setImportPreviewRows((prev) =>
-      prev.map((r, i) => (i === idx ? { ...r, ...patch } : r))
-    );
+  const updatePreviewRow = (idx: number, patch: Partial<ParsedIngredientImportDto>) => {
+    setImportPreviewRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
   };
+
   const importCsvMutation = useMutation({
     mutationFn: api.importOrdersCsv,
     onSuccess: async (res) => {
@@ -378,6 +449,7 @@ export default function CatalogPage() {
       await queryClient.invalidateQueries({ queryKey: ['catalog'] });
       const msg = `${res.imported_orders} struk (${res.imported_items} item) berhasil diimpor${res.skipped_receipts > 0 ? `, ${res.skipped_receipts} duplikat dilewati` : ''}.`;
       setCsvSummary(msg);
+      setCsvFile(null);
       pushToast({ variant: 'success', title: 'Impor Transaksi POS Berhasil', description: msg });
     },
     onError: (err) => {
@@ -389,13 +461,21 @@ export default function CatalogPage() {
     },
   });
 
-  const handleCsvFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleCsvFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
     e.target.value = '';
-    if (!file) return;
-    const text = await file.text();
+    setCsvFile(file);
+    setCsvSummary(null);
+  };
+
+  const submitCsv = async () => {
+    if (!csvFile) return;
+    const text = await csvFile.text();
     importCsvMutation.mutate(text);
   };
+
+  const ingredients = catalogQuery.data?.ingredients ?? [];
+  const menus = catalogQuery.data?.menus ?? [];
 
   const downloadSampleCsv = () => {
     const sampleMenus = menus.slice(0, 3);
@@ -418,783 +498,389 @@ export default function CatalogPage() {
     URL.revokeObjectURL(url);
   };
 
-  const ingredients = catalogQuery.data?.ingredients ?? [];
-  const menus = catalogQuery.data?.menus ?? [];
   const q = searchTerm.trim().toLowerCase();
   const filteredIngredients = q
-    ? ingredients.filter(
-        (i) => i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q)
-      )
+    ? ingredients.filter((i) => i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q))
     : ingredients;
   const filteredMenus = q
-    ? menus.filter(
-        (m) => m.name.toLowerCase().includes(q) || m.code.toLowerCase().includes(q)
-      )
+    ? menus.filter((m) => m.name.toLowerCase().includes(q) || m.code.toLowerCase().includes(q))
     : menus;
   const totalBatches = ingredients.reduce((sum, i) => sum + i.batches.length, 0);
   const avgMenuMarginPct =
-    menus.length > 0
-      ? Math.round(
-          (menus.reduce((sum, m) => sum + m.cm_pct, 0) / menus.length) * 10
-        ) / 10
-      : 0;
+    menus.length > 0 ? Math.round((menus.reduce((sum, m) => sum + m.cm_pct, 0) / menus.length) * 10) / 10 : 0;
+  const ingredientByCode = new Map(ingredients.map((i) => [i.code, i]));
 
-  return (
-    <div className="space-y-6">
-      <header>
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-900">
-          Catalog &amp; Stock
-        </h1>
-        <p className="mt-0.5 text-[12.5px] text-slate-500">
-          Manage raw ingredients, perishable expiry batches, menu recipes (BOM), and store settings.
-        </p>
-      </header>
+  const scrollToId = (id: string) => {
+    window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+  };
 
-      {/* Single-Layer Segmented Summary Bar */}
-      <section className="grid grid-cols-1 divide-y divide-slate-200/80 rounded-xl border border-slate-200/80 bg-white sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        <div className="px-5 py-3.5">
-          <p className="text-[12px] text-slate-500">Tracked Ingredients</p>
-          <p className="mt-1 text-[22px] font-semibold tabular-nums text-slate-900">
-            {ingredients.length}{' '}
-            <span className="text-[12px] font-normal text-slate-400">
-              · {totalBatches} batches
-            </span>
-          </p>
-        </div>
-        <div className="px-5 py-3.5">
-          <p className="text-[12px] text-slate-500">Active Menu SKUs</p>
-          <p className="mt-1 text-[22px] font-semibold tabular-nums text-slate-900">
-            {menus.length}{' '}
-            <span className="text-[12px] font-normal text-slate-400">live on storefront</span>
-          </p>
-        </div>
-        <div className="px-5 py-3.5">
-          <p className="text-[12px] text-slate-500">Avg Contribution Margin</p>
-          <p className="mt-1 text-[22px] font-semibold tabular-nums text-[#043FA5]">
-            {formatPct(avgMenuMarginPct)}
-          </p>
-        </div>
-      </section>
+  const tabs = (
+    <PillTabs
+      items={[
+        { key: 'ingredients', label: 'Bahan baku & batch', active: tab === 'ingredients', onClick: () => setTab('ingredients') },
+        { key: 'menus', label: 'Menu & resep', active: tab === 'menus', onClick: () => setTab('menus') },
+        { key: 'rnd', label: 'R&D menu', active: false, to: '/rnd' },
+        { key: 'profile', label: 'Profil toko', active: tab === 'profile', onClick: () => setTab('profile') },
+      ]}
+    />
+  );
 
-      {/* Clean Underline Tabs (sticky on scroll) */}
-      <div className="no-scrollbar sticky top-14 z-20 -mx-5 flex gap-6 overflow-x-auto border-b border-slate-200 bg-[#F8FAFC]/95 px-5 pt-3 text-[13px] font-medium backdrop-blur-sm sm:-mx-8 sm:px-8 lg:top-0">
-        {(
-          [
-            { key: 'ingredients', label: `Ingredients & Stock (${ingredients.length})`, icon: PackagePlus },
-            { key: 'menus', label: `Menus & Recipes (${menus.length})`, icon: Utensils },
-            { key: 'profile', label: 'Store Profile', icon: Store },
-          ] as const
-        ).map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setTab(key)}
-            className={cn(
-              'relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap pb-3 transition',
-              tab === key
-                ? 'text-[#043FA5]'
-                : 'text-slate-500 hover:text-slate-900'
-            )}
-          >
-            <Icon className="h-3.5 w-3.5" />
-            <span>{label}</span>
-            {tab === key && (
-              <span className="absolute inset-x-0 -bottom-px h-0.5 bg-[#043FA5]" />
-            )}
+  const storeLink = store ? (
+    <a href={storefrontPath} target="_blank" rel="noreferrer" className="n-btn-soft px-8">
+      Lihat toko
+      <ArrowUpRight className="h-4 w-4" />
+    </a>
+  ) : null;
+
+  const headerActions =
+    tab === 'ingredients' ? (
+      ingView === 'add' || lastSavedImport ? (
+        storeLink
+      ) : (
+        <>
+          <button type="button" onClick={() => scrollToId('impor-bahan')} className="n-btn-soft px-[30px]">
+            Impor bahan
           </button>
-        ))}
+          <button type="button" onClick={() => setIngView('add')} className="n-btn-primary px-6">
+            <Plus className="h-4 w-4" />
+            Tambah bahan
+          </button>
+        </>
+      )
+    ) : tab === 'menus' ? (
+      <button
+        type="button"
+        onClick={() => {
+          scrollToId('tambah-menu');
+          window.setTimeout(() => document.getElementById('menu-name')?.focus(), 400);
+        }}
+        className="n-btn-primary px-9"
+      >
+        <Plus className="h-4 w-4" />
+        Tambah menu
+      </button>
+    ) : (
+      storeLink
+    );
+
+  const head = (
+    <div className="space-y-4 pb-1">
+      <PageHeader title="Katalog & Stok" storeName={store?.name} actions={headerActions} />
+      {tabs}
+    </div>
+  );
+
+  const searchBox = (placeholder: string, id: string) => (
+    <div className="relative w-full">
+      <Search className="pointer-events-none absolute left-5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-n-faint" />
+      <label htmlFor={id} className="sr-only">
+        {placeholder}
+      </label>
+      <input
+        id={id}
+        type="search"
+        value={searchTerm}
+        onChange={(e) => setSearchTerm(e.target.value)}
+        placeholder={placeholder}
+        className="h-[43px] w-full rounded-full bg-white pl-11 pr-4 text-[15px] font-medium text-n-navy outline-none ring-n-royal/30 placeholder:text-n-muted focus:ring-2"
+      />
+    </div>
+  );
+
+  /* ---------- D15a: Tambah bahan ---------- */
+  if (tab === 'ingredients' && ingView === 'add') {
+    return (
+      <div className="space-y-5">
+        {head}
+        <Card title="Ingredient">
+          <form onSubmit={handleAddIng} className="mt-5 space-y-[18px]">
+            <Field label="Nama bahan" htmlFor="ing-name">
+              <input
+                id="ing-name"
+                name="ingName"
+                type="text"
+                required
+                autoFocus
+                value={ingName}
+                onChange={(e) => setIngName(e.target.value)}
+                placeholder="Oat Milk"
+                className="n-input"
+              />
+            </Field>
+            <Field label="Unit" htmlFor="ing-unit">
+              <select
+                id="ing-unit"
+                name="ingUnit"
+                value={ingUnit}
+                onChange={(e) => setIngUnit(e.target.value as typeof ingUnit)}
+                className="n-input"
+              >
+                {UNIT_OPTIONS.map((u) => (
+                  <option key={u.value} value={u.value}>
+                    {u.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Biaya satuan (Rp)" htmlFor="ing-cost">
+              <input
+                id="ing-cost"
+                name="ingCost"
+                type="number"
+                min="1"
+                required
+                value={ingCost}
+                onChange={(e) => setIngCost(e.target.value)}
+                placeholder="32"
+                className="n-input tabular-nums"
+              />
+            </Field>
+            <Field label="Shelf Life (d)" htmlFor="ing-shelf">
+              <input
+                id="ing-shelf"
+                name="ingShelf"
+                type="number"
+                min="1"
+                value={ingShelf}
+                onChange={(e) => setIngShelf(e.target.value)}
+                placeholder="7"
+                className="n-input tabular-nums"
+              />
+            </Field>
+            <Field label={`Stok awal (${ingUnit}, opsional)`} htmlFor="ing-init-stock">
+              <input
+                id="ing-init-stock"
+                name="ingInitStock"
+                type="number"
+                min="0"
+                value={ingInitStock}
+                onChange={(e) => setIngInitStock(e.target.value)}
+                placeholder="2000"
+                className="n-input tabular-nums"
+              />
+            </Field>
+            <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
+              <button type="submit" disabled={addIngMutation.isPending} className="n-btn-primary">
+                {addIngMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                Simpan bahan
+              </button>
+              <button type="button" onClick={() => setIngView('list')} className="n-btn-soft">
+                Batal
+              </button>
+            </div>
+          </form>
+        </Card>
       </div>
+    );
+  }
 
-      {catalogQuery.isLoading ? (
-        <Skeleton className="h-72 w-full rounded-2xl" />
-      ) : tab === 'ingredients' ? (
-        <Reveal key="ingredients">
-        <div className="space-y-5">
-          {/* Bulk Import Ingredients via XLSX / CSV / Google Sheets + Editable Preview */}
-          <section className="rounded-[16px] border border-slate-200/80 bg-white p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="flex items-center gap-2 text-[15px] font-medium text-[#041319]">
-                  <FileSpreadsheet className="h-4 w-4 text-[#043FA5]" />
-                  <span>Bulk Import Ingredients (Excel .xlsx / Google Sheets)</span>
-                </h2>
-                <p className="mt-0.5 text-[12px] text-[#797C86]">
-                  Upload an Excel/CSV file or paste a public Google Sheets link, edit values in the preview table, and save in bulk.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => downloadIngredientXlsxTemplate(store?.slug)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-slate-200 bg-[#FAFBFD] px-3 text-[12px] font-medium text-[#041319] transition hover:border-slate-300 hover:bg-slate-50"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Download .xlsx Template</span>
-              </button>
-            </div>
+  /* ---------- D15s: hasil impor tersimpan ---------- */
+  if (tab === 'ingredients' && lastSavedImport && importPreviewRows.length === 0) {
+    return (
+      <div className="space-y-5">
+        {head}
+        <Card title="Pratinjau impor">
+          <p className="mt-5 text-[14px] font-bold text-n-success">
+            {lastSavedImport.total} bahan disimpan
+          </p>
+          <ul className="mt-4 space-y-2 text-[14px] font-medium text-n-muted">
+            {lastSavedImport.rows.slice(0, 8).map((r, i) => (
+              <li key={`${r.name}-${i}`} className="tabular-nums">
+                {r.name}
+                <span className="mx-3">·</span>
+                {formatQty(r.initial_stock_qty, r.unit)}
+                <span className="mx-3">·</span>
+                {formatRp(r.current_unit_cost_rp)}/{r.unit}
+              </li>
+            ))}
+            {lastSavedImport.rows.length > 8 && <li>+{lastSavedImport.rows.length - 8} lainnya</li>}
+          </ul>
+          <button type="button" onClick={() => setLastSavedImport(null)} className="n-btn-primary mt-5 w-full">
+            Katalog &amp; Stok
+          </button>
+        </Card>
+      </div>
+    );
+  }
 
-            <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-12">
-              <div className="flex items-center lg:col-span-4">
-                <label className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#043FA5] px-4 text-[12.5px] font-medium text-white transition hover:bg-[#033285]">
-                  <Upload className="h-4 w-4" />
-                  <span>Choose .xlsx / .csv File</span>
-                  <input
-                    id="catalog-xlsx-upload"
-                    name="ingredientSpreadsheet"
-                    type="file"
-                    accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                    onChange={(e) => void handleIngredientFile(e)}
-                    className="hidden"
-                  />
-                </label>
-              </div>
+  if (catalogQuery.isLoading) {
+    return (
+      <div className="space-y-5">
+        {head}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,674fr)_minmax(0,410fr)]">
+          <Skeleton className="h-[540px] rounded-card" />
+          <div className="space-y-5">
+            <Skeleton className="h-[192px] rounded-card" />
+            <Skeleton className="h-[300px] rounded-card" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!sheetUrl.trim()) return;
-                  fetchSheetMutation.mutate(sheetUrl.trim());
-                }}
-                className="flex gap-2 lg:col-span-8"
-              >
-                <div className="relative min-w-0 flex-1">
-                  <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <label htmlFor="catalog-sheet-url" className="sr-only">
-                    Public Google Sheets URL
-                  </label>
-                  <input
-                    id="catalog-sheet-url"
-                    name="sheetUrl"
-                    type="url"
-                    value={sheetUrl}
-                    onChange={(e) => setSheetUrl(e.target.value)}
-                    placeholder="Paste public Google Sheets URL (https://docs.google.com/spreadsheets/d/...)"
-                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAFBFD] pl-9 pr-3 text-[12.5px] text-[#041319] placeholder:text-[#94A3B8] focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={fetchSheetMutation.isPending || !sheetUrl.trim()}
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] border border-[#043FA5] bg-[#EEF5FF] px-4 text-[12.5px] font-medium text-[#043FA5] transition hover:bg-[#043FA5] hover:text-white disabled:opacity-50"
-                >
-                  {fetchSheetMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  <span>Fetch Sheet</span>
-                </button>
-              </form>
-            </div>
+  if (catalogQuery.isError) {
+    return (
+      <div className="space-y-5">
+        {head}
+        <Card title="Gagal memuat katalog">
+          <p className="mt-3 text-[14px] font-bold text-n-danger">
+            {catalogQuery.error instanceof ApiError ? catalogQuery.error.message : 'Koneksi ke toko terputus.'}
+          </p>
+          <button type="button" onClick={() => void catalogQuery.refetch()} className="n-btn-primary mt-5 w-full">
+            Coba lagi
+          </button>
+        </Card>
+      </div>
+    );
+  }
 
-            {importPreviewRows.length > 0 && (
-              <div className="mt-4 rounded-xl border border-[#C7DCFA] bg-[#F4F7FC] p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-semibold text-[#043FA5]">
-                      Import Preview &amp; Inline Editor ({importSourceLabel})
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      Review or edit values below before saving to your store catalog.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setImportPreviewRows([]);
-                        setImportSourceLabel(null);
-                      }}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      <span>Cancel</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={batchImportMutation.isPending}
-                      onClick={() => batchImportMutation.mutate(importPreviewRows)}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#043FA5] px-3.5 text-[11px] font-medium text-white hover:bg-[#033285] disabled:opacity-60"
-                    >
-                      {batchImportMutation.isPending ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Check className="h-3.5 w-3.5" />
-                      )}
-                      <span>Save {importPreviewRows.length} Ingredients</span>
-                    </button>
-                  </div>
-                </div>
+  /* ---------- D16: Menu & resep ---------- */
+  if (tab === 'menus') {
+    const groupOf = (c: MenuCategory): MenuGroup =>
+      c === 'MAIN_DRINK' ? 'drink' : c === 'ADD_ON' ? 'other' : 'food';
+    const shownMenus = filteredMenus.filter((m) => menuGroup === 'all' || groupOf(m.category) === menuGroup);
+    return (
+      <div className="space-y-5">
+        {head}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <ChoiceChips
+            items={MENU_GROUPS.map((g) => ({
+              key: g.key,
+              label: g.label,
+              active: menuGroup === g.key,
+              onClick: () => setMenuGroup(g.key),
+            }))}
+          />
+          <div className="sm:w-[344px]">{searchBox('Cari menu, kategori, atau SKU', 'menu-search')}</div>
+        </div>
 
-                <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-                  <table className="w-full min-w-[640px] text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] text-slate-500">
-                      <tr>
-                        <th className="px-2.5 py-2 text-left font-medium">Ingredient Name</th>
-                        <th className="px-2 py-2 text-left font-medium">Unit</th>
-                        <th className="px-2 py-2 text-right font-medium">Unit Cost (Rp)</th>
-                        <th className="px-2 py-2 text-right font-medium">Shelf Life (d)</th>
-                        <th className="px-2 py-2 text-right font-medium">Initial Stock</th>
-                        <th className="px-2 py-2 text-center font-medium">Remove</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {importPreviewRows.map((row, idx) => (
-                        <tr key={idx}>
-                          <td className="px-2.5 py-1.5">
-                            <input
-                              type="text"
-                              value={row.name}
-                              onChange={(e) => updatePreviewRow(idx, { name: e.target.value })}
-                              className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs font-medium"
-                            />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <select
-                              value={row.unit}
-                              onChange={(e) =>
-                                updatePreviewRow(idx, {
-                                  unit: e.target.value as ParsedIngredientImportDto['unit'],
-                                })
-                              }
-                              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs"
-                            >
-                              <option value="ml">ml</option>
-                              <option value="g">g</option>
-                              <option value="pcs">pcs</option>
-                              <option value="lbr">lbr</option>
-                            </select>
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <input
-                              type="number"
-                              min={1}
-                              value={row.current_unit_cost_rp}
-                              onChange={(e) =>
-                                updatePreviewRow(idx, {
-                                  current_unit_cost_rp: Math.max(1, Number(e.target.value) || 1),
-                                })
-                              }
-                              className="w-24 rounded-md border border-slate-200 px-2 py-1 text-right text-xs tabular-nums"
-                            />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <input
-                              type="number"
-                              min={1}
-                              max={365}
-                              value={row.default_shelf_life_days}
-                              onChange={(e) => {
-                                const days = Math.max(1, Number(e.target.value) || 1);
-                                updatePreviewRow(idx, {
-                                  default_shelf_life_days: days,
-                                  initial_dte_days: days,
-                                });
-                              }}
-                              className="w-16 rounded-md border border-slate-200 px-2 py-1 text-right text-xs tabular-nums"
-                            />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <input
-                              type="number"
-                              min={0}
-                              value={row.initial_stock_qty}
-                              onChange={(e) =>
-                                updatePreviewRow(idx, {
-                                  initial_stock_qty: Math.max(0, Number(e.target.value) || 0),
-                                })
-                              }
-                              className="w-24 rounded-md border border-slate-200 px-2 py-1 text-right text-xs tabular-nums"
-                            />
-                          </td>
-                          <td className="px-2 py-1.5 text-center">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setImportPreviewRows((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              className="rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                              aria-label="Hapus baris"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </section>
-
-          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-          {/* Left: Ingredient Table */}
-          <section className="rounded-[16px] border border-slate-200/80 bg-white p-5 lg:col-span-8">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-[15px] font-semibold text-slate-900">Ingredients List</h2>
-              <div className="relative w-full sm:w-56">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="search"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Search ingredients..."
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                />
-              </div>
-            </div>
-            {filteredIngredients.length === 0 ? (
-              <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] p-6 text-center text-xs text-slate-500">
-                {ingredients.length === 0
-                  ? 'No ingredients yet. Add one using the form or import a spreadsheet.'
-                  : 'No ingredients match your search.'}
-              </p>
-            ) : (
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full min-w-[540px] text-xs tabular-nums">
-                  <thead className="border-b border-slate-200 text-[11px] text-slate-500">
-                    <tr>
-                      <th className="py-2.5 text-left font-medium">Ingredient</th>
-                      <th className="py-2.5 text-right font-medium">Unit Cost</th>
-                      <th className="py-2.5 text-right font-medium">Usable Stock</th>
-                      <th className="py-2.5 text-right font-medium">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredIngredients.map((ing) => (
-                      <tr key={ing.id}>
-                        <td className="py-3">
-                          <p className="font-semibold text-slate-900">{ing.name}</p>
-                          <p className="text-[11px] text-slate-400">
-                            {ing.code} • {ing.batches.length} batch
-                          </p>
-                        </td>
-                        <td className="py-3 text-right">
-                          {editingIngId === ing.id ? (
-                            <div className="inline-flex items-center gap-1">
-                              <input
-                                type="number"
-                                min="1"
-                                value={editingIngCost}
-                                onChange={(e) => setEditingIngCost(e.target.value)}
-                                className="w-20 rounded-lg border border-[#043FA5] bg-[#F4F7FC] px-2 py-1 text-right text-xs font-bold"
-                              />
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateIngMutation.mutate({
-                                    id: ing.id,
-                                    cost: Math.max(1, Math.round(Number(editingIngCost))),
-                                  })
-                                }
-                                className="rounded-lg bg-[#043FA5] p-1.5 text-white"
-                                aria-label="Simpan harga"
-                              >
-                                <Check className="h-3 w-3" />
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingIngId(ing.id);
-                                setEditingIngCost(String(ing.current_unit_cost_rp));
-                              }}
-                              className="rounded-md px-2 py-1 font-bold text-[#043FA5] hover:bg-[#E9F1FD]"
-                              title="Klik untuk ubah harga bahan"
-                            >
-                              {formatRp(ing.current_unit_cost_rp)}/{ing.unit}
-                            </button>
-                          )}
-                        </td>
-                        <td className="py-3 text-right font-semibold text-slate-700">
-                          {formatQty(ing.usable_qty, ing.unit)}
-                        </td>
-                        <td className="py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => deleteIngMutation.mutate(ing.id)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                            aria-label={`Hapus ${ing.name}`}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {/* Expired Stock & Waste Root-Cause Analysis */}
-            <div className="mt-6 border-t border-slate-100 pt-5">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h3 className="text-[14px] font-semibold text-slate-900">
-                    Expired Stock &amp; Waste Analysis
-                  </h3>
-                  <p className="mt-0.5 text-[11.5px] text-slate-500">
-                    Expired batches are locked from production and tracked strictly as waste.
-                  </p>
-                </div>
-                {wasteSummary && wasteSummary.expired_batch_count > 0 && (
-                  <span className="rounded-md bg-rose-50 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-rose-700">
-                    {formatRp(wasteSummary.total_waste_rp)} · {wasteSummary.expired_batch_count} blocked
-                  </span>
-                )}
-              </div>
-
-              {!wasteSummary || wasteSummary.expired_batch_count === 0 ? (
-                <p className="mt-3 rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-4 py-3 text-xs text-slate-600">
-                  Zero expired batches recorded. All active stock is within safe shelf life.
-                </p>
-              ) : (
-                <div className="mt-3 space-y-3">
-                  <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-4 py-3 text-xs text-amber-900">
-                    <p className="font-semibold">
-                      Top cause: {wasteSummary.top_reason_label}
-                    </p>
-                    <p className="mt-0.5 text-[11.5px] text-amber-800">
-                      {wasteSummary.prevention_tip}
-                    </p>
-                  </div>
-
-                  <div className="space-y-2">
-                    {wasteSummary.items.map((item) => (
-                      <div
-                        key={item.batch_id}
-                        className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3.5 py-2.5 sm:flex-row sm:items-center"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-semibold text-slate-900">
-                            {item.ingredient_name}{' '}
-                            <span className="font-normal text-slate-400">
-                              · {item.batch_code}
-                            </span>
-                          </p>
-                          <p className="mt-0.5 text-[11px] tabular-nums text-slate-500">
-                            {formatQty(item.qty, item.unit)} · Loss {formatRp(item.waste_value_rp)}
-                          </p>
-                        </div>
-                        <select
-                          value={item.reason}
-                          disabled={logWasteMutation.isPending}
-                          onChange={(e) =>
-                            logWasteMutation.mutate({
-                              batchId: item.batch_id,
-                              reason: e.target.value as WasteReasonCode,
-                            })
-                          }
-                          aria-label={`Waste cause for ${item.batch_code}`}
-                          className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 focus:border-[#043FA5] focus:outline-none"
-                        >
-                          {WASTE_REASON_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
+        {shownMenus.length === 0 ? (
+          <Card title={menus.length === 0 ? 'Belum ada menu' : 'Menu tidak ditemukan'}>
+            <p className="mt-3 n-card-sub">
+              {menus.length === 0 ? 'Tambahkan menu pertama beserta resepnya di bawah.' : 'Coba kata kunci atau kategori lain.'}
+            </p>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+            {shownMenus.map((m) => {
+              const photo = menuPhoto(m.name);
+              const recipeNames = m.recipes
+                .map((r) => ingredientByCode.get(r.ingredient_code)?.name)
+                .filter((n): n is string => Boolean(n));
+              const open = openMenuId === m.id;
+              return (
+                <article key={m.id} className="flex flex-col overflow-hidden rounded-card border border-n-line bg-white">
+                  <div className="h-[160px] overflow-hidden bg-n-soft">
+                    {photo ? (
+                      <img src={photo} alt={m.name} className="h-full w-full object-cover" loading="lazy" />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-[40px] font-bold text-n-royal">
+                        {storeInitials(m.name)}
                       </div>
-                    ))}
+                    )}
                   </div>
+                  <div className="flex flex-1 flex-col px-[22px] pb-5 pt-4">
+                    <h3 className="text-[21px] font-bold leading-[27px] text-n-navy">{m.name}</h3>
+                    <p className="mt-2 line-clamp-2 min-h-[40px] text-[15px] font-medium leading-5 text-n-muted">
+                      {recipeNames.length > 0 ? `${recipeNames.join(', ')}.` : `${CATEGORY_LABEL_ID[m.category]} · resep belum diisi.`}
+                    </p>
+                    {open && (
+                      <div className="mt-3 rounded-tile bg-n-cream px-4 py-3 text-[13px] font-medium text-n-muted">
+                        <p className="tabular-nums">
+                          HPP {formatRp(m.hpp_rp)} · margin{' '}
+                          <span className={m.cm_pct < 15 ? 'font-bold text-n-danger' : 'font-bold text-n-success'}>
+                            {formatPct(m.cm_pct)}
+                          </span>
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => deleteMenuMutation.mutate(m.id)}
+                          disabled={deleteMenuMutation.isPending}
+                          className="mt-2 inline-flex items-center gap-1.5 font-bold text-n-danger hover:underline"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Hapus menu
+                        </button>
+                      </div>
+                    )}
+                    <div className="mt-auto flex items-center justify-between pt-5">
+                      <span className="text-[19px] font-bold tabular-nums text-n-royal">{formatRp(m.base_price_rp)}</span>
+                      <button
+                        type="button"
+                        onClick={() => setOpenMenuId(open ? null : m.id)}
+                        aria-expanded={open}
+                        aria-label={`Rincian ${m.name}`}
+                        className="flex h-[34px] w-[34px] items-center justify-center rounded-full border-2 border-n-royal/70 text-n-royal transition-colors hover:bg-n-soft"
+                      >
+                        <ArrowUpRight className={cn('h-4 w-4 transition-transform', open && 'rotate-90')} />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
+          <Card title="Menu & resep" subtitle={`${menus.length} menu aktif`}>
+            <div className="mt-5">
+              {menus.map((m) => (
+                <div key={m.id} className="flex items-center justify-between gap-4 py-[17px] text-[16px]">
+                  <span className="min-w-0 truncate font-medium text-n-muted">{m.name}</span>
+                  <span className="shrink-0 font-bold tabular-nums text-n-navy">{formatRp(m.base_price_rp)}</span>
                 </div>
-              )}
+              ))}
             </div>
-          </section>
+            <p className="mt-6 text-[17px] font-medium text-n-muted">Rata-rata margin kontribusi</p>
+            <p className="mt-2 text-[40px] font-bold leading-[51px] tracking-[-0.02em] tabular-nums text-n-royal">
+              {formatPct(avgMenuMarginPct)}
+            </p>
+          </Card>
 
-          {/* Right: Add Ingredient & Restock Batch Forms */}
-          <div className="space-y-4 lg:col-span-4">
-            <form
-              onSubmit={handleAddIng}
-              className="space-y-3 rounded-[16px] border border-slate-200/80 bg-white p-5"
-            >
-              <h3 className="text-[14px] font-medium text-[#041319]">Add Raw Ingredient</h3>
-              <div>
-                <label htmlFor="ing-name" className="mb-1 block text-[11px] font-medium text-[#797C86]">
-                  Ingredient name
-                </label>
+          <Card title="Tambah menu baru" className="scroll-mt-6" >
+            <form id="tambah-menu" onSubmit={handleAddMenu} className="mt-5 scroll-mt-24 space-y-5">
+              <Field label="Nama menu" htmlFor="menu-name">
                 <input
-                  id="ing-name"
-                  name="ingName"
+                  id="menu-name"
+                  name="menuName"
                   type="text"
-                  value={ingName}
-                  onChange={(e) => setIngName(e.target.value)}
-                  placeholder="e.g. Fresh Milk"
-                  className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAFBFD] px-3 text-xs text-[#041319] focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                  value={menuName}
+                  onChange={(e) => setMenuName(e.target.value)}
+                  placeholder="Latte Gula Aren"
+                  className="n-input"
                 />
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label htmlFor="ing-unit" className="mb-1 block text-[11px] font-medium text-[#797C86]">
-                    Unit
-                  </label>
+              </Field>
+              <div className="grid grid-cols-2 gap-3.5">
+                <Field label="Kategori" htmlFor="menu-cat">
                   <select
-                    id="ing-unit"
-                    name="ingUnit"
-                    value={ingUnit}
-                    onChange={(e) => setIngUnit(e.target.value as typeof ingUnit)}
-                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAFBFD] px-2.5 text-xs text-[#041319] focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                    id="menu-cat"
+                    name="menuCategory"
+                    value={menuCat}
+                    onChange={(e) => setMenuCat(e.target.value as MenuCategory)}
+                    className="n-input"
                   >
-                    <option value="g">Gram (g)</option>
-                    <option value="ml">Milliliter (ml)</option>
-                    <option value="pcs">Pieces (pcs)</option>
-                    <option value="lbr">Sheets (lbr)</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="ing-cost" className="mb-1 block text-[11px] font-medium text-[#797C86]">
-                    Cost (Rp / unit)
-                  </label>
-                  <input
-                    id="ing-cost"
-                    name="ingCost"
-                    type="number"
-                    min="1"
-                    value={ingCost}
-                    onChange={(e) => setIngCost(e.target.value)}
-                    placeholder="e.g. 20"
-                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAFBFD] px-3 text-xs text-[#041319] tabular-nums focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label htmlFor="ing-shelf" className="mb-1 block text-[11px] font-medium text-[#797C86]">
-                    Shelf life (days)
-                  </label>
-                  <input
-                    id="ing-shelf"
-                    name="ingShelf"
-                    type="number"
-                    min="1"
-                    value={ingShelf}
-                    onChange={(e) => setIngShelf(e.target.value)}
-                    placeholder="7"
-                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAFBFD] px-3 text-xs text-[#041319] tabular-nums focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="ing-init-stock" className="mb-1 block text-[11px] font-medium text-[#797C86]">
-                    Initial stock (opt.)
-                  </label>
-                  <input
-                    id="ing-init-stock"
-                    name="ingInitStock"
-                    type="number"
-                    min="0"
-                    value={ingInitStock}
-                    onChange={(e) => setIngInitStock(e.target.value)}
-                    placeholder="0"
-                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#FAFBFD] px-3 text-xs text-[#041319] tabular-nums focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                  />
-                </div>
-              </div>
-              <button
-                type="submit"
-                disabled={addIngMutation.isPending}
-                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#043FA5] text-xs font-medium text-white transition hover:bg-[#033285] disabled:opacity-50"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Save Ingredient</span>
-              </button>
-            </form>
-
-            {ingredients.length > 0 && (
-              <form
-                onSubmit={handleAddBatch}
-                className="space-y-3 rounded-[16px] border border-slate-200/80 bg-white p-5"
-              >
-                <h3 className="text-[14px] font-semibold text-slate-900">Restock New Batch</h3>
-                <div>
-                  <label htmlFor="batch-ing" className="mb-1 block text-[11px] font-medium text-slate-500">
-                    Ingredient
-                  </label>
-                  <select
-                    id="batch-ing"
-                    name="batchIngredient"
-                    value={batchIngId}
-                    onChange={(e) => setBatchIngId(e.target.value)}
-                    className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                  >
-                    <option value="">Select ingredient...</option>
-                    {ingredients.map((i) => (
-                      <option key={i.id} value={i.id}>
-                        {i.name} ({i.unit})
+                    {(Object.keys(CATEGORY_META) as MenuCategory[]).map((c) => (
+                      <option key={c} value={c}>
+                        {CATEGORY_LABEL_ID[c]}
                       </option>
                     ))}
                   </select>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label htmlFor="batch-qty" className="mb-1 block text-[11px] font-medium text-slate-500">
-                      Quantity
-                    </label>
-                    <input
-                      id="batch-qty"
-                      name="batchQty"
-                      type="number"
-                      min="1"
-                      value={batchQty}
-                      onChange={(e) => setBatchQty(e.target.value)}
-                      placeholder="e.g. 2000"
-                      className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs tabular-nums text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="batch-expiry" className="mb-1 block text-[11px] font-medium text-slate-500">
-                      Expiry date
-                    </label>
-                    <input
-                      id="batch-expiry"
-                      name="batchExpiry"
-                      type="date"
-                      value={batchExpiry}
-                      onChange={(e) => setBatchExpiry(e.target.value)}
-                      className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  disabled={addBatchMutation.isPending}
-                  className="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] border border-[#043FA5] bg-[#EEF5FF] text-xs font-medium text-[#043FA5] transition hover:bg-[#043FA5] hover:text-white disabled:opacity-50"
-                >
-                  <PackagePlus className="h-4 w-4" />
-                  <span>Record Incoming Batch</span>
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-        </div>
-        </Reveal>
-      ) : tab === 'menus' ? (
-        <div key="menus" className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-          <section className="rounded-[16px] border border-slate-200/80 bg-white p-5 lg:col-span-8">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-[15px] font-semibold text-slate-900">Menus &amp; Contribution Margin</h2>
-              <div className="relative w-full sm:w-56">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="search"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Search menus..."
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                />
+                </Field>
+                <Field label="Harga jual" htmlFor="menu-price">
+                  <input
+                    id="menu-price"
+                    name="menuPrice"
+                    type="number"
+                    min="500"
+                    value={menuPrice}
+                    onChange={(e) => setMenuPrice(e.target.value)}
+                    placeholder="24000"
+                    className="n-input tabular-nums"
+                  />
+                </Field>
               </div>
-            </div>
-            {filteredMenus.length === 0 ? (
-              <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] p-6 text-center text-xs text-slate-500">
-                {menus.length === 0
-                  ? 'No menu items registered yet. Add your first SKU on the right.'
-                  : 'No menus match your search.'}
-              </p>
-            ) : (
-              <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {filteredMenus.map((m) => (
-                  <div
-                    key={m.id}
-                    className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <span
-                          className={cn(
-                            'inline-block rounded-md border px-2 py-0.5 text-[10px] font-medium',
-                            CATEGORY_META[m.category].badgeClass
-                          )}
-                        >
-                          {CATEGORY_META[m.category].label}
-                        </span>
-                        <p className="mt-1.5 truncate text-[14px] font-semibold text-slate-900">
-                          {m.name}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => deleteMenuMutation.mutate(m.id)}
-                        className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        aria-label={`Delete ${m.name}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                    <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg border border-slate-200/60 bg-white p-2.5 text-[11px] tabular-nums">
-                      <div>
-                        <p className="text-slate-400">Price</p>
-                        <p className="font-semibold text-slate-900">{formatRp(m.base_price_rp)}</p>
-                      </div>
-                      <div>
-                        <p className="text-slate-400">HPP</p>
-                        <p className="font-semibold text-slate-700">{formatRp(m.hpp_rp)}</p>
-                      </div>
-                      <div>
-                        <p className="text-slate-400">Margin</p>
-                        <p className={cn('font-semibold', m.cm_pct < 15 ? 'text-rose-600' : 'text-emerald-700')}>
-                          {formatPct(m.cm_pct)}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <form
-            onSubmit={handleAddMenu}
-            className="h-fit space-y-3 rounded-[16px] border border-slate-200/80 bg-white p-5 lg:sticky lg:top-16 lg:col-span-4 lg:max-h-[calc(100vh-5rem)] lg:overflow-y-auto"
-          >
-            <h3 className="text-[14px] font-semibold text-slate-900">Add New Menu</h3>
-            <div>
-              <label htmlFor="menu-name" className="mb-1 block text-[11px] font-medium text-slate-500">
-                Menu name
-              </label>
-              <input
-                id="menu-name"
-                name="menuName"
-                type="text"
-                value={menuName}
-                onChange={(e) => setMenuName(e.target.value)}
-                placeholder="e.g. Iced Caramel Latte"
-                className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-              />
-            </div>
-            <div>
-              <label htmlFor="menu-cat" className="mb-1 block text-[11px] font-medium text-slate-500">
-                Category
-              </label>
-              <select
-                id="menu-cat"
-                name="menuCategory"
-                value={menuCat}
-                onChange={(e) => setMenuCat(e.target.value as MenuCategory)}
-                className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-              >
-                <option value="MAIN_DRINK">Main Drinks</option>
-                <option value="FOOD_SNACK">Snacks &amp; Sides</option>
-                <option value="DESSERT">Desserts</option>
-                <option value="ADD_ON">Add-ons</option>
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label htmlFor="menu-price" className="mb-1 block text-[11px] font-medium text-slate-500">
-                  Selling price (Rp)
-                </label>
-                <input
-                  id="menu-price"
-                  name="menuPrice"
-                  type="number"
-                  min="500"
-                  value={menuPrice}
-                  onChange={(e) => setMenuPrice(e.target.value)}
-                  placeholder="24000"
-                  className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs tabular-nums text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="menu-other-cost" className="mb-1 block text-[11px] font-medium text-slate-500">
-                  Packaging / other
-                </label>
+              <Field label="Kemasan / biaya lain (Rp)" htmlFor="menu-other-cost">
                 <input
                   id="menu-other-cost"
                   name="menuOtherCost"
@@ -1203,250 +889,716 @@ export default function CatalogPage() {
                   value={menuOtherCost}
                   onChange={(e) => setMenuOtherCost(e.target.value)}
                   placeholder="1500"
-                  className="h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-xs tabular-nums text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
+                  className="n-input tabular-nums"
                 />
-              </div>
-            </div>
+              </Field>
 
-            {ingredients.length > 0 && (
-              <div className="space-y-2 rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3">
-                <p className="text-[11px] font-semibold text-slate-700">Recipe / BOM (Optional)</p>
-                <div className="flex gap-1.5">
-                  <select
-                    value={recipeIngCode}
-                    onChange={(e) => setRecipeIngCode(e.target.value)}
-                    className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900"
-                  >
-                    <option value="">Select ingredient...</option>
-                    {ingredients.map((i) => (
-                      <option key={i.code} value={i.code}>
-                        {i.name} ({i.unit})
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    min="1"
-                    value={recipeQty}
-                    onChange={(e) => setRecipeQty(e.target.value)}
-                    placeholder="Qty"
-                    className="h-9 w-16 rounded-lg border border-slate-200 bg-white px-2 text-xs tabular-nums"
-                  />
-                  <button
-                    type="button"
-                    onClick={addDraftRecipe}
-                    className="h-9 rounded-lg bg-[#043FA5] px-2.5 text-xs font-semibold text-white hover:bg-[#033285]"
-                  >
-                    +
-                  </button>
-                </div>
-                {draftRecipes.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {draftRecipes.map((r) => (
-                      <span
-                        key={r.ingredient_code}
-                        className="rounded-md bg-[#EEF5FF] px-2 py-0.5 text-[10px] font-medium text-[#043FA5]"
+              {ingredients.length > 0 && (
+                <div>
+                  <p className="text-[19px] font-bold text-n-navy">Komposisi resep</p>
+                  <div className="mt-3">
+                    {draftRecipes.map((r) => {
+                      const ing = ingredientByCode.get(r.ingredient_code);
+                      return (
+                        <div key={r.ingredient_code} className="flex items-center justify-between gap-3 py-3 text-[16px]">
+                          <span className="truncate font-medium text-n-muted">{ing?.name ?? r.ingredient_code}</span>
+                          <span className="flex shrink-0 items-center gap-2 font-bold tabular-nums text-n-navy">
+                            {r.qty_per_serving.toLocaleString('id-ID')} {ing?.unit ?? ''}
+                            <button
+                              type="button"
+                              onClick={() => setDraftRecipes((prev) => prev.filter((d) => d.ingredient_code !== r.ingredient_code))}
+                              className="flex h-7 w-7 items-center justify-center rounded-full text-n-faint hover:bg-n-danger-bg hover:text-n-danger"
+                              aria-label={`Hapus ${ing?.name ?? r.ingredient_code} dari resep`}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </span>
+                        </div>
+                      );
+                    })}
+                    <div className="mt-2 grid grid-cols-[1fr_96px] gap-2">
+                      <select
+                        aria-label="Bahan resep"
+                        value={recipeIngCode}
+                        onChange={(e) => setRecipeIngCode(e.target.value)}
+                        className="n-input"
                       >
-                        {r.ingredient_code}: {r.qty_per_serving}
-                      </span>
-                    ))}
+                        <option value="">Pilih bahan</option>
+                        {ingredients.map((i) => (
+                          <option key={i.code} value={i.code}>
+                            {i.name} ({i.unit})
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        aria-label="Takaran per porsi"
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={recipeQty}
+                        onChange={(e) => setRecipeQty(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addDraftRecipe();
+                          }
+                        }}
+                        placeholder="Takaran"
+                        className="n-input tabular-nums"
+                      />
+                    </div>
                   </div>
-                )}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={addMenuMutation.isPending}
-              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#043FA5] text-xs font-medium text-white transition hover:bg-[#033285] disabled:opacity-50"
-            >
-              {addMenuMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Plus className="h-4 w-4" />
+                </div>
               )}
-              <span>Save Menu</span>
-            </button>
-          </form>
+
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={addDraftRecipe}
+                  disabled={!recipeIngCode || !Number(recipeQty)}
+                  className="n-btn-soft"
+                >
+                  Tambah bahan
+                </button>
+                <button type="submit" disabled={addMenuMutation.isPending} className="n-btn-primary">
+                  {addMenuMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Simpan menu
+                </button>
+              </div>
+            </form>
+          </Card>
         </div>
-      ) : (
-        <Reveal key="profile">
-        <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-2">
+      </div>
+    );
+  }
+
+  /* ---------- D17: Profil toko ---------- */
+  if (tab === 'profile') {
+    return (
+      <div className="space-y-5">
+        {head}
+        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,651fr)_minmax(0,379fr)] lg:gap-12">
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              try {
+                if (webhookUrl.trim()) localStorage.setItem(WEBHOOK_STORAGE_KEY, webhookUrl.trim());
+                else localStorage.removeItem(WEBHOOK_STORAGE_KEY);
+              } catch {
+                // ignore storage errors
+              }
               updateStoreMutation.mutate({
                 name: storeName.trim(),
                 business_type: storeType,
                 city: storeCity.trim() || null,
               });
             }}
-            className="space-y-4 rounded-[16px] border border-slate-200/80 bg-white p-6"
           >
-            <h2 className="text-[15px] font-semibold text-slate-900">Store Profile</h2>
-            <div>
-              <label htmlFor="profile-store-name" className="text-xs font-medium text-slate-600">
-                Store name
-              </label>
-              <input
-                id="profile-store-name"
-                type="text"
-                value={storeName}
-                onChange={(e) => setStoreName(e.target.value)}
-                className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-sm text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-              />
+            <div className="flex items-center gap-6 sm:gap-11">
+              <div className="h-[120px] w-[120px] shrink-0 overflow-hidden rounded-full bg-n-soft sm:h-[193px] sm:w-[193px]">
+                {profilePhoto ? (
+                  <img src={profilePhoto} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <div className="flex h-full items-center justify-center text-[48px] font-bold text-n-royal">
+                    {storeInitials(storeName || store?.name || 'T')}
+                  </div>
+                )}
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="profile-store-name" className="sr-only">
+                  Nama toko
+                </label>
+                <input
+                  id="profile-store-name"
+                  type="text"
+                  value={storeName}
+                  onChange={(e) => setStoreName(e.target.value)}
+                  className="w-full rounded-field bg-transparent text-[28px] font-bold tracking-[-0.02em] text-n-navy outline-none focus:bg-white focus:ring-2 focus:ring-n-royal/30 sm:text-[38px]"
+                />
+                <p className="mt-3 text-[15px] font-medium leading-6 text-n-muted sm:text-[17px]">
+                  {BUSINESS_TYPE_ID[storeType]}
+                  {storeCity.trim() ? ` di ${storeCity.trim()}` : ''}. {menus.length} menu aktif, {ingredients.length} bahan terpantau.
+                </p>
+              </div>
             </div>
-            <div>
-              <label htmlFor="profile-store-type" className="text-xs font-medium text-slate-600">
-                Business format
-              </label>
-              <select
-                id="profile-store-type"
-                value={storeType}
-                onChange={(e) => setStoreType(e.target.value as BusinessType)}
-                className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-sm text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-              >
-                {Object.entries(BUSINESS_TYPE_META).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
+
+            <div className="mt-10 space-y-5">
+              <Field label="Lokasi" htmlFor="profile-store-city" big>
+                <input
+                  id="profile-store-city"
+                  type="text"
+                  value={storeCity}
+                  onChange={(e) => setStoreCity(e.target.value)}
+                  placeholder="Kota atau alamat toko"
+                  className="n-input h-[62px] rounded-tile border-n-line bg-white px-6 text-[18px]"
+                />
+              </Field>
+              <Field label="Jenis Toko" htmlFor="profile-store-type" big>
+                <select
+                  id="profile-store-type"
+                  value={storeType}
+                  onChange={(e) => setStoreType(e.target.value as BusinessType)}
+                  className="n-input h-[62px] rounded-tile border-n-line bg-white px-6 text-[18px]"
+                >
+                  {(Object.keys(BUSINESS_TYPE_META) as BusinessType[]).map((k) => (
+                    <option key={k} value={k}>
+                      {BUSINESS_TYPE_ID[k]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Webhook URL" htmlFor="profile-webhook" big>
+                <input
+                  id="profile-webhook"
+                  type="url"
+                  value={webhookUrl}
+                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="n-input h-[62px] rounded-tile border-n-line bg-white px-6 text-[18px]"
+                />
+              </Field>
             </div>
-            <div>
-              <label htmlFor="profile-store-city" className="text-xs font-medium text-slate-600">
-                City
-              </label>
-              <input
-                id="profile-store-city"
-                type="text"
-                value={storeCity}
-                onChange={(e) => setStoreCity(e.target.value)}
-                className="mt-1 h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 text-sm text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={updateStoreMutation.isPending}
-              className="flex h-10 items-center justify-center rounded-[10px] bg-[#043FA5] px-5 text-xs font-medium text-white transition hover:bg-[#033285]"
-            >
-              Save Changes
+            <button type="submit" disabled={updateStoreMutation.isPending} className="n-btn-primary mt-9 h-12 px-10 text-[15px]">
+              {updateStoreMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Simpan perubahan
             </button>
           </form>
 
-          <div className="space-y-4 rounded-[16px] border border-slate-200/80 bg-white p-6">
-            <h2 className="text-[15px] font-semibold text-slate-900">
-              Public Customer Storefront
-            </h2>
-            <p className="text-xs leading-relaxed text-slate-500">
-              Share this link or QR code with your customers. Approved promos and smart upsells publish here automatically.
-            </p>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                readOnly
-                value={storefrontUrl}
-                className="h-10 min-w-0 flex-1 rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 font-mono text-xs text-slate-700"
-              />
+          {store && (
+            <section>
+              <h2 className="text-[27px] font-bold text-n-navy">QR toko</h2>
+              <div className="mt-5 rounded-card bg-n-dark p-6">
+                <div className="flex aspect-square items-center justify-center rounded-tile bg-white p-6">
+                  {qrDataUrl ? (
+                    <img src={qrDataUrl} alt={`QR halaman toko ${store.name}`} className="h-full w-full object-contain" />
+                  ) : (
+                    <Skeleton className="h-full w-full rounded-field" />
+                  )}
+                </div>
+              </div>
+              <div className="mt-7 grid grid-cols-2 gap-5">
+                <a href={storefrontPath} target="_blank" rel="noreferrer" className="n-btn-primary h-12 text-[15px]">
+                  <ArrowUpRight className="h-4 w-4" />
+                  Buka toko
+                </a>
+                {qrDataUrl ? (
+                  <a href={qrDataUrl} download={`qr-toko-${store.slug}.png`} className="n-btn-primary h-12 text-[15px]">
+                    <Download className="h-4 w-4" />
+                    Unduh QR
+                  </a>
+                ) : (
+                  <span className="n-btn-primary h-12 opacity-55">Unduh QR</span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => void copyLink()}
-                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] border border-[#C7DCFA] bg-[#EEF5FF] px-3.5 text-xs font-medium text-[#043FA5] hover:bg-[#043FA5] hover:text-white"
+                className="mt-6 text-left text-[18px] font-medium text-n-muted hover:text-n-royal"
+                title="Salin tautan toko"
               >
-                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
+                {storefrontPath}
+                <span className="ml-3 text-[13px] font-bold text-n-royal">{copied ? 'Tersalin' : 'Salin tautan'}</span>
               </button>
+              <a href={storefrontPath} target="_blank" rel="noreferrer" className="n-btn-soft mt-5 h-12 px-10 text-[15px]">
+                Lihat halaman toko
+              </a>
+            </section>
+          )}
+        </div>
+
+        <Card title="Impor transaksi POS" className="p-7">
+          <p className="mt-5 text-[17px] font-medium leading-6 text-n-muted">
+            Gunakan file CSV dari kasir untuk memperbarui riwayat pesanan dan analisis margin.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-4">
+            <label className="n-btn-soft h-12 cursor-pointer px-10 text-[15px]">
+              <span className="max-w-[220px] truncate">{csvFile ? csvFile.name : 'Pilih file CSV'}</span>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={handleCsvFile}
+                disabled={importCsvMutation.isPending}
+                className="sr-only"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => void submitCsv()}
+              disabled={!csvFile || importCsvMutation.isPending}
+              className="n-btn-primary h-12 px-10 text-[15px]"
+            >
+              {importCsvMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Impor transaksi
+            </button>
+          </div>
+          {csvSummary && <p className="mt-4 text-[14px] font-bold text-n-success">{csvSummary}</p>}
+          <p className="mt-5 text-[13px] font-medium text-n-muted">
+            Kolom: receipt_id, menu_code, qty, ordered_at.{' '}
+            <button type="button" onClick={downloadSampleCsv} className="font-bold text-n-royal hover:underline">
+              Unduh contoh CSV
+            </button>
+          </p>
+        </Card>
+      </div>
+    );
+  }
+
+  /* ---------- D15: Bahan baku & batch ---------- */
+  const visibleIngredients = showAllIngredients || q ? filteredIngredients : filteredIngredients.slice(0, INGREDIENT_PREVIEW_ROWS);
+  const criticalIngCount = ingredients.filter((i) => i.is_critical).length;
+  const blockedItems = wasteSummary?.items ?? [];
+
+  return (
+    <div className="space-y-5">
+      {head}
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,674fr)_minmax(0,410fr)]">
+        <Card
+          title="Bahan baku"
+          actions={
+            <span className="pt-1 text-[14px] font-medium tabular-nums text-n-muted">
+              {ingredients.length} bahan<span className="mx-2">/</span>
+              {totalBatches} batch
+            </span>
+          }
+        >
+          {ingredients.length > INGREDIENT_PREVIEW_ROWS && <div className="mt-4">{searchBox('Cari bahan', 'ing-search')}</div>}
+          {filteredIngredients.length === 0 ? (
+            <p className="mt-4 n-card-sub">
+              {ingredients.length === 0 ? 'Belum ada bahan. Tambahkan satu atau impor dari spreadsheet.' : 'Tidak ada bahan yang cocok.'}
+            </p>
+          ) : (
+            <div className="-mx-1 mt-5 overflow-x-auto">
+              <table className="w-full sm:min-w-[560px] border-separate border-spacing-0 text-left">
+                <thead>
+                  <tr className="text-[13px] font-medium text-n-muted">
+                    <th className="rounded-l-field bg-n-cream py-3 pl-3 font-medium">Bahan</th>
+                    <th className="hidden bg-n-cream py-3 font-medium sm:table-cell">Kedaluwarsa</th>
+                    <th className="bg-n-cream py-3 font-medium">Stok tersedia</th>
+                    <th className="rounded-r-field bg-n-cream py-3 pr-3 text-center font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleIngredients.map((ing, idx) => {
+                    const status = ingredientStatus(ing);
+                    const expiry = earliestExpiry(ing);
+                    return (
+                      <tr key={ing.id} className="group">
+                        <td className={cn('py-[13px] pl-3 pr-2 sm:pr-3', idx > 0 && 'border-t border-n-divider')}>
+                          <span className="block text-[15px] font-bold text-n-navy">{ing.name}</span>
+                          {expiry && <span className="block text-[12px] font-medium tabular-nums text-n-muted sm:hidden">Kedaluwarsa {formatShortDate(expiry)}</span>}
+                          {editingIngId === ing.id ? (
+                            <span className="mt-1 inline-flex items-center gap-1">
+                              <label htmlFor={`cost-${ing.id}`} className="sr-only">
+                                Harga {ing.name}
+                              </label>
+                              <input
+                                id={`cost-${ing.id}`}
+                                type="number"
+                                min="1"
+                                autoFocus
+                                value={editingIngCost}
+                                onChange={(e) => setEditingIngCost(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter')
+                                    updateIngMutation.mutate({ id: ing.id, cost: Math.max(1, Math.round(Number(editingIngCost))) });
+                                  if (e.key === 'Escape') setEditingIngId(null);
+                                }}
+                                className="h-7 w-20 rounded-full border border-n-royal bg-white px-2.5 text-right text-[12px] font-bold tabular-nums outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => updateIngMutation.mutate({ id: ing.id, cost: Math.max(1, Math.round(Number(editingIngCost))) })}
+                                className="flex h-7 w-7 items-center justify-center rounded-full bg-n-royal text-white"
+                                aria-label="Simpan harga"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingIngId(null)}
+                                className="flex h-7 w-7 items-center justify-center rounded-full bg-n-soft text-n-royal"
+                                aria-label="Batal ubah harga"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </span>
+                          ) : (
+                            <span className="mt-0.5 flex items-center gap-2 text-[12px] font-medium text-n-faint">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingIngId(ing.id);
+                                  setEditingIngCost(String(ing.current_unit_cost_rp));
+                                }}
+                                className="tabular-nums hover:text-n-royal hover:underline"
+                                title="Ubah harga bahan"
+                              >
+                                {formatRp(ing.current_unit_cost_rp)}/{ing.unit}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteIngMutation.mutate(ing.id)}
+                                className="opacity-0 transition-opacity hover:text-n-danger focus:opacity-100 group-hover:opacity-100"
+                                aria-label={`Hapus ${ing.name}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </span>
+                          )}
+                        </td>
+                        <td className={cn('hidden py-[13px] text-[15px] font-medium tabular-nums text-n-muted sm:table-cell', idx > 0 && 'border-t border-n-divider')}>
+                          {expiry ? formatShortDate(expiry) : '·'}
+                        </td>
+                        <td
+                          className={cn(
+                            'py-[13px] text-[15px] font-medium tabular-nums',
+                            ing.usable_qty <= 0 ? 'text-n-muted' : 'text-n-navy',
+                            idx > 0 && 'border-t border-n-divider'
+                          )}
+                        >
+                          {ing.batches.length > 0 ? formatQty(ing.usable_qty, ing.unit) : '·'}
+                        </td>
+                        <td className={cn('py-[13px] pr-1 text-center', idx > 0 && 'border-t border-n-divider')}>
+                          {status.action ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBatchIngId(ing.id);
+                                scrollToId('tambah-batch');
+                              }}
+                              className={cn('inline-flex h-[30px] items-center whitespace-nowrap sm:min-w-[96px] justify-center rounded-full px-4 text-[13px] font-bold', status.cls)}
+                            >
+                              {status.label}
+                            </button>
+                          ) : (
+                            <span className={cn('inline-flex h-[30px] items-center whitespace-nowrap sm:min-w-[96px] justify-center rounded-full px-4 text-[13px] font-bold', status.cls)}>
+                              {status.label}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {!q && filteredIngredients.length > INGREDIENT_PREVIEW_ROWS && (
+                <button type="button" onClick={() => setShowAllIngredients((v) => !v)} className="n-link mt-4 px-1">
+                  {showAllIngredients ? 'Tampilkan lebih sedikit' : `Lihat semua ${filteredIngredients.length} bahan`}
+                </button>
+              )}
             </div>
-            {store && (
-              <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4">
-                {qrDataUrl && (
-                  <img
-                    src={qrDataUrl}
-                    alt={`Storefront QR Code for ${store.name}`}
-                    className="h-28 w-28 shrink-0 rounded-xl border border-[#C7DCFA] bg-white p-1.5"
-                  />
-                )}
-                <div className="min-w-0 flex-1 space-y-2">
-                  <p className="text-xs font-semibold text-slate-900">
-                    Table Tent &amp; Counter QR Code
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Scan from any phone to open your live menu, off-peak promos, and smart upsells with no login required.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <a
-                      href={`/toko/${store.slug}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[#043FA5] px-3.5 text-xs font-medium text-white transition hover:bg-[#033285]"
-                    >
-                      <span>Open Storefront</span>
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                    {qrDataUrl && (
-                      <a
-                        href={qrDataUrl}
-                        download={`qr-store-${store.slug}.png`}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[#C7DCFA] bg-white px-3.5 text-xs font-medium text-[#043FA5] hover:bg-[#EEF5FF]"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        <span>Download QR PNG</span>
-                      </a>
-                    )}
+          )}
+        </Card>
+
+        <div className="space-y-5">
+          <section className="rounded-card bg-n-banner p-6 text-white">
+            <p className="text-[16px] font-medium">Kerugian bahan terbuang</p>
+            <p className="mt-2 text-[40px] font-bold leading-[52px] tracking-[-0.02em] tabular-nums">
+              {formatRp(wasteSummary?.total_waste_rp ?? 0)}
+            </p>
+            <p className="mt-4 text-[15px] font-medium text-n-mint">
+              {!wasteSummary || wasteSummary.expired_batch_count === 0
+                ? 'Belum ada batch kedaluwarsa tercatat.'
+                : `${wasteSummary.expired_batch_count} batch diblokir${wasteSummary.top_reason ? ` · terbanyak ${WASTE_REASON_ID[wasteSummary.top_reason].toLowerCase()}` : ''}`}
+            </p>
+          </section>
+
+          <Card title="Penyebab bahan terbuang">
+            {!wasteSummary || wasteSummary.by_reason.length === 0 ? (
+              <p className="mt-4 n-card-sub">Penyebab muncul setelah ada batch kedaluwarsa yang dicatat.</p>
+            ) : (
+              <div className="mt-6 space-y-[18px]">
+                {wasteSummary.by_reason.map((r) => (
+                  <div key={r.reason}>
+                    <div className="flex items-center justify-between text-[14px] font-medium text-n-navy">
+                      <span>{WASTE_REASON_ID[r.reason]}</span>
+                      <span className="font-bold tabular-nums">{Math.round(r.share_pct)}%</span>
+                    </div>
+                    <ProgressBar value={r.share_pct} className="mt-2" />
                   </div>
-                </div>
+                ))}
               </div>
             )}
-          </div>
+          </Card>
 
-          <div className="space-y-3 rounded-[16px] border border-slate-200/80 bg-white p-6 md:col-span-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-[15px] font-semibold text-slate-900">
-                  Import POS Receipts (CSV)
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Upload a POS CSV export to refresh your Kasavana-Smith menu matrix and local ML forecasts automatically.
-                </p>
+          <Card title="Perbarui stok dari file" subtitle="Excel, CSV, atau Google Sheets">
+            <button type="button" onClick={() => scrollToId('impor-bahan')} className="n-btn-soft mt-6 w-full">
+              Buka impor
+            </button>
+          </Card>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
+        <div className="space-y-5">
+          <Card title="Impor bahan baku" subtitle="Unggah Excel, CSV, atau gunakan tautan Google Sheets." className="scroll-mt-6">
+            <form
+              id="impor-bahan"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!sheetUrl.trim()) return;
+                fetchSheetMutation.mutate(sheetUrl.trim());
+              }}
+              className="mt-6 scroll-mt-24"
+            >
+              <Field label="Tautan Google Sheets" htmlFor="catalog-sheet-url">
+                <input
+                  id="catalog-sheet-url"
+                  name="sheetUrl"
+                  type="url"
+                  value={sheetUrl}
+                  onChange={(e) => setSheetUrl(e.target.value)}
+                  placeholder="https://docs.google.com/spreadsheets/…"
+                  className="n-input"
+                />
+              </Field>
+              <div className="mt-8 grid grid-cols-2 gap-3">
+                <label className="n-btn-soft cursor-pointer">
+                  Pilih file
+                  <input
+                    id="catalog-xlsx-upload"
+                    name="ingredientSpreadsheet"
+                    type="file"
+                    accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    onChange={(e) => void handleIngredientFile(e)}
+                    className="sr-only"
+                  />
+                </label>
+                <button type="submit" disabled={fetchSheetMutation.isPending || !sheetUrl.trim()} className="n-btn-primary">
+                  {fetchSheetMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Ambil data
+                </button>
               </div>
               <button
                 type="button"
-                onClick={downloadSampleCsv}
-                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[#C7DCFA] bg-[#EEF5FF] px-3.5 text-xs font-medium text-[#043FA5] hover:bg-[#043FA5] hover:text-white"
+                onClick={() => downloadIngredientXlsxTemplate(store?.slug)}
+                className="n-link mt-4"
               >
-                <Download className="h-3.5 w-3.5" />
-                <span>Download CSV Template</span>
+                Unduh template .xlsx
               </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] bg-[#043FA5] px-4 text-xs font-medium text-white transition hover:bg-[#033285]">
-                {importCsvMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Upload className="h-4 w-4" />
-                )}
-                <span>Upload POS CSV File</span>
-                <input
-                  type="file"
-                  accept=".csv,text/csv"
-                  onChange={(e) => void handleCsvFile(e)}
-                  disabled={importCsvMutation.isPending}
-                  className="hidden"
-                />
-              </label>
-              <span className="font-mono text-[11px] text-slate-500">
-                Columns: receipt_id, menu_code, qty, ordered_at
-              </span>
-            </div>
-            {csvSummary && (
-              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-                {csvSummary}
-              </p>
-            )}
-          </div>
+            </form>
+          </Card>
+
+          {importPreviewRows.length > 0 && (
+            <Card
+              title="Pratinjau impor"
+              subtitle={
+                <>
+                  Periksa atau ubah nilai sebelum disimpan ke katalog.
+                  {importSourceLabel && <span className="mt-1 block text-[12px] text-n-faint">{importSourceLabel}</span>}
+                </>
+              }
+            >
+              <div className="mt-5 max-h-[560px] space-y-5 overflow-y-auto pr-1">
+                {importPreviewRows.map((row, idx) => (
+                  <fieldset key={idx} className={cn('space-y-3', idx > 0 && 'border-t border-n-divider pt-5')}>
+                    <legend className="sr-only">Baris {idx + 1}</legend>
+                    <div className="flex items-end gap-2">
+                      <Field label="Bahan" htmlFor={`prev-name-${idx}`} className="min-w-0 flex-1">
+                        <input
+                          id={`prev-name-${idx}`}
+                          type="text"
+                          value={row.name}
+                          onChange={(e) => updatePreviewRow(idx, { name: e.target.value })}
+                          className="n-input"
+                        />
+                      </Field>
+                      <button
+                        type="button"
+                        onClick={() => setImportPreviewRows((prev) => prev.filter((_, i) => i !== idx))}
+                        className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full bg-n-danger-bg text-n-danger"
+                        aria-label={`Hapus baris ${row.name}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <Field label="Harga satuan (Rp) / unit" htmlFor={`prev-cost-${idx}`}>
+                      <div className="grid grid-cols-[1fr_120px] gap-2">
+                        <input
+                          id={`prev-cost-${idx}`}
+                          type="number"
+                          min={1}
+                          value={row.current_unit_cost_rp}
+                          onChange={(e) => updatePreviewRow(idx, { current_unit_cost_rp: Math.max(1, Number(e.target.value) || 1) })}
+                          className="n-input tabular-nums"
+                        />
+                        <select
+                          aria-label="Unit"
+                          value={row.unit}
+                          onChange={(e) => updatePreviewRow(idx, { unit: e.target.value as ParsedIngredientImportDto['unit'] })}
+                          className="n-input"
+                        >
+                          {UNIT_OPTIONS.map((u) => (
+                            <option key={u.value} value={u.value}>
+                              {u.value}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </Field>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Field label="Shelf Life (d)" htmlFor={`prev-shelf-${idx}`}>
+                        <input
+                          id={`prev-shelf-${idx}`}
+                          type="number"
+                          min={1}
+                          max={365}
+                          value={row.default_shelf_life_days}
+                          onChange={(e) => {
+                            const days = Math.max(1, Number(e.target.value) || 1);
+                            updatePreviewRow(idx, { default_shelf_life_days: days, initial_dte_days: days });
+                          }}
+                          className="n-input tabular-nums"
+                        />
+                      </Field>
+                      <Field label={`Stok awal (${row.unit})`} htmlFor={`prev-stock-${idx}`}>
+                        <input
+                          id={`prev-stock-${idx}`}
+                          type="number"
+                          min={0}
+                          value={row.initial_stock_qty}
+                          onChange={(e) => updatePreviewRow(idx, { initial_stock_qty: Math.max(0, Number(e.target.value) || 0) })}
+                          className="n-input tabular-nums"
+                        />
+                      </Field>
+                    </div>
+                  </fieldset>
+                ))}
+              </div>
+              <div className="mt-5 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={batchImportMutation.isPending}
+                  onClick={() => batchImportMutation.mutate(importPreviewRows)}
+                  className="n-btn-primary"
+                >
+                  {batchImportMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Simpan {importPreviewRows.length} bahan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportPreviewRows([]);
+                    setImportSourceLabel(null);
+                  }}
+                  className="n-btn-soft"
+                >
+                  Batal
+                </button>
+              </div>
+            </Card>
+          )}
         </div>
-        </Reveal>
-      )}
+
+        <div className="space-y-5">
+          <Card title="Ringkasan persediaan">
+            <div className="mt-5 space-y-[27px] text-[14px]">
+              {[
+                { label: 'Bahan terdaftar', value: ingredients.length },
+                { label: 'Batch aktif', value: totalBatches },
+                { label: 'Bahan kritis', value: criticalIngCount },
+              ].map((r) => (
+                <div key={r.label} className="flex items-center justify-between">
+                  <span className="font-medium text-n-muted">{r.label}</span>
+                  <span className="font-bold tabular-nums text-n-navy">{r.value}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          {blockedItems.length > 0 && wasteSummary && (
+            <Card title="Batch yang diblokir">
+              <div className="mt-4">
+                {blockedItems.map((item) => (
+                  <div key={item.batch_id} className="border-t border-n-divider py-3.5 first:border-t-0 first:pt-1">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="min-w-0 truncate text-[16px] font-bold text-n-navy">{item.ingredient_name}</span>
+                      <span className="shrink-0 text-[14px] font-bold tabular-nums text-n-navy">{formatRp(item.waste_value_rp)}</span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[14px] font-medium tabular-nums text-n-muted">
+                        {item.batch_code} · {formatQty(item.qty, item.unit)}
+                      </span>
+                      <label htmlFor={`waste-${item.batch_id}`} className="sr-only">
+                        Penyebab {item.batch_code}
+                      </label>
+                      <select
+                        id={`waste-${item.batch_id}`}
+                        value={item.reason}
+                        disabled={logWasteMutation.isPending}
+                        onChange={(e) => logWasteMutation.mutate({ batchId: item.batch_id, reason: e.target.value as WasteReasonCode })}
+                        className="h-8 rounded-full border-0 bg-n-soft px-3 text-[12px] font-bold text-n-royal outline-none focus:ring-2 focus:ring-n-royal/30"
+                      >
+                        {WASTE_REASON_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-3 flex items-center justify-between border-t border-n-divider pt-4">
+                <span className="text-[15px] font-bold text-n-navy">Total nilai batch</span>
+                <span className="text-[21px] font-bold tabular-nums text-n-danger">{formatRp(wasteSummary.total_waste_rp)}</span>
+              </div>
+            </Card>
+          )}
+
+          {ingredients.length > 0 && (
+            <Card title="Tambah batch baru" subtitle="Catat stok masuk beserta tanggal kedaluwarsa untuk FEFO." className="scroll-mt-6">
+              <form id="tambah-batch" onSubmit={handleAddBatch} className="mt-5 scroll-mt-24 space-y-4">
+                <Field label="Bahan" htmlFor="batch-ing">
+                  <select
+                    id="batch-ing"
+                    name="batchIngredient"
+                    value={batchIngId}
+                    onChange={(e) => setBatchIngId(e.target.value)}
+                    className="n-input"
+                  >
+                    <option value="">Pilih bahan</option>
+                    {ingredients.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.name} ({i.unit})
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Jumlah" htmlFor="batch-qty">
+                    <input
+                      id="batch-qty"
+                      name="batchQty"
+                      type="number"
+                      min="1"
+                      value={batchQty}
+                      onChange={(e) => setBatchQty(e.target.value)}
+                      placeholder="2000"
+                      className="n-input tabular-nums"
+                    />
+                  </Field>
+                  <Field label="Tanggal kedaluwarsa" htmlFor="batch-expiry">
+                    <input
+                      id="batch-expiry"
+                      name="batchExpiry"
+                      type="date"
+                      value={batchExpiry}
+                      onChange={(e) => setBatchExpiry(e.target.value)}
+                      className="n-input"
+                    />
+                  </Field>
+                </div>
+                <button type="submit" disabled={addBatchMutation.isPending} className="n-btn-primary w-full">
+                  {addBatchMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Catat batch masuk
+                </button>
+              </form>
+            </Card>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

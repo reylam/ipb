@@ -1,37 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertTriangle,
-  ArrowRight,
-  Ban,
-  Bot,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Clock,
-  Eye,
-  Info,
-  Loader2,
-  Minus,
-  Plus,
-  RotateCcw,
-  ShoppingBag,
-  ThermometerSnowflake,
-  X,
-  XCircle,
-} from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { ArrowUpRight, Loader2, Minus, Plus } from 'lucide-react';
+import { Card, HeroCard, PageHeader, PillTabs, ProgressBar, Row, usePageTitle } from '@/components/ds';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/context/AuthContext';
@@ -44,93 +15,214 @@ import {
   formatSalesChannel,
   formatSignedRp,
   REJECTION_REASON_LABELS,
-  RUN_STATUS_META,
+  type AgentMode,
 } from '@/lib/formatters';
 import { evaluateChannelPromoSafetyLocal } from '@/lib/whatIfEngine';
 import { cn } from '@/lib/utils';
-import {
-  api,
-  ApiError,
-  type AgentRunDetailResponse,
-  type Mode1ProjectionDto,
-  type Mode2ProjectionDto,
-} from '@/services/api';
+import { api, ApiError, type AgentRunDetailResponse } from '@/services/api';
 
-function ProjectionTooltip({
-  active,
-  payload,
-}: {
-  active?: boolean;
-  payload?: { payload?: { label: string; value: number; delta?: number } }[];
-}) {
-  if (!active || !payload?.length) return null;
-  const row = payload[0]?.payload;
-  if (!row) return null;
-  return (
-    <div className="rounded-xl border border-[#9EC1EB]/60 bg-white px-3 py-2 shadow-lg">
-      <p className="text-[11px] font-semibold text-slate-600">{row.label}</p>
-      <p className="text-sm font-bold tabular-nums text-slate-900">
-        {formatRp(row.value)}
-      </p>
-      {row.delta !== undefined && row.delta !== 0 && (
-        <p className="text-[11px] font-semibold tabular-nums text-[#043FA5]">
-          {formatSignedRp(row.delta)} vs awal
-        </p>
-      )}
-    </div>
-  );
-}
+type Approval = NonNullable<AgentRunDetailResponse['approval']>;
+type TriggerType = 'FREE_TEXT' | 'WATCHDOG' | 'FULL_STORE_AUDIT';
+
+const FULL_AUDIT_TEXT =
+  'Audit menyeluruh toko: periksa semua stok kritis, kebocoran margin menu, dan kebutuhan PO restok.';
+
+const MODE_LABEL: Record<AgentMode, string> = {
+  MODE_1_COST_SPIKE: 'Harga Naik',
+  MODE_2_OVERSTOCK: 'Stok Berlebih',
+  MODE_3_READONLY_QUERY: 'Cek Cepat',
+};
 
 function sanitizeDisplayText(text: string): string {
   return text.replace(/\s*\u2014\s*/g, ', ');
 }
 
-function TraceAccordionList({
-  trace,
+function formatClock(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Large display unit for kitchen checks: g to kg, ml to L, others stay as is. */
+function displayUnit(unit: string | undefined): { label: string; factor: number } {
+  if (unit === 'g') return { label: 'kg', factor: 1000 };
+  if (unit === 'ml') return { label: 'L', factor: 1000 };
+  return { label: unit ?? 'unit', factor: 1 };
+}
+
+function roundTo(value: number, step: number): number {
+  return Math.round(value / step) * step;
+}
+
+/** Soft pill stepper: "−  Label  value unit  +". */
+function PillStepper({
+  id,
+  label,
+  value,
+  unit,
+  step,
+  min,
+  max,
+  disabled,
+  onChange,
 }: {
-  trace: AgentRunDetailResponse['trace'];
+  id: string;
+  label: string;
+  value: number;
+  unit?: string;
+  step: number;
+  min: number;
+  max?: number;
+  disabled?: boolean;
+  onChange: (value: number) => void;
 }) {
+  const clamp = (v: number) => Math.max(min, max !== undefined ? Math.min(max, v) : v);
+  const decimals = step < 1 ? 1 : 0;
   return (
-    <div className="space-y-3">
-      <ol className="relative space-y-3 border-l-2 border-[#C7DCFA] pl-4">
-        {trace.map((step) => (
-          <li key={step.stepOrder} className="relative">
-            <span className="absolute -left-[25px] top-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-[#043FA5] text-[10px] font-bold text-white tabular-nums shadow-xs">
-              {step.stepOrder}
-            </span>
-            <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
-              <p className="text-xs font-semibold text-slate-900">
-                {sanitizeDisplayText(step.traceTitle)}
-              </p>
-              <ul className="mt-2 space-y-1 text-xs text-slate-600">
-                {step.traceFacts.map((fact, idx) => (
-                  <li key={idx} className="flex items-start gap-1.5">
-                    <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#73A6E9]" />
-                    <span className="tabular-nums">{sanitizeDisplayText(fact)}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 border-t border-slate-200/70 pt-1.5 text-[11px] leading-relaxed text-slate-500">
-                {sanitizeDisplayText(step.traceRationale)}
-              </p>
-            </div>
-          </li>
-        ))}
-      </ol>
+    <div className={cn('flex h-11 items-center gap-1 rounded-full bg-n-soft px-1.5 text-n-royal', disabled && 'opacity-60')}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onChange(clamp(Number((value - step).toFixed(decimals))))}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-white/70"
+        aria-label={`Kurangi ${label.toLowerCase()}`}
+      >
+        <Minus className="h-4 w-4" />
+      </button>
+      <label htmlFor={id} className="min-w-0 flex-1 truncate text-center text-[13px] font-bold">
+        {label}
+      </label>
+      <input
+        id={id}
+        type="number"
+        inputMode="decimal"
+        step={step}
+        min={min}
+        max={max}
+        disabled={disabled}
+        value={value}
+        onChange={(e) => onChange(clamp(Number(e.target.value) || 0))}
+        className="w-16 rounded-full bg-white/70 px-2 py-1 text-center text-[13px] font-bold tabular-nums text-n-royal outline-none focus:ring-2 focus:ring-n-royal/30"
+      />
+      {unit && <span className="shrink-0 text-[13px] font-bold">{unit}</span>}
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onChange(clamp(Number((value + step).toFixed(decimals))))}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-white/70"
+        aria-label={`Tambah ${label.toLowerCase()}`}
+      >
+        <Plus className="h-4 w-4" />
+      </button>
     </div>
   );
 }
 
+function TraceList({ trace, numbered = 'plain' }: { trace: AgentRunDetailResponse['trace']; numbered?: 'plain' | 'padded' }) {
+  return (
+    <ol className="mt-4 space-y-3.5">
+      {trace.map((step) => (
+        <li key={step.stepOrder} className="flex gap-3 text-[14px] leading-[18px]">
+          <span className="w-6 shrink-0 tabular-nums text-n-muted">
+            {numbered === 'padded' ? String(step.stepOrder).padStart(2, '0') : step.stepOrder}
+          </span>
+          <div className="min-w-0">
+            <p className="text-n-navy">{sanitizeDisplayText(step.traceTitle)}</p>
+            {step.traceFacts.length > 0 && (
+              <ul className="mt-1.5 space-y-1 text-[12px] leading-4 tabular-nums text-n-muted">
+                {step.traceFacts.map((fact, idx) => (
+                  <li key={idx}>· {sanitizeDisplayText(fact)}</li>
+                ))}
+              </ul>
+            )}
+            {step.traceRationale && (
+              <p className="mt-1.5 text-[12px] leading-4 text-n-faint">{sanitizeDisplayText(step.traceRationale)}</p>
+            )}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Upsell offer plus per channel margin safety (D07 / D12). */
+function OfferCard({ title, approval }: { title: ReactNode; approval: Approval }) {
+  const payload = approval.proposed_payload;
+  const projection = approval.projection;
+  const channelSafety =
+    projection.mode === 'MODE_2_OVERSTOCK'
+      ? projection.channelSafety ??
+        evaluateChannelPromoSafetyLocal({
+          promoPriceRp: projection.promoPriceRp,
+          fullHppRp: projection.fullHppRp,
+          incrementalNewCostRp: projection.incrementalNewCostRp,
+        })
+      : [];
+  const clearance = channelSafety.filter((c) => c.status === 'CLEARANCE_ONLY').map((c) => formatSalesChannel(c.channel));
+  const lossRisk = channelSafety.filter((c) => c.status === 'LOSS_RISK').map((c) => formatSalesChannel(c.channel));
+
+  return (
+    <Card title={title}>
+      <p className="mt-4 n-card-sub">{sanitizeDisplayText(payload.businessSummary)}</p>
+      {payload.promoAction && (
+        <p className="mt-2 text-[13px] font-bold text-n-muted">
+          Jam aktif {formatHourRange(payload.promoAction.activeStartHour, payload.promoAction.activeEndHour)}
+        </p>
+      )}
+      {payload.upsellActions.map((u) => (
+        <div key={`${u.anchorMenuCode}-${u.upsellMenuCode}`} className="mt-3">
+          <p className="text-[14px] text-n-navy">{u.title}</p>
+          <p className="mt-1.5 text-[14px] font-bold text-n-success">
+            Maksimal {u.maxQuota} porsi/hari · +{formatRp(u.promoPriceRp)}
+          </p>
+        </div>
+      ))}
+      {channelSafety.length > 0 && (
+        <div className="mt-4">
+          {channelSafety.map((ch) => (
+            <Row
+              key={ch.channel}
+              label={
+                <>
+                  {formatSalesChannel(ch.channel)}
+                  <span className="mx-1.5">·</span>
+                  {ch.commissionRatePct}%
+                </>
+              }
+              value={formatRp(ch.netPriceRp)}
+              valueClassName={cn(
+                'tabular-nums',
+                ch.status === 'LOSS_RISK' ? 'text-n-danger' : ch.status === 'CLEARANCE_ONLY' ? 'text-n-warn' : ''
+              )}
+            />
+          ))}
+          {(clearance.length > 0 || lossRisk.length > 0) && (
+            <p className="mt-1 text-[14px] leading-[18px] text-n-muted">
+              {clearance.length > 0 && `Khusus clearance untuk ${clearance.join(' dan ')}.`}
+              {lossRisk.length > 0 && (
+                <span className="text-n-danger"> Hindari promo di {lossRisk.join(' dan ')}, berisiko rugi.</span>
+              )}
+            </p>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export default function AgentHitlPage() {
+  usePageTitle('Strategi AI');
   const { store } = useAuth();
   const { runId: routeRunId } = useParams<{ runId?: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
 
-  const [traceOpenMobile, setTraceOpenMobile] = useState(false);
-  const [rejectedOpenMobile, setRejectedOpenMobile] = useState(false);
-  const [physicalStockL, setPhysicalStockL] = useState<number>(20);
+  const [detailView, setDetailView] = useState<'summary' | 'trace'>('summary');
+  const [webhookOpen, setWebhookOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
+  const [askText, setAskText] = useState('');
+  const [physicalStock, setPhysicalStock] = useState<number>(20);
   const [quotaValue, setQuotaValue] = useState<number>(40);
 
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
@@ -182,8 +274,7 @@ export default function AgentHitlPage() {
     initialData: preloadedLatest,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
-    refetchInterval: (query) =>
-      query.state.data?.status === 'RUNNING' ? 800 : false,
+    refetchInterval: (query) => (query.state.data?.status === 'RUNNING' ? 800 : false),
   });
 
   const run = runQuery.data;
@@ -192,26 +283,45 @@ export default function AgentHitlPage() {
   const targetRadar = overviewQuery.data?.inventory_radar.find(
     (r) => r.code === (approval?.target_ingredient_code ?? 'ING-01')
   );
-  const dailyUsageL = targetRadar
-    ? Math.round((targetRadar.avgDailyUsage / 1000) * 10) / 10
-    : 0;
+  const stockUnit = displayUnit(targetRadar?.unit);
+  const stockStep = stockUnit.factor > 1 ? 0.1 : 1;
+  const dailyUsageDisplay = targetRadar ? targetRadar.avgDailyUsage / stockUnit.factor : 0;
+
+  const menuNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of overviewQuery.data?.menu_matrix.items ?? []) map.set(item.code, item.name);
+    return map;
+  }, [overviewQuery.data?.menu_matrix.items]);
 
   useEffect(() => {
     if (!approval) return;
     if (approval.physical_stock_confirmed !== null) {
-      setPhysicalStockL(Math.round(approval.physical_stock_confirmed * 100) / 100);
+      setPhysicalStock(Math.round(approval.physical_stock_confirmed * 100) / 100);
     } else if (targetRadar) {
-      setPhysicalStockL(Math.round((targetRadar.usableQty / 1000) * 10) / 10);
+      setPhysicalStock(roundTo(targetRadar.usableQty / stockUnit.factor, stockStep));
     }
     setQuotaValue(approval.modified_max_quota ?? approval.proposed_max_quota ?? 40);
     setExcludedCodes([]);
     setRejectReason('');
     setRejectError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [approval?.id, targetRadar?.usableQty]);
 
+  useEffect(() => {
+    setDetailView('summary');
+  }, [activeRunId]);
+
+  useEffect(() => {
+    if (!rejectModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRejectModalOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [rejectModalOpen]);
+
   const decisionMutation = useMutation({
-    mutationFn: (payload: Parameters<typeof api.submitDecision>[1]) =>
-      api.submitDecision(activeRunId, payload),
+    mutationFn: (payload: Parameters<typeof api.submitDecision>[1]) => api.submitDecision(activeRunId, payload),
     onSuccess: async (res, vars) => {
       setRejectModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ['overview'] });
@@ -224,147 +334,230 @@ export default function AgentHitlPage() {
         if (res.replan_run_id) {
           pushToast({
             variant: 'info',
-            title: 'Previous plan rejected',
-            description: 'The AI Strategist generated a revised alternative plan.',
+            title: 'Rencana sebelumnya ditolak',
+            description: 'Strategi AI sudah menyusun rencana alternatif.',
           });
           navigate(`/agent/${res.replan_run_id}`);
         } else {
-          pushToast({
-            variant: 'warning',
-            title: 'Draft rejected',
-            description: 'Your public storefront remains unchanged.',
-          });
+          pushToast({ variant: 'warning', title: 'Draf ditolak', description: 'Halaman toko publik tidak berubah.' });
         }
         return;
       }
 
       const webhookNote = res.webhook_dispatch
         ? res.webhook_dispatch.sent
-          ? ` Webhook delivered to ${res.webhook_dispatch.target_host}.`
-          : ' External webhook could not be delivered, while storefront changes were saved safely.'
+          ? ` Notifikasi webhook terkirim ke ${res.webhook_dispatch.target_host}.`
+          : ' Notifikasi webhook belum terkirim, tetapi perubahan toko sudah tersimpan.'
         : '';
 
       pushToast({
         variant: 'success',
         title:
           vars.decision === 'MODIFY_APPROVE'
-            ? `Published with quota ${res.modified_max_quota}`
-            : 'Recommendation approved & published',
-        description: `Updates are now live on your storefront.${webhookNote}`,
+            ? `Diterapkan dengan kuota ${res.modified_max_quota}`
+            : 'Rekomendasi disetujui & diterapkan',
+        description: `Perubahan sudah aktif di halaman toko.${webhookNote}`,
       });
     },
     onError: (err) => {
-      const msg = err instanceof ApiError ? err.message : 'Unable to save decision.';
+      const msg = err instanceof ApiError ? err.message : 'Keputusan belum bisa disimpan.';
       if (rejectModalOpen) setRejectError(msg);
-      pushToast({ variant: 'error', title: 'Decision failed', description: msg });
+      pushToast({ variant: 'error', title: 'Keputusan gagal disimpan', description: msg });
     },
   });
 
-  const isMode2StockCheck =
-    run?.mode === 'MODE_2_OVERSTOCK' && Boolean(approval?.target_ingredient_code);
+  const rerunMutation = useMutation({
+    mutationFn: (params: { trigger_type: TriggerType; trigger_text: string }) => api.createAgentRun(params),
+    onSuccess: async (res) => {
+      await queryClient.invalidateQueries({ queryKey: ['agent-runs'] });
+      setAskOpen(false);
+      setAskText('');
+      navigate(`/agent/${res.run_id}`);
+    },
+    onError: (err) => {
+      const msg = err instanceof ApiError ? err.message : 'Analisis AI belum bisa dijalankan.';
+      pushToast({ variant: 'error', title: 'Permintaan belum diproses', description: msg });
+    },
+  });
+
+  const isMode2StockCheck = run?.mode === 'MODE_2_OVERSTOCK' && Boolean(approval?.target_ingredient_code);
   const stockInsufficient =
     isMode2StockCheck &&
-    (physicalStockL <= 0 || (dailyUsageL > 0 && physicalStockL <= dailyUsageL));
+    (physicalStock <= 0 || (dailyUsageDisplay > 0 && physicalStock <= dailyUsageDisplay));
 
   const isPending = approval?.status === 'PENDING_APPROVAL';
   const projection = approval?.projection ?? null;
-  const isNonTrafficDriverMode1 =
-    projection?.mode === 'MODE_1_COST_SPIKE' && !projection.isTrafficDriver;
+  const isNonTrafficDriverMode1 = projection?.mode === 'MODE_1_COST_SPIKE' && !projection.isTrafficDriver;
+  const topScenario = projection?.scenarios[projection.scenarios.length - 1] ?? null;
 
-  const chartData = useMemo(() => {
-    if (!projection) return [];
-    if (projection.mode === 'MODE_2_OVERSTOCK') {
-      const p: Mode2ProjectionDto = projection;
-      return [
-        { label: 'Before', value: p.beforeNetProfitRp, delta: 0, fill: '#94a3b8' },
-        ...p.scenarios.map((s) => ({
-          label: `${s.conversionRatePct}%`,
-          value: s.totalNetProfitRp,
-          delta: s.deltaVsBeforeRp,
-          fill:
-            s.deltaVsBeforeRp < 0
-              ? '#E11D48'
-              : s.key === 'OPTIMISTIC'
-                ? '#043FA5'
-                : '#73A6E9',
-        })),
-      ];
-    }
-    const p: Mode1ProjectionDto = projection;
-    return [
-      { label: 'Before', value: p.beforeHorizonProfitRp, delta: 0, fill: '#94a3b8' },
-      ...p.scenarios.map((s) => ({
-        label: `${s.conversionRatePct}%`,
-        value: s.projectedNetProfitRp,
-        delta: s.deltaVsBeforeRp,
-        fill:
-          s.deltaVsBeforeRp < 0
-            ? '#E11D48'
-            : s.key === 'OPTIMISTIC'
-              ? '#043FA5'
-              : '#73A6E9',
-      })),
-    ];
-  }, [projection]);
+  const runs = runsQuery.data?.runs ?? [];
+  const recentRuns = runs.slice(0, 5);
 
-  const stockUnitLabel =
-    targetRadar?.unit === 'g'
-      ? 'kg'
-      : targetRadar?.unit === 'ml'
-        ? 'L'
-        : targetRadar?.unit ?? 'units';
+  const storeName = overviewQuery.data?.store?.name ?? store?.name ?? 'Toko Anda';
+  const overstockRun = runs.find((r) => r.mode === 'MODE_2_OVERSTOCK' && r.trigger_type !== 'FULL_STORE_AUDIT');
+  const costRun = runs.find((r) => r.mode === 'MODE_1_COST_SPIKE' && r.trigger_type !== 'FULL_STORE_AUDIT');
+  const auditRun = runs.find((r) => r.trigger_type === 'FULL_STORE_AUDIT');
 
-  const heroDeltaRp = useMemo(() => {
-    if (!projection || projection.scenarios.length === 0) return 0;
-    return projection.scenarios[projection.scenarios.length - 1]!.deltaVsBeforeRp;
-  }, [projection]);
+  const activeTab: 'overstock' | 'cost' | 'trace' | 'audit' =
+    detailView === 'trace'
+      ? 'trace'
+      : run?.trigger_type === 'FULL_STORE_AUDIT'
+        ? 'audit'
+        : run?.mode === 'MODE_1_COST_SPIKE'
+          ? 'cost'
+          : 'overstock';
 
-  const heroLabel = useMemo(() => {
-    if (!projection || projection.scenarios.length === 0) return '';
-    return projection.scenarios[projection.scenarios.length - 1]!.label;
-  }, [projection]);
+  const openRun = (id: string | undefined, fallback: () => void) => {
+    setDetailView('summary');
+    if (id) navigate(`/agent/${id}`);
+    else fallback();
+  };
 
-  const recentRuns = runsQuery.data?.runs.slice(0, 5) ?? [];
+  const runAsk = (text: string) => {
+    const trimmed = text.trim();
+    if (trimmed.length < 3) return;
+    rerunMutation.mutate({ trigger_type: 'FREE_TEXT', trigger_text: trimmed });
+  };
+
+  const askCard = (
+    <Card title="Tanya Strategi AI">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          runAsk(askText);
+        }}
+        className="mt-5"
+      >
+        <label htmlFor="agent-ask" className="n-label block">
+          Kondisi toko
+        </label>
+        <input
+          id="agent-ask"
+          value={askText}
+          onChange={(e) => setAskText(e.target.value)}
+          placeholder="Harga susu naik 20%"
+          className="mt-2 h-[46px] w-full rounded-field bg-[#EFF5FD] px-4 text-[14px] font-medium text-n-navy outline-none placeholder:text-n-muted focus:ring-2 focus:ring-n-royal/30"
+        />
+        <button type="submit" disabled={rerunMutation.isPending || askText.trim().length < 3} className="n-btn-primary mt-3.5 w-full">
+          {rerunMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+          Jalankan
+        </button>
+      </form>
+    </Card>
+  );
+
+  const header = (
+    <div className="space-y-4">
+      <PageHeader
+        title="Strategi AI"
+        storeName={storeName}
+        actions={
+          <button type="button" onClick={() => setAskOpen((v) => !v)} aria-expanded={askOpen} className="n-btn-primary px-9">
+            <Plus className="h-4 w-4" />
+            Investigasi baru
+          </button>
+        }
+      />
+      <PillTabs
+        items={[
+          {
+            key: 'overstock',
+            label: 'Stok berlebih',
+            active: activeTab === 'overstock',
+            onClick: () => openRun(overstockRun?.run_id, () => setAskOpen(true)),
+          },
+          {
+            key: 'cost',
+            label: 'Harga naik',
+            active: activeTab === 'cost',
+            onClick: () => openRun(costRun?.run_id, () => setAskOpen(true)),
+          },
+          {
+            key: 'trace',
+            label: 'Jejak analisis',
+            active: activeTab === 'trace',
+            onClick: () => setDetailView('trace'),
+          },
+          {
+            key: 'audit',
+            label: 'Audit toko',
+            active: activeTab === 'audit',
+            onClick: () =>
+              openRun(auditRun?.run_id, () =>
+                rerunMutation.mutate({ trigger_type: 'FULL_STORE_AUDIT', trigger_text: FULL_AUDIT_TEXT })
+              ),
+          },
+        ]}
+      />
+      {askOpen && <div className="animate-pop lg:max-w-[477px]">{askCard}</div>}
+    </div>
+  );
+
+  const historyCard = recentRuns.length > 0 && (
+    <Card title="Riwayat">
+      <div className="mt-3">
+        {recentRuns.map((r) => (
+          <Link
+            key={r.run_id}
+            to={`/agent/${r.run_id}`}
+            className={cn(
+              'flex items-center justify-between gap-3 py-2.5 text-[14px] transition-colors hover:text-n-royal',
+              r.run_id === activeRunId ? 'font-bold text-n-royal' : 'font-medium text-n-muted'
+            )}
+          >
+            <span className="truncate">
+              {r.trigger_type === 'FULL_STORE_AUDIT' ? 'Audit toko' : MODE_LABEL[r.mode] ?? 'Analisis'}
+            </span>
+            <span className="shrink-0 tabular-nums">{formatClock(r.started_at)}</span>
+          </Link>
+        ))}
+      </div>
+    </Card>
+  );
 
   if (runsQuery.isLoading || (activeRunId && runQuery.isLoading)) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-10 w-64 rounded-xl" />
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <Skeleton className="h-96 rounded-2xl lg:col-span-7" />
-          <Skeleton className="h-96 rounded-2xl lg:col-span-5" />
+      <div className="space-y-5">
+        {header}
+        <Skeleton className="h-[225px] w-full rounded-hero" />
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,587fr)_minmax(0,490fr)]">
+          <Skeleton className="h-96 rounded-card" />
+          <Skeleton className="h-72 rounded-card" />
         </div>
       </div>
     );
   }
 
+  /* ---------- D14: belum ada analisis ---------- */
   if (!activeRunId || !run) {
     return (
-      <div className="rounded-[16px] border border-slate-200/80 bg-white p-10 text-center">
-        <Bot className="mx-auto h-10 w-10 text-slate-300" />
-        <h1 className="mt-3 text-lg font-semibold text-slate-900">
-          No AI investigations yet
-        </h1>
-        <p className="mt-1 text-xs text-slate-500">
-          Send an operational prompt or investigate a watchdog alert from the Dashboard.
-        </p>
-        <Link
-          to="/dashboard"
-          className="mt-5 inline-flex h-10 items-center gap-1.5 rounded-[10px] bg-[#043FA5] px-5 text-xs font-medium text-white hover:bg-[#033285]"
-        >
-          <span>Go to Dashboard</span>
-          <ArrowRight className="h-4 w-4" />
-        </Link>
+      <div className="space-y-5">
+        <PageHeader
+          title="Strategi AI"
+          storeName={store?.name}
+          actions={
+            <Link to="/dashboard" className="n-btn-primary px-9">
+              <Plus className="h-4 w-4" />
+              Investigasi baru
+            </Link>
+          }
+        />
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,607fr)_minmax(0,477fr)]">
+          <Card title="Belum ada analisis AI" subtitle="Tulis kondisi toko atau investigasi peringatan dari halaman Ringkasan.">
+            <Link to="/dashboard" className="n-btn-primary mt-4 w-full">
+              Buka Ringkasan
+            </Link>
+          </Card>
+          {askCard}
+        </div>
       </div>
     );
   }
 
-  const runStatusMeta = RUN_STATUS_META[run.status];
-
   const handleRejectSubmit = (triggerReplan: boolean) => {
     const trimmed = rejectReason.trim();
     if (trimmed.length < 3) {
-      setRejectError('Please provide a rejection reason (min. 3 characters).');
+      setRejectError('Tulis alasan penolakan (minimal 3 karakter).');
       return;
     }
     setRejectError(null);
@@ -377,830 +570,949 @@ export default function AgentHitlPage() {
   };
 
   const toggleExcludeCode = (code: string) => {
-    setExcludedCodes((prev) =>
-      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
-    );
+    setExcludedCodes((prev) => (prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]));
   };
 
-  return (
-    <div className={cn('space-y-5', isPending && approval ? 'pb-24 lg:pb-0' : '')}>
-      <div className="space-y-3">
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-900">
-                AI Strategist
-              </h1>
-              <span
-                className={cn(
-                  'rounded-md border px-2.5 py-0.5 text-[11px] font-medium',
-                  approval
-                    ? APPROVAL_STATUS_META[approval.status].badgeClass
-                    : runStatusMeta.badgeClass
-                )}
-              >
-                {approval
-                  ? APPROVAL_STATUS_META[approval.status].label
-                  : runStatusMeta.label}
-              </span>
-              {run.parent_run_id && (
-                <span className="rounded-md border border-[#C7DCFA] bg-[#EEF5FF] px-2.5 py-0.5 text-[11px] font-medium text-[#043FA5]">
-                  Re-planned
-                </span>
-              )}
-            </div>
-            <p className="mt-1 truncate text-[13px] text-slate-500">
-              Trigger: “{sanitizeDisplayText(run.trigger_text)}”
-            </p>
-          </div>
-          <Link
-            to="/dashboard"
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 text-[13px] font-medium text-slate-700 transition hover:border-[#9EC1EB] hover:bg-[#EEF5FF] hover:text-[#043FA5]"
+  const approve = () =>
+    decisionMutation.mutate({
+      decision: 'APPROVE',
+      physical_stock_confirmed: isMode2StockCheck ? physicalStock : undefined,
+      webhook_url: webhookUrl.trim() || undefined,
+    });
+
+  const approveWithQuota = () =>
+    decisionMutation.mutate({
+      decision: 'MODIFY_APPROVE',
+      physical_stock_confirmed: isMode2StockCheck ? physicalStock : undefined,
+      modified_max_quota: quotaValue,
+      webhook_url: webhookUrl.trim() || undefined,
+    });
+
+  const quotaChanged = approval?.proposed_max_quota != null && quotaValue !== approval.proposed_max_quota;
+  const approveSmart = () => (quotaChanged ? approveWithQuota() : approve());
+
+  const rerun = () => {
+    const type: TriggerType = (['FREE_TEXT', 'WATCHDOG', 'FULL_STORE_AUDIT'] as const).includes(
+      run.trigger_type as TriggerType
+    )
+      ? (run.trigger_type as TriggerType)
+      : 'FREE_TEXT';
+    rerunMutation.mutate({ trigger_type: type, trigger_text: run.trigger_text });
+  };
+
+  /* ---------- Run still running / failed / read only (D13) ---------- */
+  if (run.status === 'RUNNING' || run.status === 'FAILED' || run.status === 'COMPLETED_READONLY' || !approval) {
+    const running = run.status === 'RUNNING';
+    const failed = run.status === 'FAILED';
+    return (
+      <div className="space-y-5">
+        {header}
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,607fr)_minmax(0,477fr)]">
+          <Card
+            title={
+              running
+                ? 'Strategi AI sedang menganalisis'
+                : failed
+                  ? 'Analisis belum selesai'
+                  : 'Mode Baca Saja • Halaman Toko Tidak Berubah'
+            }
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>New Investigation</span>
-          </Link>
-        </div>
-
-        {recentRuns.length > 1 && (
-          <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
-            {recentRuns.map((item) => (
-              <button
-                key={item.run_id}
-                type="button"
-                onClick={() => navigate(`/agent/${item.run_id}`)}
-                className={cn(
-                  'min-h-[34px] shrink-0 rounded-full border px-3 text-[11px] font-semibold transition',
-                  item.run_id === activeRunId
-                    ? 'border-[#043FA5] bg-[#043FA5] text-white'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                )}
-              >
-                {item.mode === 'MODE_2_OVERSTOCK'
-                  ? 'Overstock'
-                  : item.mode === 'MODE_3_READONLY_QUERY'
-                  ? 'Cek Cepat'
-                  : 'Cost-Spike'}{' '}
-                • {item.run_id.slice(-5)}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {run.status === 'COMPLETED_READONLY' || !approval ? (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-[#9EC1EB] bg-[#E9F1FD] p-5">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#043FA5]">
-                <Eye className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wide text-[#043FA5]">
-                  Mode Baca Saja • Halaman Toko Tidak Berubah
-                </p>
-                <p className="mt-1.5 text-sm font-medium leading-relaxed text-slate-900">
-                  {run.summary_text ?? 'Pertanyaan dijawab tanpa membuat draf promo.'}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {run.trace.length > 0 && (
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h2 className="mb-3 text-sm font-bold text-[#043FA5]">
-                Jejak Tool Baca ({run.trace.length} langkah)
-              </h2>
-              <TraceAccordionList trace={run.trace} />
-            </section>
-          )}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-6">
-          {/* Mobile Hero Impact Card */}
-          <div className="rounded-2xl bg-gradient-to-br from-[#6C9BE3] via-[#0E3F9E] to-[#062F86] p-4 text-white lg:hidden">
-            <div className="flex items-center justify-between gap-2">
-              <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold">
-                Asumsi Simulasi
-              </span>
-              <span className="text-[11px] text-white/80">{heroLabel}</span>
-            </div>
-            <p className="mt-2 text-2xl font-extrabold tabular-nums">
-              {formatSignedRp(heroDeltaRp)}
+            <p className="mt-4 text-[14px] leading-[18px] text-n-muted">
+              {running || failed ? `“${sanitizeDisplayText(run.trigger_text)}”` : sanitizeDisplayText(run.summary_text ?? 'Pertanyaan dijawab tanpa membuat draf promo.')}
             </p>
-            <p className="mt-1 text-xs font-medium text-white/90">
-              {approval.proposed_payload.headline}
-            </p>
-          </div>
-
-          {/* Left Column */}
-          <div className="space-y-4 lg:col-span-7">
-            <section className="hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:block">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#73A6E9]">
-                    {run.mode === 'MODE_2_OVERSTOCK'
-                      ? 'Overstock Clearance'
-                      : 'Cost-Spike & Margin Leak'}
-                  </p>
-                  <h2 className="mt-1 text-lg font-extrabold text-[#043FA5]">
-                    {approval.proposed_payload.headline}
-                  </h2>
-                </div>
-                {approval.proposed_payload.promoAction && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#9EC1EB] bg-[#E9F1FD] px-2.5 py-1 text-[11px] font-semibold text-[#043FA5]">
-                    <Clock className="h-3.5 w-3.5" />
-                    {formatHourRange(
-                      approval.proposed_payload.promoAction.activeStartHour,
-                      approval.proposed_payload.promoAction.activeEndHour
-                    )}
-                  </span>
-                )}
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                {approval.proposed_payload.businessSummary}
+            {failed && (
+              <p className="mt-3 text-[14px] font-bold leading-[18px] text-n-danger">
+                Strategi AI belum bisa menyelesaikan analisis ini. Coba jalankan ulang.
               </p>
-              {approval.proposed_payload.upsellActions.length > 0 && (
-                <div className="mt-3 rounded-xl border border-[#C7DCFA] bg-[#EEF5FF]/70 p-3.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#043FA5]">
-                    Staged Smart Bundle &amp; Upsell Offers ({approval.proposed_payload.upsellActions.length})
-                  </p>
-                  <div className="mt-2 space-y-2">
-                    {approval.proposed_payload.upsellActions.map((u) => (
-                      <div
-                        key={`${u.anchorMenuCode}-${u.upsellMenuCode}`}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white bg-white px-3 py-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-semibold text-slate-900">{u.title}</p>
-                          <p className="text-[11px] text-slate-500">
-                            Anchor {u.anchorMenuCode} → Upsell {u.upsellMenuCode} · Max {u.maxQuota}/day
-                          </p>
-                        </div>
-                        <span className="shrink-0 rounded-md bg-[#EEF5FF] px-2.5 py-1 font-semibold tabular-nums text-[#043FA5]">
-                          +{formatRp(u.promoPriceRp)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {projection?.mode === 'MODE_2_OVERSTOCK' && (() => {
-                const channelSafety =
-                  projection.channelSafety ??
-                  evaluateChannelPromoSafetyLocal({
-                    promoPriceRp: projection.promoPriceRp,
-                    fullHppRp: projection.fullHppRp,
-                    incrementalNewCostRp: projection.incrementalNewCostRp,
-                  });
-                return (
-                  <div className="mt-3 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-                      Channel Margin Safety (at {formatRp(projection.promoPriceRp)})
-                    </p>
-                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {channelSafety.map((ch) => (
-                        <div
-                          key={ch.channel}
-                          className={cn(
-                            'rounded-lg border px-2.5 py-2 text-[11px] tabular-nums',
-                            ch.status === 'SAFE'
-                              ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                              : ch.status === 'CLEARANCE_ONLY'
-                                ? 'border-amber-200 bg-amber-50/70 text-amber-900'
-                                : 'border-rose-200 bg-rose-50/70 text-rose-900'
-                          )}
-                        >
-                          <p className="font-semibold">
-                            {formatSalesChannel(ch.channel)}{' '}
-                            <span className="font-normal opacity-75">
-                              {ch.commissionRatePct}%
-                            </span>
-                          </p>
-                          <p className="mt-0.5 text-[10.5px]">
-                            Net {formatRp(ch.netPriceRp)}
-                          </p>
-                          <p className="mt-0.5 text-[10px] font-semibold">
-                            {ch.status === 'SAFE'
-                              ? 'Safe'
-                              : ch.status === 'CLEARANCE_ONLY'
-                                ? 'Clearance Only'
-                                : 'Loss Risk · Avoid'}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
-              {approval.proposed_payload.purchaseOrderDraft && (
-                <div className="mt-3 rounded-xl border border-[#9EC1EB]/70 bg-[#F4F7FC] p-3 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-[#043FA5]">
-                      Draf PO Restok: {approval.proposed_payload.purchaseOrderDraft.ingredientName}
-                    </span>
-                    <span className="font-extrabold tabular-nums text-[#043FA5]">
-                      +{approval.proposed_payload.purchaseOrderDraft.recommendedOrderQty.toLocaleString('id-ID')}{' '}
-                      {approval.proposed_payload.purchaseOrderDraft.unit} (est.{' '}
-                      {formatRp(approval.proposed_payload.purchaseOrderDraft.estimatedCostRp)})
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11px] text-slate-600">
-                    {approval.proposed_payload.purchaseOrderDraft.supplierNote}
-                  </p>
-                </div>
-              )}
-              {approval.proposed_payload.criticAudit && (
-                <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-emerald-900">
-                      Finance &amp; Risk Critic Guardrails
-                    </span>
-                    <span className="rounded-md border border-emerald-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-800">
-                      Score {approval.proposed_payload.criticAudit.score}/100 ·{' '}
-                      {approval.proposed_payload.criticAudit.verdict === 'REVISED_AND_PASS'
-                        ? 'Auto-Revised'
-                        : approval.proposed_payload.criticAudit.verdict === 'PASS'
-                          ? 'Verified Safe'
-                          : 'Needs Review'}
-                    </span>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {approval.proposed_payload.criticAudit.checks.map((chk) => (
-                      <span
-                        key={chk.code}
-                        title={chk.note}
-                        className={cn(
-                          'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold',
-                          chk.passed
-                            ? 'border-emerald-200 bg-white text-emerald-800'
-                            : 'border-amber-200 bg-amber-50 text-amber-800'
-                        )}
-                      >
-                        <span>{chk.passed ? '✓' : '↻'}</span>
-                        <span>{chk.label}</span>
-                      </span>
-                    ))}
-                  </div>
-                  {approval.proposed_payload.criticAudit.revisionsApplied.length > 0 && (
-                    <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-emerald-900">
-                      {approval.proposed_payload.criticAudit.revisionsApplied.map((rev, i) => (
-                        <li key={i}>{rev}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </section>
+            )}
+            {running ? (
+              <p className="mt-6 inline-flex items-center gap-2 text-[14px] font-bold text-n-royal">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Memeriksa data toko…
+              </p>
+            ) : failed ? (
+              <button type="button" onClick={rerun} disabled={rerunMutation.isPending} className="n-btn-primary mt-6 w-full">
+                {rerunMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                Jalankan Ulang
+              </button>
+            ) : (
+              <Link to="/dashboard" className="n-btn-primary mt-6 w-full">
+                Investigasi
+              </Link>
+            )}
+          </Card>
+          <div className="space-y-5">
+            {run.trace.length > 0 && (
+              <Card title={`${running || failed ? 'Jejak Analisis' : 'Jejak Tool Baca'} (${run.trace.length} langkah)`}>
+                <TraceList trace={run.trace} numbered="padded" />
+              </Card>
+            )}
+            {detailView === 'trace' && historyCard}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-            {isNonTrafficDriverMode1 && (
-              <div className="flex items-start gap-3 rounded-2xl border border-[#C7DCFA] bg-[#EEF5FF] p-4 text-[#043FA5]">
-                <Info className="mt-0.5 h-5 w-5 shrink-0" />
-                <div>
-                  <p className="text-sm font-semibold">
-                    Non-Traffic Driver · Upsell Tool Skipped
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-700">
-                    Direct price adjustments or voucher removal are safe to apply on this item.
-                  </p>
+  /* ---------- Approval flow ---------- */
+  const modeLabel = MODE_LABEL[run.mode];
+  const statusMeta = APPROVAL_STATUS_META[approval.status];
+  const isRejected = approval.status === 'REJECTED';
+  const finalQuota = approval.modified_max_quota ?? approval.proposed_max_quota;
+  const payload = approval.proposed_payload;
+  const firstUpsell = payload.upsellActions[0];
+  const heroPhoto = run.mode === 'MODE_1_COST_SPIKE' ? 'barista' : 'latte';
+  const audit = payload.criticAudit;
+  const po = payload.purchaseOrderDraft;
+  const showCandidates = !isNonTrafficDriverMode1;
+  const channelSafety =
+    projection?.mode === 'MODE_2_OVERSTOCK'
+      ? projection.channelSafety ??
+        evaluateChannelPromoSafetyLocal({
+          promoPriceRp: projection.promoPriceRp,
+          fullHppRp: projection.fullHppRp,
+          incrementalNewCostRp: projection.incrementalNewCostRp,
+        })
+      : [];
+
+  /* ---------- 261:447: menunggu persetujuan, stok berlebih ---------- */
+  if (isPending && detailView === 'summary' && projection?.mode === 'MODE_2_OVERSTOCK') {
+    const sp = projection.stockProtection;
+    const promoPrice = firstUpsell?.promoPriceRp ?? projection.promoPriceRp;
+    const best = projection.scenarios[projection.scenarios.length - 1];
+    const anchorName = firstUpsell ? menuNames.get(firstUpsell.anchorMenuCode) ?? 'menu utama' : 'menu utama';
+    const surplusLabel = sp ? formatQty(sp.safeClearanceSurplusQty, sp.unit) : null;
+    const facts = [
+      sp && surplusLabel ? `${surplusLabel} ${sp.ingredientName.toLowerCase()} berlebih` : null,
+      targetRadar ? `Kedaluwarsa ${targetRadar.dteDays <= 1 ? 'dalam 1 hari' : `dalam ${Math.round(targetRadar.dteDays)} hari`}` : null,
+      projection.wasteBeforeRp > 0 ? `Nilai stok ${formatRp(projection.wasteBeforeRp)}` : null,
+    ].filter(Boolean);
+    const clearance = channelSafety.filter((c) => c.status === 'CLEARANCE_ONLY').map((c) => formatSalesChannel(c.channel));
+    const lossRisk = channelSafety.filter((c) => c.status === 'LOSS_RISK').map((c) => formatSalesChannel(c.channel));
+    const maxSold = Math.max(1, ...projection.scenarios.map((s) => s.soldPortions));
+    const focusInput = (id: string) => {
+      const el = document.getElementById(id) as HTMLInputElement | null;
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => el?.focus(), 350);
+    };
+
+    return (
+      <div className="space-y-5">
+        {header}
+        <HeroCard
+          eyebrow={
+            <span className="text-[14px] font-bold uppercase tracking-[0.01em] text-white">
+              Stok berlebih<span className="mx-4">/</span>
+              {storeName}
+              {run.parent_run_id && (
+                <>
+                  <span className="mx-4">/</span>Susun ulang
+                </>
+              )}
+            </span>
+          }
+          value={
+            <span className="block max-w-[560px] text-[24px] leading-[1.3] sm:text-[31px] sm:leading-[41px]">
+              {sanitizeDisplayText(payload.headline)}
+            </span>
+          }
+          caption={facts.length > 0 ? <span className="font-bold">{facts.join(' · ')}</span> : undefined}
+          photo="croissant"
+          pill={`+${formatRp(promoPrice)}`}
+          className="min-h-[225px]"
+        />
+
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,587fr)_minmax(0,490fr)]">
+          <section className="n-card">
+            <h2 className="text-[22px] font-bold leading-7 text-n-navy sm:text-[25px]">Dasar rekomendasi</h2>
+            <dl className="mt-5 space-y-[18px] text-[16px] sm:text-[17px]">
+              {(sp
+                ? [
+                    { label: `Stok ${sp.ingredientName.toLowerCase()} siap pakai`, value: formatQty(sp.totalUsableQty, sp.unit) },
+                    { label: 'Untuk penjualan reguler', value: formatQty(sp.reservedForPriorityMenusQty, sp.unit) },
+                    { label: 'Batas promo hari ini', value: `${approval.proposed_max_quota ?? projection.maxQuota} porsi` },
+                  ]
+                : [
+                    { label: 'Harga promo', value: formatRp(promoPrice) },
+                    { label: 'Batas promo hari ini', value: `${approval.proposed_max_quota ?? projection.maxQuota} porsi` },
+                  ]
+              ).map((r) => (
+                <div key={r.label} className="flex items-center justify-between gap-4">
+                  <dt className="font-medium text-n-muted">{r.label}</dt>
+                  <dd className="shrink-0 font-bold tabular-nums text-n-navy">{r.value}</dd>
                 </div>
+              ))}
+            </dl>
+            {best && (
+              <>
+                <h3 className="mt-8 text-[18px] font-bold text-n-navy sm:text-[19px]">Simulasi penjualan tambahan</h3>
+                <p className="mt-3 text-[15px] font-medium text-n-muted sm:text-[16px]">
+                  Jika {best.conversionRatePct}% dari {Math.round(projection.anchorQtyPerDay)} pesanan {anchorName.toLowerCase()} mengambil promo
+                </p>
+                <p className="mt-4 text-[34px] font-bold leading-[1.15] tracking-[-0.02em] tabular-nums text-n-royal sm:text-[41px]">
+                  +{formatRp(best.soldPortions * promoPrice)}
+                </p>
+                <p className="mt-3 text-[15px] font-medium tabular-nums text-n-muted sm:text-[16px]">
+                  {best.soldPortions} × {formatRp(promoPrice)} · Omzet sebelum biaya
+                </p>
+              </>
+            )}
+          </section>
+
+          <section className="n-card">
+            <h2 className="text-[22px] font-bold leading-7 text-n-navy sm:text-[25px]">Tinjau promo</h2>
+            <p className="mt-5 text-[15px] font-medium text-n-muted sm:text-[16px]">Pastikan stok fisik sesuai sebelum menyetujui.</p>
+            <div className="mt-6 space-y-5">
+              {isMode2StockCheck && (
+                <BoxStepper
+                  id="hitl-physical-stock"
+                  label="Stok fisik"
+                  value={physicalStock}
+                  unit={stockUnit.label}
+                  step={stockStep}
+                  min={0}
+                  onChange={setPhysicalStock}
+                />
+              )}
+              {approval.proposed_max_quota !== null && (
+                <BoxStepper
+                  id="hitl-daily-quota"
+                  label="Kuota promo"
+                  value={quotaValue}
+                  step={1}
+                  min={1}
+                  max={1000}
+                  onChange={(v) => setQuotaValue(Math.round(v))}
+                />
+              )}
+              {quotaChanged && (
+                <p className="text-[13px] tabular-nums text-n-muted">Saran Strategi AI: {approval.proposed_max_quota} porsi</p>
+              )}
+            </div>
+            {stockInsufficient && (
+              <div className="mt-5 rounded-tile bg-n-danger-bg p-4">
+                <p className="text-[14px] font-bold text-n-danger">0 porsi tersedia untuk promo</p>
+                <p className="mt-1.5 text-[13px] leading-[17px] text-n-danger">
+                  Stok fisik tidak cukup untuk promo stok berlebih. Perbarui stok fisik untuk membuka persetujuan.
+                </p>
               </div>
             )}
+            <button
+              type="button"
+              disabled={stockInsufficient || decisionMutation.isPending}
+              onClick={approveSmart}
+              className="n-btn-primary mt-8 h-12 w-full text-[15px]"
+            >
+              {decisionMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              {quotaChanged ? `Setujui dengan kuota ${quotaValue}` : 'Setujui dan terapkan'}
+            </button>
+            <button
+              type="button"
+              disabled={decisionMutation.isPending}
+              onClick={() => setRejectModalOpen(true)}
+              className="n-btn-danger mt-4 h-12 w-full text-[15px]"
+            >
+              Tolak
+            </button>
+          </section>
+        </div>
 
-            <section className="rounded-[16px] border border-slate-200/80 bg-white p-5">
-              <button
-                type="button"
-                onClick={() => setTraceOpenMobile((v) => !v)}
-                className="flex w-full items-center justify-between gap-2 text-left lg:pointer-events-none"
-              >
-                <div>
-                  <h3 className="text-[14px] font-semibold text-slate-900">
-                    1. Analysis Step Trace ({run.trace.length} steps)
-                  </h3>
-                  <p className="text-[12px] text-slate-500">
-                    Every finding is computed deterministically from your store data and stock ledger.
-                  </p>
-                </div>
-                <span className="text-slate-400 lg:hidden">
-                  {traceOpenMobile ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
-                </span>
-              </button>
-
-              <div className={cn('mt-4', traceOpenMobile ? 'block' : 'hidden lg:block')}>
-                <TraceAccordionList trace={run.trace} />
-              </div>
-            </section>
-
-            {!isNonTrafficDriverMode1 && (
-              <section className="rounded-[16px] border border-slate-200/80 bg-white p-5">
-                <button
-                  type="button"
-                  onClick={() => setRejectedOpenMobile((v) => !v)}
-                  className="flex w-full items-center justify-between gap-2 text-left lg:pointer-events-none"
-                >
-                  <div>
-                    <h3 className="text-[14px] font-semibold text-slate-900">
-                      2. Rejected Candidates ({approval.rejected_candidates.length})
-                    </h3>
-                    <p className="text-[12px] text-slate-500">
-                      Filtered out by anti-cannibalization and margin floor rules.
-                    </p>
-                  </div>
-                  <span className="text-slate-400 lg:hidden">
-                    {rejectedOpenMobile ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
-                  </span>
-                </button>
-
-                <div className={cn('mt-3 space-y-2.5', rejectedOpenMobile ? 'block' : 'hidden lg:block')}>
-                  {approval.rejected_candidates.length === 0 ? (
-                    <p className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 text-xs text-slate-500">
-                      No candidates were rejected in this run.
-                    </p>
-                  ) : (
-                    approval.rejected_candidates.map((cand) => (
-                      <div
-                        key={`${cand.code}-${cand.reason}`}
-                        className="rounded-xl border border-red-200 bg-red-50/60 p-3"
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,587fr)_minmax(0,490fr)]">
+          <div className="space-y-5">
+            {channelSafety.length > 0 && (
+              <section className="n-card">
+                <h2 className="text-[21px] font-bold text-n-navy sm:text-[23px]">Margin per kanal</h2>
+                <div className="mt-6 space-y-[31px] text-[15px] sm:text-[16px]">
+                  {channelSafety.map((ch) => (
+                    <div key={ch.channel} className="flex items-center justify-between gap-3">
+                      <span className="font-medium text-n-muted">
+                        {formatSalesChannel(ch.channel)} · {ch.commissionRatePct}%
+                      </span>
+                      <span
+                        className={cn(
+                          'font-bold tabular-nums',
+                          ch.status === 'LOSS_RISK' ? 'text-n-danger' : 'text-n-navy'
+                        )}
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="flex items-center gap-1.5 text-sm font-bold text-red-950">
-                            <Ban className="h-4 w-4 shrink-0 text-red-700" />
-                            <span>{cand.name}</span>
-                          </p>
-                          <span className="rounded-full border border-red-200 bg-white px-2.5 py-0.5 text-[10px] font-bold text-red-700">
-                            {REJECTION_REASON_LABELS[cand.reason] ?? cand.reason}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-red-900/80">{cand.explanation}</p>
-                      </div>
-                    ))
-                  )}
+                        {formatRp(ch.netPriceRp)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
+                {(clearance.length > 0 || lossRisk.length > 0) && (
+                  <p className="mt-6 text-[15px] font-bold leading-5 text-[#AE540C] sm:text-[16px]">
+                    {clearance.length > 0 && `${clearance.join(' dan ')} hanya untuk cuci gudang.`}
+                    {lossRisk.length > 0 && (
+                      <span className="text-n-danger"> Hindari promo di {lossRisk.join(' dan ')}, berisiko rugi.</span>
+                    )}
+                  </p>
+                )}
+              </section>
+            )}
+
+            {audit && (
+              <section className="n-card">
+                <h2 className="text-[21px] font-bold text-n-navy sm:text-[23px]">Pemeriksaan keamanan</h2>
+                <p
+                  className={cn(
+                    'mt-5 text-[18px] font-bold tabular-nums sm:text-[20px]',
+                    audit.verdict === 'NEEDS_REVIEW' ? 'text-n-warn' : 'text-[#147552]'
+                  )}
+                >
+                  {audit.checks.filter((c) => c.passed).length} dari {audit.checks.length} pemeriksaan lolos
+                </p>
+                {sp && (
+                  <p className="mt-2 text-[15px] font-medium text-n-muted sm:text-[17px]">
+                    Stok utama terlindungi · {formatQty(sp.reservedForPriorityMenusQty, sp.unit)} disisihkan
+                  </p>
+                )}
+                {audit.checks.some((c) => !c.passed) && (
+                  <ul className="mt-3 space-y-1.5 text-[13px] text-n-warn">
+                    {audit.checks
+                      .filter((c) => !c.passed)
+                      .map((c) => (
+                        <li key={c.code}>↻ {c.label}</li>
+                      ))}
+                  </ul>
+                )}
+                <button type="button" onClick={() => setDetailView('trace')} className="n-btn-soft mt-6 h-12 w-full text-[15px]">
+                  Jejak analisis dan draf PO
+                </button>
               </section>
             )}
           </div>
 
-          {/* Right Column, sticky aligned to top while scrolling 8-step trace */}
-          <div className="space-y-4 lg:col-span-5 lg:self-start">
-            <div className="space-y-4 lg:sticky lg:top-6">
-              {projection && (
-                <section className="rounded-[16px] border border-slate-200/80 bg-white p-5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-[14px] font-medium text-[#041319]">
-                      3. Before vs. After Projection
-                    </h3>
-                    <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-medium text-amber-800">
-                      Simulated Scenarios
-                    </span>
+          <div className="space-y-5">
+            <section className="n-card">
+              <h2 className="text-[21px] font-bold text-n-navy sm:text-[23px]">Simulasi penjualan</h2>
+              <div className="mt-6 space-y-6">
+                {projection.scenarios.map((s) => (
+                  <div key={s.key}>
+                    <div className="flex items-center justify-between gap-3 text-[15px] sm:text-[16px]">
+                      <span className="font-medium tabular-nums text-n-muted">
+                        {s.conversionRatePct}%<span className="mx-2">·</span>
+                        {s.soldPortions} porsi
+                      </span>
+                      <span className="font-bold tabular-nums text-n-navy">+{formatRp(s.soldPortions * promoPrice)}</span>
+                    </div>
+                    <ProgressBar value={(s.soldPortions / maxSold) * 100} className="mt-3 h-2 bg-n-soft" />
                   </div>
-
-                  <div className="mt-3 h-44 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={chartData} margin={{ top: 10, right: 6, left: -12, bottom: 0 }}>
-                        <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
-                        <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                        <YAxis tick={{ fontSize: 10, fill: '#64748b' }} tickFormatter={(v: number) => `${Math.round(v / 1000)}k`} axisLine={false} tickLine={false} />
-                        <ReferenceLine y={0} stroke="#CBD5E1" />
-                        <Tooltip content={<ProjectionTooltip />} />
-                        <Bar dataKey="value" radius={[6, 6, 0, 0]} isAnimationActive={false}>
-                          {chartData.map((entry, idx) => (
-                            <Cell key={idx} fill={entry.fill} />
-                          ))}
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-
-                  <div className="mt-3 overflow-hidden rounded-xl border border-slate-200/80">
-                    <table className="w-full text-xs tabular-nums">
-                      <thead className="bg-[#FAFBFD] text-[11px] text-[#797C86]">
-                        <tr>
-                          <th className="px-3 py-2 text-left font-medium">Scenario</th>
-                          <th className="px-3 py-2 text-right font-medium">Net Profit</th>
-                          <th className="px-3 py-2 text-right font-medium">Delta</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {projection.mode === 'MODE_2_OVERSTOCK'
-                          ? projection.scenarios.map((s) => (
-                              <tr key={s.key}>
-                                <td className="px-3 py-2 font-medium text-[#041319]">
-                                  {s.conversionRatePct}% ({s.soldPortions} servings)
-                                </td>
-                                <td className="px-3 py-2 text-right font-semibold text-[#041319]">
-                                  {formatRp(s.totalNetProfitRp)}
-                                </td>
-                                <td
-                                  className={cn(
-                                    'px-3 py-2 text-right font-semibold',
-                                    s.deltaVsBeforeRp >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                                  )}
-                                >
-                                  {formatSignedRp(s.deltaVsBeforeRp)}
-                                </td>
-                              </tr>
-                            ))
-                          : projection.scenarios.map((s) => (
-                              <tr key={s.key}>
-                                <td className="px-3 py-2 font-medium text-[#041319]">{s.label}</td>
-                                <td className="px-3 py-2 text-right font-semibold text-[#041319]">
-                                  {formatRp(s.projectedNetProfitRp)}
-                                </td>
-                                <td
-                                  className={cn(
-                                    'px-3 py-2 text-right font-semibold',
-                                    s.deltaVsBeforeRp >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                                  )}
-                                >
-                                  {formatSignedRp(s.deltaVsBeforeRp)} ({formatPct(s.deltaVsBeforePct)})
-                                </td>
-                              </tr>
-                            ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
+                ))}
+              </div>
+              {best && (
+                <p className="mt-6 text-[13px] font-medium tabular-nums text-n-muted">
+                  Laba bersih terbaik {formatSignedRp(best.deltaVsBeforeRp)} dibanding tanpa promo.
+                </p>
               )}
+            </section>
 
-              {(isMode2StockCheck || approval.proposed_max_quota !== null) && (
-                <section className="space-y-4 rounded-[16px] border border-slate-200/80 bg-white p-5">
-                  <h3 className="text-[14px] font-medium text-[#041319]">
-                    4. Physical Stock Check &amp; Quota
-                  </h3>
-
-                  {projection?.mode === 'MODE_2_OVERSTOCK' && projection.stockProtection && (
-                    <div className="space-y-2 rounded-xl border border-[#C7DCFA] bg-[#EEF5FF]/70 p-3">
-                      <p className="text-[11px] font-semibold text-[#043FA5]">
-                        Protected Shared Stock · {projection.stockProtection.ingredientName}
-                      </p>
-                      <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
-                        <div className="rounded-lg bg-white px-2 py-1.5">
-                          <p className="text-[10px] text-slate-500">Total Usable</p>
-                          <p className="text-xs font-semibold text-slate-900">
-                            {formatQty(
-                              projection.stockProtection.totalUsableQty,
-                              projection.stockProtection.unit
-                            )}
-                          </p>
-                        </div>
-                        <div className="rounded-lg bg-white px-2 py-1.5">
-                          <p className="text-[10px] text-slate-500">Locked</p>
-                          <p className="text-xs font-semibold text-[#043FA5]">
-                            {formatQty(
-                              projection.stockProtection.reservedForPriorityMenusQty,
-                              projection.stockProtection.unit
-                            )}
-                          </p>
-                        </div>
-                        <div className="rounded-lg bg-white px-2 py-1.5">
-                          <p className="text-[10px] text-slate-500">Safe Surplus</p>
-                          <p className="text-xs font-semibold text-emerald-700">
-                            {formatQty(
-                              projection.stockProtection.safeClearanceSurplusQty,
-                              projection.stockProtection.unit
-                            )}
-                          </p>
-                        </div>
-                      </div>
-                      {projection.stockProtection.protectedMenuNames.length > 0 && (
-                        <p className="text-[10.5px] text-slate-600">
-                          Reserved for:{' '}
-                          <span className="font-medium text-slate-800">
-                            {projection.stockProtection.protectedMenuNames.join(', ')}
-                          </span>
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  {isMode2StockCheck && (
-                    <div>
-                      <label
-                        htmlFor="hitl-physical-stock"
-                        className="flex items-center gap-1.5 text-[12px] font-medium text-[#45474D]"
-                      >
-                        <ThermometerSnowflake className="h-4 w-4 text-[#043FA5]" />
-                        Verify physical stock of {targetRadar?.name ?? approval.target_ingredient_code} ({stockUnitLabel})
-                      </label>
-                      <div className="mt-2 flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={!isPending}
-                          onClick={() => setPhysicalStockL((v) => Math.max(0, Math.round((v - 1) * 10) / 10))}
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#041319] hover:bg-slate-50 disabled:opacity-40"
-                          aria-label="Decrease stock"
-                        >
-                          <Minus className="h-4 w-4" />
-                        </button>
-                        <input
-                          id="hitl-physical-stock"
-                          name="physicalStock"
-                          type="number"
-                          step="0.1"
-                          min="0"
-                          disabled={!isPending}
-                          value={physicalStockL}
-                          onChange={(e) => setPhysicalStockL(Math.max(0, Number(e.target.value)))}
-                          className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-[#FAFBFD] text-center text-base font-semibold tabular-nums text-[#041319] focus:border-[#043FA5] focus:bg-white focus:outline-none disabled:opacity-60"
-                        />
-                        <button
-                          type="button"
-                          disabled={!isPending}
-                          onClick={() => setPhysicalStockL((v) => Math.round((v + 1) * 10) / 10)}
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#041319] hover:bg-slate-50 disabled:opacity-40"
-                          aria-label="Increase stock"
-                        >
-                          <Plus className="h-4 w-4" />
-                        </button>
-                      </div>
-                      {stockInsufficient && isPending && (
-                        <div className="mt-2 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-xs font-medium text-rose-700">
-                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                          <span>Physical stock is insufficient for an overstock promo. Approval locked.</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {approval.proposed_max_quota !== null && (
-                    <div>
-                      <div className="flex items-center justify-between text-[12px]">
-                        <label htmlFor="hitl-daily-quota" className="font-medium text-[#45474D]">
-                          Daily promo quota
-                        </label>
-                        <span className="tabular-nums text-[#797C86]">
-                          Suggested: {approval.proposed_max_quota}
-                        </span>
-                      </div>
-                      <div className="mt-2 flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={!isPending}
-                          onClick={() => setQuotaValue((q) => Math.max(1, q - 5))}
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
-                          aria-label="Decrease quota"
-                        >
-                          <Minus className="h-4 w-4" />
-                        </button>
-                        <input
-                          id="hitl-daily-quota"
-                          name="dailyQuota"
-                          type="number"
-                          min="1"
-                          max="1000"
-                          disabled={!isPending}
-                          value={quotaValue}
-                          onChange={(e) => setQuotaValue(Math.max(1, Math.round(Number(e.target.value))))}
-                          className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-[#FAFBFD] text-center text-base font-semibold tabular-nums text-[#041319] focus:border-[#043FA5] focus:bg-white focus:outline-none disabled:opacity-60"
-                        />
-                        <button
-                          type="button"
-                          disabled={!isPending}
-                          onClick={() => setQuotaValue((q) => Math.min(1000, q + 5))}
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
-                          aria-label="Increase quota"
-                        >
-                          <Plus className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </section>
-              )}
-
-              {isPending ? (
-                <section className="hidden rounded-[16px] border border-slate-200/80 bg-white p-5 lg:block">
-                  <h3 className="text-[14px] font-medium text-[#041319]">5. Owner Decision</h3>
-                  <div className="mt-3">
-                    <label
-                      htmlFor="nalaris-webhook"
-                      className="block text-[11.5px] font-medium text-slate-500"
-                    >
-                      Outbound Webhook (optional, Discord / Slack / n8n HTTPS)
-                    </label>
-                    <input
-                      id="nalaris-webhook"
-                      name="webhookUrl"
-                      type="url"
-                      value={webhookUrl}
-                      onChange={(e) => saveWebhookUrl(e.target.value)}
-                      placeholder="https://discord.com/api/webhooks/..."
-                      className="mt-1.5 h-10 w-full rounded-[10px] border border-slate-200 bg-[#F8FAFC] px-3 font-mono text-[11px] text-slate-900 placeholder:text-slate-400 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div className="mt-3.5 space-y-2.5">
-                    <button
-                      type="button"
-                      disabled={stockInsufficient || decisionMutation.isPending}
-                      onClick={() =>
-                        decisionMutation.mutate({
-                          decision: 'APPROVE',
-                          physical_stock_confirmed: isMode2StockCheck ? physicalStockL : undefined,
-                          webhook_url: webhookUrl.trim() || undefined,
-                        })
-                      }
-                      className="flex h-11 w-full items-center justify-center gap-2 rounded-[11px] bg-[#043FA5] px-4 text-[13.5px] font-medium text-white transition hover:bg-[#033285] disabled:opacity-45"
-                    >
-                      {decisionMutation.isPending ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="h-4 w-4" />
-                      )}
-                      <span>Approve &amp; Publish</span>
-                    </button>
-
-                    {approval.proposed_max_quota !== null && (
-                      <button
-                        type="button"
-                        disabled={stockInsufficient || decisionMutation.isPending}
-                        onClick={() =>
-                          decisionMutation.mutate({
-                            decision: 'MODIFY_APPROVE',
-                            physical_stock_confirmed: isMode2StockCheck ? physicalStockL : undefined,
-                            modified_max_quota: quotaValue,
-                            webhook_url: webhookUrl.trim() || undefined,
-                          })
-                        }
-                        className="flex h-10 w-full items-center justify-center rounded-[11px] border border-[#043FA5] bg-[#EEF5FF] px-4 text-[12.5px] font-medium text-[#043FA5] transition hover:bg-[#043FA5] hover:text-white disabled:opacity-45"
-                      >
-                        Modify &amp; Approve (Quota {quotaValue})
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={decisionMutation.isPending}
-                      onClick={() => setRejectModalOpen(true)}
-                      className="flex h-10 w-full items-center justify-center gap-2 rounded-[11px] border border-rose-200 bg-white px-4 text-[12.5px] font-medium text-rose-600 transition hover:bg-rose-50 disabled:opacity-45"
-                    >
-                      <XCircle className="h-4 w-4" />
-                      <span>Reject &amp; Re-plan</span>
-                    </button>
-                  </div>
-                </section>
-              ) : (
-                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-start gap-2.5">
-                    {approval.status === 'REJECTED' ? (
-                      <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
-                    ) : (
-                      <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900">
-                        {APPROVAL_STATUS_META[approval.status].label}
-                      </p>
-                      {approval.rejection_reason && (
-                        <p className="mt-1 text-xs text-slate-600">
-                          Reason: {approval.rejection_reason}
-                        </p>
-                      )}
-                      {approval.modified_max_quota && (
-                        <p className="mt-1 text-xs tabular-nums text-slate-600">
-                          Final quota: {approval.modified_max_quota} (suggested {approval.proposed_max_quota})
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  {approval.status !== 'REJECTED' && (
-                    <div className="mt-4 grid grid-cols-2 gap-2">
-                      {store && (
-                        <a
-                          href={`/toko/${store.slug}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex h-10 items-center justify-center gap-1.5 rounded-[10px] bg-[#043FA5] px-3 text-xs font-medium text-white hover:bg-[#033285]"
-                        >
-                          <ShoppingBag className="h-4 w-4" />
-                          <span>Open Storefront</span>
-                        </a>
-                      )}
-                      <Link
-                        to={`/evaluations?approvalId=${approval.id}`}
-                        className="flex h-10 items-center justify-center rounded-[10px] border border-slate-200 bg-white px-3 text-xs font-medium text-[#043FA5] hover:bg-[#EEF5FF]"
-                      >
-                        Day+3 Evaluation
-                      </Link>
-                    </div>
-                  )}
-                </section>
-              )}
-            </div>
+            <section className="n-card">
+              <h2 className="text-[21px] font-bold text-n-navy sm:text-[23px]">Skenario lain</h2>
+              <div className="mt-5 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => openRun(costRun?.run_id, () => setAskOpen(true))}
+                  className="n-chip-off h-[45px] px-7 text-[15px] sm:text-[16px]"
+                >
+                  Harga bahan naik
+                </button>
+                {approval.proposed_max_quota !== null && (
+                  <button
+                    type="button"
+                    onClick={() => focusInput('hitl-daily-quota')}
+                    className="n-chip-off h-[45px] px-7 text-[15px] sm:text-[16px]"
+                  >
+                    Sesuaikan kuota
+                  </button>
+                )}
+                {isMode2StockCheck && (
+                  <button
+                    type="button"
+                    onClick={() => focusInput('hitl-physical-stock')}
+                    className="n-chip-off h-[45px] px-7 text-[15px] sm:text-[16px]"
+                  >
+                    Cek stok fisik
+                  </button>
+                )}
+              </div>
+              <WebhookToggle
+                open={webhookOpen}
+                onToggle={() => setWebhookOpen((v) => !v)}
+                value={webhookUrl}
+                onChange={saveWebhookUrl}
+              />
+            </section>
           </div>
         </div>
+
+        {rejectModalOpen && rejectModal()}
+      </div>
+    );
+  }
+
+  const hero = isPending ? (
+    <HeroCard
+      eyebrow={
+        <span className="font-bold text-white">
+          Menunggu Persetujuan<span className="mx-3">/</span>
+          {modeLabel}
+          {run.parent_run_id && (
+            <>
+              <span className="mx-3">/</span>Hasil Susun Ulang
+            </>
+          )}
+        </span>
+      }
+      value={<span className="tabular-nums">{formatSignedRp(topScenario?.deltaVsBeforeRp ?? 0)}</span>}
+      caption={`Asumsi simulasi · ${topScenario?.label ?? 'Skenario terbaik'}`}
+      photo={heroPhoto}
+    />
+  ) : (
+    <HeroCard
+      eyebrow={<span className="font-bold text-white">{isRejected ? 'Ditolak' : 'Aktif di Toko'}</span>}
+      value={
+        <span className="block text-[30px] leading-[1.15] sm:text-[44px] sm:leading-[54px]">
+          {sanitizeDisplayText(payload.headline)}
+        </span>
+      }
+      caption={
+        isRejected
+          ? `Alasan: ${approval.rejection_reason ?? 'Ditolak oleh pemilik.'}`
+          : firstUpsell?.title ?? sanitizeDisplayText(payload.businessSummary)
+      }
+      photo={heroPhoto}
+    />
+  );
+
+  const traceDetail = (
+    <>
+      <Card title={`Jejak Analisis (${run.trace.length} langkah)`}>
+        <TraceList trace={run.trace} />
+      </Card>
+      {showCandidates && (
+        <Card title="Kandidat Ditolak">
+          {approval.rejected_candidates.length === 0 ? (
+            <p className="mt-4 n-card-sub">Tidak ada kandidat yang ditolak pada analisis ini.</p>
+          ) : (
+            approval.rejected_candidates.map((cand) => (
+              <div key={`${cand.code}-${cand.reason}`} className="mt-4">
+                <p className="text-[14px] font-bold text-n-danger">
+                  {cand.name}
+                  <span className="mx-2">·</span>
+                  {REJECTION_REASON_LABELS[cand.reason] ?? cand.reason}
+                </p>
+                <p className="mt-2 text-[14px] leading-[18px] text-n-muted">{cand.explanation}</p>
+              </div>
+            ))
+          )}
+        </Card>
+      )}
+      <Card title="Draf PO Restok">
+        {po ? (
+          <>
+            <p className="mt-4 n-card-sub">{po.supplierNote}</p>
+            <Row
+              className="mt-4"
+              label={`Pesan ${po.ingredientName}`}
+              value={`+${po.recommendedOrderQty.toLocaleString('id-ID')} ${po.unit}`}
+              valueClassName="tabular-nums text-n-royal"
+            />
+            <Row label="Perkiraan biaya" value={formatRp(po.estimatedCostRp)} valueClassName="tabular-nums" />
+          </>
+        ) : (
+          <p className="mt-4 n-card-sub">Belum perlu memesan {targetRadar?.name ?? 'bahan tambahan'}.</p>
+        )}
+        <button type="button" onClick={() => setDetailView('summary')} className="n-btn-primary mt-5 w-full">
+          Kembali ke rekomendasi
+        </button>
+      </Card>
+      {historyCard}
+    </>
+  );
+
+  const summaryDetail = (
+    <>
+      <OfferCard title={isPending ? sanitizeDisplayText(payload.headline) : 'Penawaran bundel & upsell'} approval={approval} />
+
+      {isNonTrafficDriverMode1 && (
+        <Card title="Bukan menu penarik pelanggan">
+          <p className="mt-4 n-card-sub">
+            Upsell dilewati. Penyesuaian harga langsung atau pencabutan voucher aman diterapkan pada menu ini.
+          </p>
+        </Card>
       )}
 
-      {/* Mobile Sticky Bottom Decision Bar */}
-      {isPending && approval && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 p-3 backdrop-blur-sm lg:hidden">
+      {audit && (
+        <Card title="Pemeriksaan Keamanan Rencana">
+          <p
+            className={cn(
+              'mt-4 text-[14px] font-bold tabular-nums',
+              audit.verdict === 'NEEDS_REVIEW' ? 'text-n-warn' : 'text-n-success'
+            )}
+          >
+            Skor {audit.score}/100 · {audit.checks.filter((c) => c.passed).length}/{audit.checks.length} lolos
+            {audit.verdict === 'REVISED_AND_PASS' ? ' · direvisi otomatis' : audit.verdict === 'NEEDS_REVIEW' ? ' · perlu ditinjau' : ''}
+          </p>
+          <ul className="mt-4 space-y-3.5">
+            {audit.checks.map((chk) => (
+              <li key={chk.code} className="flex gap-3 text-[14px] leading-[18px] text-n-muted" title={chk.note}>
+                <span className={cn('w-3 shrink-0', chk.passed ? 'text-n-muted' : 'text-n-warn')}>
+                  {chk.passed ? '✓' : '↻'}
+                </span>
+                {chk.label}
+              </li>
+            ))}
+          </ul>
+          {audit.revisionsApplied.length > 0 && (
+            <ul className="mt-4 space-y-1 border-t border-n-line pt-3 text-[12px] leading-4 text-n-muted">
+              {audit.revisionsApplied.map((rev, i) => (
+                <li key={i}>· {rev}</li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
+
+      <Card title={`Jejak Analisis (${run.trace.length} langkah)`}>
+        <div className="mt-4">
+          {showCandidates && (
+            <Row
+              label={`Kandidat Ditolak (${approval.rejected_candidates.length})`}
+              value={
+                <button type="button" onClick={() => setDetailView('trace')} className="n-link">
+                  Lihat alasan <ArrowUpRight className="h-3.5 w-3.5" />
+                </button>
+              }
+            />
+          )}
+          <Row
+            label="Draf PO Restok"
+            value={
+              <button type="button" onClick={() => setDetailView('trace')} className="n-link">
+                Lihat draf <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
+            }
+          />
+        </div>
+        <button type="button" onClick={() => setDetailView('trace')} className="n-btn-soft mt-1 w-full">
+          Buka Jejak Analisis
+        </button>
+      </Card>
+    </>
+  );
+
+  const projectionCard = projection && (
+    <Card title="Proyeksi Sebelum vs Sesudah" subtitle="Skenario Simulasi · Laba bersih">
+      <p className="mt-4 text-[13px] text-n-muted">
+        Sebelum{' '}
+        <span className="font-bold tabular-nums text-n-navy">
+          {formatRp(projection.mode === 'MODE_2_OVERSTOCK' ? projection.beforeNetProfitRp : projection.beforeHorizonProfitRp)}
+        </span>
+      </p>
+      <div className="mt-1">
+        {(() => {
+          const maxPct = Math.max(1, ...projection.scenarios.map((s) => s.conversionRatePct));
+          return projection.scenarios.map((s) => {
+            const profit = 'totalNetProfitRp' in s ? s.totalNetProfitRp : s.projectedNetProfitRp;
+            return (
+              <div key={s.key} className="pt-4">
+                <p className="text-[13px] font-bold tabular-nums text-n-navy">
+                  {s.conversionRatePct}%
+                  <span className="mx-2.5">/</span>
+                  {'soldPortions' in s ? `${s.soldPortions} porsi` : s.label}
+                  <span className="ml-3">{formatRp(profit)}</span>
+                </p>
+                <ProgressBar
+                  value={(s.conversionRatePct / maxPct) * 100}
+                  tone={s.deltaVsBeforeRp < 0 ? 'risk' : 'royal'}
+                  className="mt-2.5 bg-n-soft"
+                />
+              </div>
+            );
+          });
+        })()}
+      </div>
+      <p className="mt-4 text-[14px] tabular-nums text-n-muted">
+        Selisih
+        {projection.scenarios.map((s, i) => (
+          <span key={s.key} className={s.deltaVsBeforeRp < 0 ? 'text-n-danger' : undefined}>
+            {i === 0 ? '  ' : '  /  '}
+            {formatSignedRp(s.deltaVsBeforeRp)}
+            {projection.mode === 'MODE_1_COST_SPIKE' && ` (${formatPct(s.deltaVsBeforePct)})`}
+          </span>
+        ))}
+      </p>
+    </Card>
+  );
+
+  const stockProtection = projection?.mode === 'MODE_2_OVERSTOCK' ? projection.stockProtection : undefined;
+  const stockCard = isPending && (isMode2StockCheck || approval.proposed_max_quota !== null) && (
+    <Card
+      title="Stok fisik & kuota"
+      subtitle={stockProtection ? `Perlindungan stok bersama · ${stockProtection.ingredientName}` : undefined}
+    >
+      {stockProtection && (
+        <div className="mt-4">
+          <Row label="Layak Pakai" value={formatQty(stockProtection.totalUsableQty, stockProtection.unit)} valueClassName="tabular-nums" />
+          <Row
+            label="Dikunci Menu Utama"
+            value={formatQty(stockProtection.reservedForPriorityMenusQty, stockProtection.unit)}
+            valueClassName="tabular-nums"
+          />
+          <Row
+            label="Surplus Aman Promo"
+            value={formatQty(stockProtection.safeClearanceSurplusQty, stockProtection.unit)}
+            valueClassName="tabular-nums text-n-success"
+          />
+          {stockProtection.protectedMenuNames.length > 0 && (
+            <p className="mt-1 text-[12px] leading-4 text-n-muted">
+              Dicadangkan untuk {stockProtection.protectedMenuNames.join(', ')}.
+            </p>
+          )}
+        </div>
+      )}
+      <div className="mt-4 space-y-3">
+        {isMode2StockCheck && (
+          <PillStepper
+            id="hitl-physical-stock"
+            label={`Stok fisik ${targetRadar?.name ?? ''}`.trim()}
+            value={physicalStock}
+            unit={stockUnit.label}
+            step={stockStep}
+            min={0}
+            onChange={setPhysicalStock}
+          />
+        )}
+        {approval.proposed_max_quota !== null && (
+          <PillStepper
+            id="hitl-daily-quota"
+            label="Kuota promo harian"
+            value={quotaValue}
+            step={5}
+            min={1}
+            max={1000}
+            onChange={(v) => setQuotaValue(Math.round(v))}
+          />
+        )}
+        {quotaChanged && (
+          <p className="text-[12px] tabular-nums text-n-muted">Saran Strategi AI: {approval.proposed_max_quota} porsi</p>
+        )}
+      </div>
+      {stockInsufficient && (
+        <div className="mt-4 rounded-tile bg-n-danger-bg p-4">
+          <p className="text-[14px] font-bold text-n-danger">Stok fisik tidak cukup untuk promo.</p>
+          <p className="mt-1.5 text-[13px] leading-[17px] text-n-danger">
+            Perbarui stok fisik untuk membuka persetujuan.
+          </p>
+        </div>
+      )}
+    </Card>
+  );
+
+  const decisionCard = isPending ? (
+    <Card title="Keputusan Pemilik" className="hidden lg:block">
+      <button
+        type="button"
+        disabled={stockInsufficient || decisionMutation.isPending}
+        onClick={approve}
+        className="n-btn-primary mt-5 w-full"
+      >
+        {decisionMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+        Setujui &amp; Terapkan
+      </button>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {approval.proposed_max_quota !== null ? (
+          <button
+            type="button"
+            disabled={stockInsufficient || decisionMutation.isPending}
+            onClick={approveWithQuota}
+            className="n-btn-soft"
+            title={`Setujui dengan kuota ${quotaValue} porsi`}
+          >
+            Ubah Kuota{quotaChanged ? ` · ${quotaValue}` : ''}
+          </button>
+        ) : (
+          <span />
+        )}
+        <button
+          type="button"
+          disabled={decisionMutation.isPending}
+          onClick={() => setRejectModalOpen(true)}
+          className="n-btn-danger"
+        >
+          Tolak
+        </button>
+      </div>
+      <WebhookToggle
+        open={webhookOpen}
+        onToggle={() => setWebhookOpen((v) => !v)}
+        value={webhookUrl}
+        onChange={saveWebhookUrl}
+      />
+    </Card>
+  ) : isRejected ? (
+    <Card title="Ditolak">
+      <p className="mt-4 text-[14px] font-bold text-n-danger">{approval.rejection_reason ?? 'Ditolak oleh pemilik.'}</p>
+      <p className="mt-2 n-card-sub">Halaman toko publik tidak berubah.</p>
+      <button type="button" onClick={rerun} disabled={rerunMutation.isPending} className="n-btn-primary mt-5 w-full">
+        {rerunMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+        Susun Ulang
+      </button>
+      {run.parent_run_id && (
+        <Link to={`/agent/${run.parent_run_id}`} className="n-btn-soft mt-3 w-full">
+          Rencana sebelumnya
+        </Link>
+      )}
+    </Card>
+  ) : (
+    <Card title={statusMeta.label}>
+      {finalQuota !== null && (
+        <p className="mt-4 text-[14px] font-bold tabular-nums text-n-success">
+          Kuota {finalQuota} porsi per hari
+          {approval.modified_max_quota !== null && approval.proposed_max_quota !== null && (
+            <span className="font-normal text-n-muted"> (saran {approval.proposed_max_quota})</span>
+          )}
+        </p>
+      )}
+      {store && (
+        <a href={`/toko/${store.slug}`} target="_blank" rel="noreferrer" className="n-btn-primary mt-5 w-full">
+          Buka Halaman Toko
+        </a>
+      )}
+      <Link to={`/evaluations?approvalId=${approval.id}`} className="n-btn-soft mt-3 w-full">
+        Evaluasi Hari+3
+      </Link>
+    </Card>
+  );
+
+  function rejectModal() {
+    return (
+      <div
+        className="animate-backdrop fixed inset-0 z-[90] flex items-end justify-center bg-n-navy/45 sm:items-center sm:p-4"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setRejectModalOpen(false);
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reject-title"
+          className="animate-sheet w-full max-w-[500px] rounded-t-card bg-white p-6 sm:rounded-card"
+        >
+          <h2 id="reject-title" className="n-card-title">
+            Tolak Rekomendasi
+          </h2>
+          <label htmlFor="hitl-reject-reason" className="n-label mt-6 block">
+            Alasan penolakan · minimal 3 karakter
+          </label>
+          <input
+            id="hitl-reject-reason"
+            autoFocus
+            value={rejectReason}
+            onChange={(e) => {
+              setRejectReason(e.target.value);
+              if (rejectError) setRejectError(null);
+            }}
+            placeholder="Stok fisik tidak mencukupi"
+            className="mt-2 h-[46px] w-full rounded-field bg-[#EFF5FD] px-4 text-[14px] font-medium text-n-navy outline-none placeholder:text-n-muted focus:ring-2 focus:ring-n-royal/30"
+            aria-invalid={Boolean(rejectError)}
+          />
+          {rejectError && <p className="mt-2 text-[12px] font-bold text-n-danger">{rejectError}</p>}
+
+          {payload.upsellActions.length > 0 && (
+            <div className="mt-4">
+              <p className="text-[14px] text-n-muted">Kecualikan menu saat menyusun ulang</p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {payload.upsellActions.map((u) => {
+                  const active = excludedCodes.includes(u.upsellMenuCode);
+                  return (
+                    <button
+                      key={u.upsellMenuCode}
+                      type="button"
+                      onClick={() => toggleExcludeCode(u.upsellMenuCode)}
+                      aria-pressed={active}
+                      className={active ? 'n-chip bg-n-danger-bg text-n-danger' : 'n-chip-off'}
+                    >
+                      {menuNames.get(u.upsellMenuCode) ?? u.upsellMenuCode}
+                      {active && ' · dikecualikan'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            disabled={decisionMutation.isPending}
+            onClick={() => handleRejectSubmit(true)}
+            className="n-btn-danger mt-5 w-full"
+          >
+            {decisionMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            Tolak &amp; Susun Ulang
+          </button>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={decisionMutation.isPending}
+              onClick={() => handleRejectSubmit(false)}
+              className="n-btn-danger"
+            >
+              Tolak Saja
+            </button>
+            <button type="button" onClick={() => setRejectModalOpen(false)} className="n-btn-soft">
+              Tutup
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn('space-y-5', isPending && 'pb-24 lg:pb-0')}>
+      {header}
+      {hero}
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,607fr)_minmax(0,477fr)]">
+        <div className="space-y-5">{detailView === 'trace' ? traceDetail : summaryDetail}</div>
+        <div className="space-y-5 lg:sticky lg:top-6">
+          {projectionCard}
+          {stockCard}
+          {decisionCard}
+          {isRejected && detailView === 'summary' && historyCard}
+        </div>
+      </div>
+
+      {/* Mobile sticky decision bar */}
+      {isPending && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-n-line bg-n-cream/95 p-3 backdrop-blur-sm lg:hidden">
           <div className="flex gap-2">
             <button
               type="button"
               disabled={decisionMutation.isPending}
               onClick={() => setRejectModalOpen(true)}
-              className="flex h-11 items-center justify-center rounded-[10px] border border-rose-200 bg-white px-3.5 text-xs font-medium text-rose-600"
+              className="n-btn-danger px-6"
             >
-              Reject
+              Tolak
             </button>
             <button
               type="button"
               disabled={stockInsufficient || decisionMutation.isPending}
-              onClick={() =>
-                decisionMutation.mutate({
-                  decision: 'APPROVE',
-                  physical_stock_confirmed: isMode2StockCheck ? physicalStockL : undefined,
-                })
-              }
-              className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-[#043FA5] px-4 text-xs font-medium text-white disabled:opacity-45"
+              onClick={approveSmart}
+              className="n-btn-primary flex-1"
             >
-              <CheckCircle2 className="h-4 w-4" />
-              <span>Approve &amp; Publish</span>
+              {decisionMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Setujui &amp; Terapkan
             </button>
           </div>
         </div>
       )}
 
-      {/* Reject & Re-plan Modal */}
-      {rejectModalOpen && approval && (
-        <div className="animate-backdrop fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
-          <div className="animate-sheet w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h2 className="text-base font-semibold text-slate-900">Reject Recommendation</h2>
-              <button
-                type="button"
-                onClick={() => setRejectModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="mt-4 space-y-3">
-              <div>
-                <label className="text-xs font-medium text-slate-700">
-                  Rejection reason (required)
-                </label>
-                <textarea
-                  rows={3}
-                  value={rejectReason}
-                  onChange={(e) => {
-                    setRejectReason(e.target.value);
-                    if (rejectError) setRejectError(null);
-                  }}
-                  placeholder="e.g. Complementary ingredient stock is running low this week"
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-sm text-slate-900 focus:border-[#043FA5] focus:bg-white focus:outline-none"
-                />
-                {rejectError && <p className="mt-1 text-xs font-medium text-rose-600">{rejectError}</p>}
-              </div>
+      {rejectModalOpen && rejectModal()}
+    </div>
+  );
+}
 
-              {approval.proposed_payload.upsellActions.length > 0 && (
-                <div>
-                  <p className="text-xs font-medium text-slate-700">Exclude menus during re-plan</p>
-                  <div className="mt-1.5 flex flex-wrap gap-2">
-                    {approval.proposed_payload.upsellActions.map((u) => {
-                      const active = excludedCodes.includes(u.upsellMenuCode);
-                      return (
-                        <button
-                          key={u.upsellMenuCode}
-                          type="button"
-                          onClick={() => toggleExcludeCode(u.upsellMenuCode)}
-                          className={cn(
-                            'rounded-full border px-3 py-1.5 text-xs font-semibold transition',
-                            active
-                              ? 'border-red-300 bg-red-100 text-red-800'
-                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                          )}
-                        >
-                          {active ? 'Dikecualikan: ' : ''}{u.upsellMenuCode}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
+/** Stepper kotak "Label  [ −  nilai  + ]" (Page 1, Tinjau promo). */
+function BoxStepper({
+  id,
+  label,
+  value,
+  unit,
+  step,
+  min,
+  max,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  unit?: string;
+  step: number;
+  min: number;
+  max?: number;
+  onChange: (value: number) => void;
+}) {
+  const clamp = (v: number) => Math.max(min, max !== undefined ? Math.min(max, v) : v);
+  const decimals = step < 1 ? 1 : 0;
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <label htmlFor={id} className="text-[16px] font-bold text-n-navy sm:text-[17px]">
+        {label}
+        {unit && <span className="ml-1.5 text-[13px] font-medium text-n-muted">({unit})</span>}
+      </label>
+      <div className="flex h-[51px] w-[164px] shrink-0 items-center justify-between rounded-tile bg-n-soft px-2 text-n-royal sm:w-[224px]">
+        <button
+          type="button"
+          onClick={() => onChange(clamp(Number((value - step).toFixed(decimals))))}
+          className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/70"
+          aria-label={`Kurangi ${label.toLowerCase()}`}
+        >
+          <Minus className="h-4 w-4" strokeWidth={2.5} />
+        </button>
+        <input
+          id={id}
+          type="number"
+          inputMode="decimal"
+          step={step}
+          min={min}
+          max={max}
+          value={value}
+          onChange={(e) => onChange(clamp(Number(e.target.value) || 0))}
+          className="w-20 bg-transparent text-center text-[20px] font-bold tabular-nums text-n-navy outline-none"
+        />
+        <button
+          type="button"
+          onClick={() => onChange(clamp(Number((value + step).toFixed(decimals))))}
+          className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/70"
+          aria-label={`Tambah ${label.toLowerCase()}`}
+        >
+          <Plus className="h-4 w-4" strokeWidth={2.5} />
+        </button>
+      </div>
+    </div>
+  );
+}
 
-            <div className="mt-5 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={decisionMutation.isPending}
-                onClick={() => handleRejectSubmit(false)}
-                className="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                Reject Saja
-              </button>
-              <button
-                type="button"
-                disabled={decisionMutation.isPending}
-                onClick={() => handleRejectSubmit(true)}
-                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-red-700 px-3 text-xs font-bold text-white hover:bg-red-800"
-              >
-                {decisionMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>Reject &amp; Re-plan</span>
-              </button>
-            </div>
-          </div>
+function WebhookToggle({
+  open,
+  onToggle,
+  value,
+  onChange,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls="nalaris-webhook-panel"
+        className="mt-5 text-left text-[15px] font-medium text-n-muted transition-colors hover:text-n-royal"
+      >
+        Notifikasi webhook {value.trim() ? <span className="text-n-success">aktif</span> : 'nonaktif'}
+      </button>
+      {open && (
+        <div id="nalaris-webhook-panel" className="animate-pop mt-3">
+          <label htmlFor="nalaris-webhook" className="n-label">
+            URL HTTPS Discord, Slack, atau n8n. Dikirim setelah Anda menyetujui.
+          </label>
+          <input
+            id="nalaris-webhook"
+            name="webhookUrl"
+            type="url"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="https://discord.com/api/webhooks/..."
+            className="n-input mt-2 font-mono text-[12px]"
+          />
         </div>
       )}
-    </div>
+    </>
   );
 }
