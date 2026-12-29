@@ -3,10 +3,10 @@
 
 | Atribut | Nilai |
 |---|---|
-| **Versi Dokumen** | `v2.1 (Sync with Split be/ + fe/, Caching & 6 Guardrails)` |
-| **Tanggal** | 24 Desember 2026 |
+| **Versi Dokumen** | `v2.2 (Sync with Auto-Tuned Holt 80/20, Multi-Model Fallback & Production Hardening)` |
+| **Tanggal** | 28 Desember 2026 |
 | **Kompetisi** | Tech League 2026 (GDG on Campus IPB University), Cabang *Software Development* |
-| **Acuan Sinkronisasi** | [requirements.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/requirements.md) (`v2.1`), [test-plan.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/test-plan.md) (`v2.1`) |
+| **Acuan Sinkronisasi** | [requirements.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/requirements.md) (`v2.2`), [test-plan.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/test-plan.md) (`v2.2`), [ui-ux-blueprint.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/ui-ux-blueprint.md) (`v2.2`) |
 | **Status** | Terkunci & Tersinkronisasi dengan Implementasi Aktual |
 
 ---
@@ -1156,3 +1156,31 @@ Hasil audit (`score 0–100`, `verdict: PASS | REVISED_AND_PASS`, daftar revisi)
   - `PATCH /api/catalog/batches/:id/waste` mencatat penyebab waste (`400` invalid reason, `404` batch tidak ada, `409` batch aktif belum kedaluwarsa).
   - *Catatan:* log alasan waste disimpan di memori server per `storeId:batchId` agar tidak mengubah skema Supabase bersama sebelum migrasi DB.
 - **Pure F&B Economics Helpers (`be/src/shared/economics.ts`):** `computeEffectiveUsageWithYield`, `computeInventoryVariance`, `computeFoodSafetyCutoff`, dan `calibrateConversionRate` (unit-tested, siap dihubungkan ke UI bila dibutuhkan).
+
+---
+
+## 11. Pembaruan Arsitektur v2.2 (28 Desember 2026 · Commit `b87b568`)
+
+### 11.1 Auto-Tuned Holt Double Exponential Smoothing (80/20) & Dynamic Window (`be/src/shared/mlModels.ts`, `be/src/services/localMlService.ts`)
+- **Grid Search Otomatis:** `forecastIngredientDemand()` menggantikan parameter tetap ($\alpha=0{,}35, \beta=0{,}15$) dengan pemisahan kronologis **80% latih / 20% uji** (`testSize` dijaga di `[3, 14]` hari) terhadap grid `HOLT_ALPHA_GRID = [0.15, 0.25, 0.35, 0.5, 0.65]` dan `HOLT_BETA_GRID = [0.05, 0.15, 0.25, 0.35]` (20 pasangan, `< 2 ms`). Pasangan optimal meminimalkan `RMSE` (tie-break `MAPE`), lalu model dilatih ulang pada 100% histori.
+- **Metrik Validasi Tambahan (*Backward-Compatible*):** `tunedAlpha`, `tunedBeta`, `isAutoTuned`, `validationMapePct`, `validationRmse`, `naiveBaselineMapePct`, `validationSampleDays`, dan `trainingDays`. Untuk seri `< 10` hari, model kembali aman ke default tanpa error.
+- **Jendela Historis Dinamis (`30..365` Hari):** `localMlService.ts` menghitung rentang hari langsung dari `MIN(ordered_at)` toko (bukan `dayCount = 30` tetap), sehingga *golden dataset* 60 hari dipakai penuh dan impor CSV panjang hingga 1 tahun langsung didukung.
+
+### 11.2 Multi-Model Gemini Rotation, 429 Cooldown, Pre-Fetch & Short-Circuit (`be/src/agent/orchestrator.ts`, `be/src/agent/systemPrompt.ts`)
+- **Rotasi Otomatis & Pinning:** `FALLBACK_GEMINI_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite']` (dapat diganti lewat env `GEMINI_FALLBACK_MODELS`). Error `429`/`RESOURCE_EXHAUSTED`/`503`/`UNAVAILABLE`/`404`/`TIMEOUT` memicu perpindahan cepat (`<= 200 ms`) ke model cadangan berikutnya dan langsung mengunci (*pin*) model berhasil untuk sisa giliran dalam siklus yang sama.
+- **Cooldown 429 In-Memory:** Model yang terkena `429`/`RESOURCE_EXHAUSTED`/`quota` dicatat pada `modelCooldownUntil` selama **5 menit** (`clearModelCooldowns()`, `getActiveModelCooldowns()`), sehingga investigasi berikutnya langsung melompati model yang habis kuota.
+- **Optimasi Latensi & Akurasi Prompt:**
+  - `timeoutMs` dinaikkan ke `25000 ms`, `retryBaseDelayMs` dipercepat ke `600 ms`, `maxTurns = 8`.
+  - **Pre-fetch lokal (`< 5 ms`):** sebelum giliran 1, backend mengeksekusi tool baca awal (`analyze_menu_roles` + `analyze_hourly_traffic` untuk Mode 1, `scan_inventory_radar` untuk Mode 2) dan menyisipkannya sebagai `DATA AWAL TERVERIFIKASI` (tanpa transaksi mentah).
+  - **Short-circuit pasca-staging:** begitu `stage_store_actions` selesai dan `cache.lastApprovalId` terisi, loop langsung berhenti tanpa memanggil giliran LLM ekstra dan menjaga draf Gemini agar tidak tertimpa fallback.
+  - **Parser Multi-Bahan & Persen:** `extractSpikedTargets()` membaca kenaikan persen (`10%`) dan nominal Rupiah lintas prompt awal maupun `(Re-plan: ...)`, mendukung sinonim bahan (seperti `chocolat` -> `cokelat`), serta menghapus *hardcode* `ING-10`/`M11` saat tidak ada di katalog.
+  - `catalogContext` menyertakan harga satuan bahan (`Rp...`), dan `GET /api/health` kini melaporkan `resolveGeminiModel(process.env.GEMINI_MODEL)`.
+
+### 11.3 Smart Re-plan Exclusion, Unit Safety & Dynamic Evaluation
+- **Pencegahan *Ping-Pong* & False `Rp0` (`be/src/app.ts`):** Saat `REJECT` dengan `trigger_replan`, backend menelusuri rantai `parentRunId` (maks. 10 tingkat, dilindungi deteksi siklus) untuk mengakumulasi `excludedMenuCodes`, namun hanya memblokir *upsell* sebelumnya jika alasan bukan pembaruan skenario murni (`isPureScenarioUpdateReason()`).
+- **Konversi Satuan Stok Fisik Aman:** `stockUnitDivisor = (unit === 'ml' || unit === 'g') ? 1000 : 1` diterapkan seragam di `AgentHitlPage.tsx`, `inMemoryRepository.ts`, dan `prismaRepository.ts` (sekaligus memakai rentang hari aktual histori transaksi, menggantikan pembagi tetap `30.0` vs `60`).
+- **Evaluasi Hari+3 Dinamis (`be/src/services/evaluationService.ts`):** `buildDay3Simulation(approval, context)` mengambil nama menu, satuan bahan, harga satuan, serta telemetri live dari toko aktif (tanpa *hardcode* menu kopi) dan disambungkan pada `GET /api/evaluations/:approvalId` maupun `GET /api/evaluations/export/pdf`.
+
+### 11.4 Production Hardening & Rate Limiting (`be/src/lib/rateLimiter.ts`, `be/src/lib/auth.ts`, `be/src/app.ts`)
+- **Sliding-Window Rate Limiter** (aktif otomatis pada mode produksi / `enableRateLimit = requireAuth`): mengembalikan `429 RATE_LIMITED` + header `Retry-After`. Batas default: **`15 req / 60s`** untuk `POST /api/agent/runs` dan `POST /api/rnd/ideate`, serta **`40 req / 60s`** untuk `/api/auth/login`, `/api/auth/register`, `/api/toko/:slug/checkout`, dan `/api/storefront/checkout`.
+- **Payload & Secret Guard:** `express.json({ limit: '1mb' })` diterapkan di seluruh API, dan `getSecret()` di `be/src/lib/auth.ts` melempar error startup apabila `AUTH_SECRET` kosong saat `NODE_ENV=production`.

@@ -217,12 +217,53 @@ export const createMenuSchema = z.object({
 
 export const updateMenuSchema = createMenuSchema.partial();
 
+export const posCsvPresetSchema = z.enum([
+  'AUTO',
+  'NALARIS',
+  'MOKA',
+  'MAJOO',
+  'QASIR',
+  'OLSERA',
+]);
+
 export const importOrdersCsvSchema = z.object({
   csv_text: z
     .string()
     .trim()
     .min(10, 'Isi file CSV terlalu pendek.')
     .max(500_000, 'Ukuran CSV maksimal 500 KB.'),
+  preset: posCsvPresetSchema.optional().default('AUTO'),
+  dry_run: z.boolean().optional().default(false),
+});
+
+export const posSyncInboundSchema = z.object({
+  source_pos: z
+    .enum(['MOKA', 'MAJOO', 'QASIR', 'OLSERA', 'CUSTOM_POS'])
+    .optional()
+    .default('CUSTOM_POS'),
+  dry_run: z.boolean().optional().default(false),
+  orders: z
+    .array(
+      z.object({
+        receipt_id: z.string().trim().min(1, 'receipt_id wajib diisi.').max(80),
+        ordered_at: z.string().trim().min(1, 'ordered_at wajib diisi.'),
+        sales_channel: z
+          .enum(['DIRECT_WEB', 'GOFOOD', 'GRABFOOD', 'SHOPEEFOOD'])
+          .optional()
+          .default('DIRECT_WEB'),
+        is_new_customer: z.boolean().optional().default(false),
+        items: z
+          .array(
+            z.object({
+              menu_code: z.string().trim().min(1).max(100),
+              qty: z.number().int().min(1).max(50),
+            })
+          )
+          .min(1, 'Minimal 1 item pada setiap struk.'),
+      })
+    )
+    .min(1, 'Minimal 1 transaksi untuk disinkronkan.')
+    .max(200, 'Maksimal 200 transaksi per sinkronisasi.'),
 });
 
 export const fetchIngredientSheetSchema = z.object({

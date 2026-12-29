@@ -4,7 +4,7 @@ export function BrandMark({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#043FA5] to-[#1A58C8] text-white shadow-sm',
+        'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#7C5649] to-[#5F3F35] text-white shadow-sm',
         className
       )}
       aria-hidden="true"
@@ -49,7 +49,7 @@ export function BrandWordmark({
           className={cn(
             'font-extrabold tracking-tight',
             compact ? 'text-[15px]' : 'text-lg',
-            light ? 'text-white' : 'text-[#043FA5]'
+            light ? 'text-white' : 'text-[#7C5649]'
           )}
         >
           NALARIS
@@ -57,7 +57,7 @@ export function BrandWordmark({
         <p
           className={cn(
             'truncate text-[11px] font-medium',
-            light ? 'text-white/80' : 'text-slate-500'
+            light ? 'text-white/80' : 'text-[#6B5E56]'
           )}
         >
           {subtitle}

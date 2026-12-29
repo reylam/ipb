@@ -3,11 +3,11 @@
 
 | Atribut | Nilai |
 |---|---|
-| **Versi Dokumen** | `v2.1 (Sync with 9 Test Files, 43 Tests Passing)` |
-| **Tanggal** | 24 Desember 2026 |
+| **Versi Dokumen** | `v2.2 (Sync with 9 Test Files, 59 Tests Passing)` |
+| **Tanggal** | 28 Desember 2026 |
 | **Kompetisi** | Tech League 2026 (GDG on Campus IPB University), Cabang *Software Development* |
-| **Acuan Sinkronisasi** | [requirements.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/requirements.md) (`v2.1`), [design.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/design.md) (`v2.1`) |
-| **Status** | Terkunci & Terverifikasi Hijau (`43/43` tests passing) |
+| **Acuan Sinkronisasi** | [requirements.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/requirements.md) (`v2.2`), [design.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/design.md) (`v2.2`), [ui-ux-blueprint.md](file:///c:/Project%20Pribadi/GDGOC%20IPB/docs/ui-ux-blueprint.md) (`v2.2`) |
+| **Status** | Terkunci & Terverifikasi Hijau (`59/59` tests passing) |
 
 ---
 
@@ -265,17 +265,17 @@ WHERE expires_at <= NOW() AND status = 'AVAILABLE';
 
 ---
 
-## 8. Status Verifikasi *Test Suite* Aktual (`v2.1` per 24 Desember 2026)
+## 8. Status Verifikasi *Test Suite* Aktual (`v2.2` per 28 Desember 2026 · Commit `b87b568`)
 
-Seluruh pengujian otomatis kini berada di folder `be/tests/` (Vitest + Supertest) dan lulus **100% (`9 file`, `43 tests`)**:
+Seluruh pengujian otomatis berada di folder `be/tests/` (Vitest + Supertest) dan lulus **100% (`9 file`, `59 tests`)**, disertai `typecheck` & *production build* frontend hijau:
 
 | File Test | Jumlah Test | Cakupan Utama |
 | --- | :---: | --- |
 | `be/tests/goldenDataset.test.ts` | 7 | Integritas Golden Dataset 60 hari & pola jam ramai/sepi |
 | `be/tests/economics.test.ts` | 5 | Golden Benchmark `Rp430.000 -> Rp542.000`, voucher Mode 1 (`CM 3,95%`), Kasavana-Smith `5,83%`, pricing floor & FEFO |
-| `be/tests/agentAndApi.test.ts` | 12 | Watchdog, percabangan Mode 1/2, anti-kanibalisasi, HITL Approve/Modify/Reject, kuota atomik, token audit `<= 2.500`, `resolveGeminiModel()`, isolasi error tool, CSV POS & SSRF-safe webhook |
+| `be/tests/agentAndApi.test.ts` | 24 | Watchdog, percabangan Mode 1/2, anti-kanibalisasi, HITL Approve/Modify/Reject, kuota atomik, token audit `<= 2.500`, `resolveGeminiModel()`, akumulasi re-plan (anti *ping-pong*), re-plan perubahan biaya murni (`isPureScenarioUpdateReason`), *short-circuit* pasca-staging, *pre-fetch* konteks awal, `extractSpikedTargets()` persen & multi-bahan, retry `503`, rotasi *multi-model fallback* ganda, fallback deterministik saat semua gagal, *cooldown* `429`, CSV POS & SSRF-safe webhook |
 | `be/tests/authAndCatalog.test.ts` | 2 | Multi-tenant auth, isolasi toko, template usaha, Google Sheets import, R&D ideation & apply |
-| `be/tests/mlAndOperations.test.ts` | 6 | 4 model Local ML, Critic Agent, What-If baseline cache & paritas client-side, `buildSafeDatabaseUrl()`, `CachedStoreRepository`, agregasi `getOrderAnalyticsSummary()` (`getOrders()` 0x di Dashboard), eliminasi N+1 & `latest_run_detail` di `/api/agent/runs` |
+| `be/tests/mlAndOperations.test.ts` | 10 | 4 model Local ML, **Auto-Tuned Holt 80/20** (`MAPE`/`RMSE` vs *naive baseline* & seri pendek `< 10` hari), Critic Agent, What-If baseline cache & paritas client-side, `buildSafeDatabaseUrl()`, `CachedStoreRepository`, agregasi `getOrderAnalyticsSummary()`, eliminasi N+1, **evaluasi dinamis toko Bakery**, **rate limiter `429` + guard `AUTH_SECRET` produksi**, dan **validasi stok fisik aman satuan `pcs`** |
 | `be/tests/wasteAnalytics.test.ts` | 2 | Deteksi batch kedaluwarsa, pengecualian dari `usable_qty`, log alasan waste, guardrail `400`/`404`/`409`, toko kosong |
 | `be/tests/ingredientProtection.test.ts` | 2 | `stockProtection` Mode 2, pemotongan kuota berlebih (100 -> 40), penghapusan upsell saat surplus aman = 0 |
 | `be/tests/channelSafety.test.ts` | 3 | Evaluasi 4 kanal (`SAFE`, `CLEARANCE_ONLY`, `LOSS_RISK`), paritas client-side, integrasi `GET /api/agent/runs/:runId` |
@@ -288,3 +288,5 @@ npm --prefix be test
 npm --prefix fe run typecheck
 npm --prefix fe run build
 ```
+
+*Hasil eksekusi terakhir (`28 Desember 2026`):* `be` typecheck lulus (0 error), `vitest` **59/59 lulus**, `fe` typecheck lulus (0 error), `vite build` lulus (`35,24s`).

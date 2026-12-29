@@ -204,6 +204,81 @@ export type WasteReasonCode =
   | 'SUPPLIER_DEFECT'
   | 'OVER_PREP';
 
+export type PosCsvPreset =
+  | 'AUTO'
+  | 'NALARIS'
+  | 'MOKA'
+  | 'MAJOO'
+  | 'QASIR'
+  | 'OLSERA';
+
+export interface PosCsvPresetDto {
+  id: Exclude<PosCsvPreset, 'AUTO'>;
+  label: string;
+  description: string;
+  sampleHeaders: string[];
+  dateExample: string;
+}
+
+export interface CsvMappedColumnsDto {
+  receipt: string | null;
+  menu: string | null;
+  qty: string | null;
+  date: string | null;
+  time: string | null;
+  channel: string | null;
+  newCustomer: string | null;
+}
+
+export interface ImportOrdersCsvResponse {
+  dry_run?: boolean;
+  total_rows: number;
+  matched_rows: number;
+  imported_orders?: number;
+  imported_items?: number;
+  skipped_receipts?: number;
+  orders_detected?: number;
+  unmatched_menus: string[];
+  detected_preset: Exclude<PosCsvPreset, 'AUTO'>;
+  mapped_columns: CsvMappedColumnsDto;
+}
+
+export interface PosIntegrationPreviewResponse {
+  supported_csv_presets: PosCsvPresetDto[];
+  inbound_pos_sync: {
+    endpoint: string;
+    method: 'POST';
+    auth_header: string;
+    sample_payload: {
+      source_pos: 'MOKA' | 'MAJOO' | 'QASIR' | 'OLSERA' | 'CUSTOM_POS';
+      dry_run: boolean;
+      orders: {
+        receipt_id: string;
+        ordered_at: string;
+        sales_channel: 'DIRECT_WEB' | 'GOFOOD' | 'GRABFOOD' | 'SHOPEEFOOD';
+        is_new_customer: boolean;
+        items: { menu_code: string; qty: number }[];
+      }[];
+    };
+  };
+  outbound_hitl_webhook: {
+    event: 'HITL_APPROVED';
+    transport: string;
+    sample_payload: Record<string, unknown>;
+  };
+}
+
+export interface PosSyncResponse {
+  dry_run: boolean;
+  source_pos: string;
+  valid_orders?: number;
+  valid_items?: number;
+  imported_orders?: number;
+  imported_items?: number;
+  skipped_receipts?: number;
+  unmatched_menus: string[];
+}
+
 export interface WasteSummaryDto {
   total_waste_rp: number;
   expired_batch_count: number;
@@ -629,6 +704,14 @@ export interface LiveOperationsResponse {
       weekendMultiplier: number;
       trendDirection: 'NAIK' | 'TURUN' | 'STABIL';
       trendSlopePct: number;
+      tunedAlpha?: number;
+      tunedBeta?: number;
+      isAutoTuned?: boolean;
+      validationMapePct?: number | null;
+      validationRmse?: number | null;
+      naiveBaselineMapePct?: number | null;
+      validationSampleDays?: number;
+      trainingDays?: number;
     }[];
     basketRules: {
       anchorCode: string;
@@ -792,17 +875,36 @@ export const api = {
   deleteMenu: (id: string) =>
     requestJson<void>(`/api/catalog/menus/${id}`, { method: 'DELETE' }),
 
-  importOrdersCsv: (csvText: string) =>
-    requestJson<{
-      total_rows: number;
-      matched_rows: number;
-      imported_orders: number;
-      imported_items: number;
-      skipped_receipts: number;
-      unmatched_menus: string[];
-    }>('/api/catalog/orders/import-csv', {
+  importOrdersCsv: (
+    csvText: string,
+    options?: { preset?: PosCsvPreset; dryRun?: boolean }
+  ) =>
+    requestJson<ImportOrdersCsvResponse>('/api/catalog/orders/import-csv', {
       method: 'POST',
-      body: JSON.stringify({ csv_text: csvText }),
+      body: JSON.stringify({
+        csv_text: csvText,
+        preset: options?.preset ?? 'AUTO',
+        dry_run: options?.dryRun ?? false,
+      }),
+    }),
+
+  getPosIntegrationPreview: () =>
+    requestJson<PosIntegrationPreviewResponse>('/api/integrations/pos/preview'),
+
+  syncPosOrders: (payload: {
+    source_pos?: 'MOKA' | 'MAJOO' | 'QASIR' | 'OLSERA' | 'CUSTOM_POS';
+    dry_run?: boolean;
+    orders: {
+      receipt_id: string;
+      ordered_at: string;
+      sales_channel?: 'DIRECT_WEB' | 'GOFOOD' | 'GRABFOOD' | 'SHOPEEFOOD';
+      is_new_customer?: boolean;
+      items: { menu_code: string; qty: number }[];
+    }[];
+  }) =>
+    requestJson<PosSyncResponse>('/api/integrations/pos/sync', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   fetchIngredientSheet: (sheetUrl: string) =>
@@ -965,6 +1067,15 @@ export const api = {
     requestJson<WhatIfSimulationResponse>('/api/analytics/what-if', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  loadPreset: (
+    mode: 'mode_1_cost_spike' | 'mode_2_overstock' | 'baseline_reset',
+    options?: { clear_feedback_memory?: boolean }
+  ) =>
+    requestJson<Record<string, unknown>>(`/api/presets/${mode}/load`, {
+      method: 'POST',
+      body: JSON.stringify(options ?? {}),
     }),
 
   checkoutPublicStorefront: (

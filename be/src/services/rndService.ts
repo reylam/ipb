@@ -56,7 +56,7 @@ export interface RndIdeationResult {
 const MARKET_TRENDS: MarketTrendItem[] = [
   {
     id: 'oat-sea-salt-latte',
-    title: 'Oat & Sea Salt Cream Coffee',
+    title: 'Kopi Susu Oat & Sea Salt Cream',
     businessTypes: ['COFFEE_SHOP', 'BEVERAGE_BAR', 'CUSTOM'],
     momentum: 'NAIK_PESAT',
     demandSignal: 'Diminati profesional muda dan mahasiswa',
@@ -64,7 +64,7 @@ const MARKET_TRENDS: MarketTrendItem[] = [
     targetMarginPct: 62,
     summary:
       'Latte susu oat dan topping sea salt cream punya daya beli tinggi sekaligus mengurangi risiko lonjakan harga susu segar.',
-    keyIngredients: ['Espresso Beans', 'Oat Milk', 'Palm Sugar / Caramel', 'Whipping Cream'],
+    keyIngredients: ['Biji Kopi Espresso', 'Susu Oat', 'Gula Aren / Karamel', 'Whipping Cream'],
     suggestedGoal: 'Rancang 3 minuman kopi oat atau sea salt modern dengan margin kontribusi di atas 60%',
   },
   {
@@ -77,7 +77,7 @@ const MARKET_TRENDS: MarketTrendItem[] = [
     targetMarginPct: 64,
     summary:
       'Paduan matcha dengan stroberi, kelapa, atau espresso menaikkan penjualan sore tanpa menggerus kopi hitam andalan.',
-    keyIngredients: ['Matcha Powder', 'Fresh / Oat Milk', 'Strawberry Puree', 'Liquid Sugar'],
+    keyIngredients: ['Bubuk Matcha', 'Susu Segar / Oat', 'Puree Stroberi', 'Gula Cair'],
     suggestedGoal: 'Buat minuman matcha fusion dan paket pendamping sore dengan HPP efisien',
   },
   {
@@ -90,12 +90,12 @@ const MARKET_TRENDS: MarketTrendItem[] = [
     targetMarginPct: 58,
     summary:
       'Porsi tunggal menjaga harga tetap terjangkau sekaligus mempercepat perputaran stok cream cheese dan whipping cream.',
-    keyIngredients: ['Cream Cheese', 'Whipping Cream', 'Eggs', 'Pastry Flour', 'Dark Chocolate'],
+    keyIngredients: ['Cream Cheese', 'Whipping Cream', 'Telur', 'Tepung Pastry', 'Cokelat Dark'],
     suggestedGoal: 'Susun konsep dessert porsi tunggal (cake dan cookie) untuk paket upsell kopi',
   },
   {
     id: 'sourdough-cromboloni-savory',
-    title: 'Savory Croissant & Artisan Toast',
+    title: 'Croissant Gurih & Roti Panggang Artisan',
     businessTypes: ['BAKERY_PASTRY', 'FAST_CASUAL', 'COFFEE_SHOP'],
     momentum: 'STABIL_TINGGI',
     demandSignal: 'Konversi tinggi saat sarapan dan jam siang',
@@ -103,12 +103,12 @@ const MARKET_TRENDS: MarketTrendItem[] = [
     targetMarginPct: 56,
     summary:
       'Pastry gurih seperti Croissant Smoked Beef Keju atau Garlic Cream Toast menaikkan nilai transaksi dari pagi hingga siang.',
-    keyIngredients: ['Croissant Dough', 'Cheddar / Mozzarella', 'Butter', 'Smoked Beef / Chicken'],
+    keyIngredients: ['Croissant Dough', 'Keju Cheddar / Mozzarella', 'Butter', 'Smoked Beef / Ayam'],
     suggestedGoal: 'Kembangkan pastry gurih dan roti panggang untuk paket kombo pagi dan siang',
   },
   {
     id: 'rice-bowl-sambal-nusantara',
-    title: 'Sambal Matah & Salted Egg Rice Bowl',
+    title: 'Rice Bowl Sambal Matah & Salted Egg',
     businessTypes: ['FAST_CASUAL', 'CUSTOM'],
     momentum: 'NAIK_PESAT',
     demandSignal: 'Favorit santap di tempat dan aplikasi pesan antar',
@@ -116,12 +116,12 @@ const MARKET_TRENDS: MarketTrendItem[] = [
     targetMarginPct: 55,
     summary:
       'Format bowl ringkas menjaga waktu saji di bawah 5 menit dengan porsi protein dan sambal yang terkontrol.',
-    keyIngredients: ['Steamed Rice', 'Chicken Fillet', 'Salted Egg / Sambal Matah', 'Eggs'],
+    keyIngredients: ['Beras Pulen', 'Dada Ayam Fillet', 'Saus Telur Asin / Sambal Matah', 'Telur'],
     suggestedGoal: 'Rancang 3 rice bowl cepat saji dengan biaya bahan di bawah Rp12.000 per porsi',
   },
   {
     id: 'low-sugar-botanical-tea',
-    title: 'Low-Sugar Botanical & Sparkling Fruit Tea',
+    title: 'Teh Buah Sparkling & Botanikal Rendah Gula',
     businessTypes: ['BEVERAGE_BAR', 'COFFEE_SHOP', 'FAST_CASUAL', 'CUSTOM'],
     momentum: 'EMERGING',
     demandSignal: 'Makin diminati peminum siang yang peduli kesehatan',
@@ -129,7 +129,7 @@ const MARKET_TRENDS: MarketTrendItem[] = [
     targetMarginPct: 70,
     summary:
       'Teh buah bersoda memberi margin kontribusi tertinggi (68% sampai 75%) tanpa risiko biaya susu.',
-    keyIngredients: ['Jasmine / Earl Grey Tea', 'Yuzu / Lychee Syrup', 'Sparkling Water', 'Mint & Lemon'],
+    keyIngredients: ['Teh Jasmine / Earl Grey', 'Sirup Yuzu / Leci', 'Air Soda', 'Daun Mint & Lemon'],
     suggestedGoal: 'Buat minuman teh buah segar tanpa susu dengan margin kontribusi di atas 68%',
   },
 ];

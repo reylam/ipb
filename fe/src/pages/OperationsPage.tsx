@@ -66,7 +66,8 @@ export default function OperationsPage() {
   const [costShockPct, setCostShockPct] = useState(20);
   const [priceChangePct, setPriceChangePct] = useState(0);
   const [channel, setChannel] = useState<ChannelKey>('DIRECT_WEB');
-  const [voucherRp, setVoucherRp] = useState(0);
+  const [voucherInput, setVoucherInput] = useState('');
+  const voucherRp = Math.max(0, Math.min(100000, Number(voucherInput) || 0));
 
   const opsQuery = useQuery({
     queryKey: ['operations-live', store?.id],
@@ -484,11 +485,11 @@ export default function OperationsPage() {
                 <Field label="Voucher tambahan (Rp)" htmlFor="whatif-voucher">
                   <input
                     id="whatif-voucher"
-                    type="number"
-                    min={0}
-                    step={500}
-                    value={voucherRp}
-                    onChange={(e) => setVoucherRp(Math.max(0, Number(e.target.value) || 0))}
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="0"
+                    value={voucherInput}
+                    onChange={(e) => setVoucherInput(e.target.value.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, ''))}
                     className="n-input tabular-nums"
                   />
                 </Field>
@@ -538,7 +539,7 @@ export default function OperationsPage() {
         }
         caption={
           <>
-            Holt-Winters<span className="mx-3">/</span>Basket lift<span className="mx-3">/</span>Z-Score
+            Auto-Tuned Holt 80/20<span className="mx-3">/</span>Basket lift<span className="mx-3">/</span>Z-Score
           </>
         }
         photo="barista"
@@ -546,7 +547,12 @@ export default function OperationsPage() {
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,609fr)_minmax(0,479fr)]">
         <div className="space-y-5">
-          <Card title="Prakiraan 7 hari">
+          <Card title="Prakiraan 7 hari" subtitle="Auto-Tuned Holt dengan validasi otomatis 80/20, dihitung lokal tanpa biaya token LLM.">
+            {ml.forecasts.length > 0 && ml.forecasts.every((fc) => fc.historicalAvgDaily === 0) && (
+              <p className="mt-4 rounded-tile bg-n-warn-bg px-4 py-3 text-[13px] font-medium text-n-warn">
+                Riwayat transaksi belum cukup untuk kalibrasi otomatis. Unggah 10 sampai 30 hari data penjualan lewat Impor transaksi POS di Katalog &amp; Stok agar prakiraan lebih akurat.
+              </p>
+            )}
             {ml.forecasts.length === 0 ? (
               <p className="mt-4 n-card-sub">Belum ada bahan untuk diprakirakan.</p>
             ) : (
@@ -565,6 +571,9 @@ export default function OperationsPage() {
                           {formatStatusLabel(f.trendDirection)} ({f.trendSlopePct > 0 ? '+' : ''}
                           {f.trendSlopePct}%)
                         </span>
+                        {f.isAutoTuned && f.tunedAlpha !== undefined && f.tunedBeta !== undefined && (
+                          <> · α={f.tunedAlpha} β={f.tunedBeta} ({f.trainingDays ?? 0} hari)</>
+                        )}
                       </span>
                     </span>
                     <span className="shrink-0 text-right tabular-nums">
@@ -572,6 +581,12 @@ export default function OperationsPage() {
                       <span className="mt-1 block text-[12px] font-normal text-n-muted">
                         Sisa {f.forecastedDoiDays >= 90 ? '90+ hari' : `${f.forecastedDoiDays} hari`}
                       </span>
+                      {f.validationMapePct !== null && f.validationMapePct !== undefined && (
+                        <span className="mt-0.5 block text-[12px] font-normal text-n-muted">
+                          MAPE {f.validationMapePct}%
+                          {f.naiveBaselineMapePct !== null && f.naiveBaselineMapePct !== undefined ? ` vs naif ${f.naiveBaselineMapePct}%` : ''}
+                        </span>
+                      )}
                     </span>
                   </div>
                 ))}

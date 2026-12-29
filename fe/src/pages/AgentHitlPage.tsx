@@ -15,6 +15,7 @@ import {
   formatSalesChannel,
   formatSignedRp,
   REJECTION_REASON_LABELS,
+  RUN_STATUS_META,
   type AgentMode,
 } from '@/lib/formatters';
 import { evaluateChannelPromoSafetyLocal } from '@/lib/whatIfEngine';
@@ -391,7 +392,33 @@ export default function AgentHitlPage() {
   const topScenario = projection?.scenarios[projection.scenarios.length - 1] ?? null;
 
   const runs = runsQuery.data?.runs ?? [];
-  const recentRuns = runs.slice(0, 5);
+  const groupedRuns = (() => {
+    const byId = new Map(runs.map((r) => [r.run_id, r]));
+    const rootOf = (runId: string): string => {
+      let current = runId;
+      const visited = new Set<string>([current]);
+      for (;;) {
+        const parentId = byId.get(current)?.parent_run_id;
+        if (!parentId || !byId.has(parentId) || visited.has(parentId)) break;
+        visited.add(parentId);
+        current = parentId;
+      }
+      return current;
+    };
+    const groups = new Map<string, typeof runs>();
+    for (const item of runs) {
+      const root = rootOf(item.run_id);
+      groups.set(root, [...(groups.get(root) ?? []), item]);
+    }
+    return Array.from(groups.entries())
+      .map(([rootId, items]) => {
+        const versions = [...items].sort((a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime());
+        return { rootId, versions, latest: versions[versions.length - 1]! };
+      })
+      .sort((a, b) => new Date(b.latest.started_at).getTime() - new Date(a.latest.started_at).getTime())
+      .slice(0, 6);
+  })();
+  const activeGroup = groupedRuns.find((g) => g.versions.some((v) => v.run_id === activeRunId)) ?? null;
 
   const storeName = overviewQuery.data?.store?.name ?? store?.name ?? 'Toko Anda';
   const overstockRun = runs.find((r) => r.mode === 'MODE_2_OVERSTOCK' && r.trigger_type !== 'FULL_STORE_AUDIT');
@@ -493,25 +520,66 @@ export default function AgentHitlPage() {
     </div>
   );
 
-  const historyCard = recentRuns.length > 0 && (
+  const versionStatus = (ver: (typeof runs)[number]) =>
+    ver.approval_status === 'REJECTED'
+      ? 'Ditolak'
+      : ver.approval_status === 'APPROVED'
+        ? 'Disetujui'
+        : ver.approval_status === 'MODIFIED_APPROVED'
+          ? 'Diubah & disetujui'
+          : ver.approval_status === 'PENDING_APPROVAL'
+            ? 'Menunggu'
+            : RUN_STATUS_META[ver.status].label;
+
+  const historyCard = groupedRuns.length > 0 && (
     <Card title="Riwayat">
       <div className="mt-3">
-        {recentRuns.map((r) => (
-          <Link
-            key={r.run_id}
-            to={`/agent/${r.run_id}`}
-            className={cn(
-              'flex items-center justify-between gap-3 py-2.5 text-[14px] transition-colors hover:text-n-royal',
-              r.run_id === activeRunId ? 'font-bold text-n-royal' : 'font-medium text-n-muted'
-            )}
-          >
-            <span className="truncate">
-              {r.trigger_type === 'FULL_STORE_AUDIT' ? 'Audit toko' : MODE_LABEL[r.mode] ?? 'Analisis'}
-            </span>
-            <span className="shrink-0 tabular-nums">{formatClock(r.started_at)}</span>
-          </Link>
-        ))}
+        {groupedRuns.map((group) => {
+          const isActiveGroup = group.versions.some((v) => v.run_id === activeRunId);
+          const revCount = group.versions.length;
+          return (
+            <Link
+              key={group.rootId}
+              to={`/agent/${group.latest.run_id}`}
+              className={cn(
+                'flex items-center justify-between gap-3 py-2.5 text-[14px] transition-colors hover:text-n-royal',
+                isActiveGroup ? 'font-bold text-n-royal' : 'font-medium text-n-muted'
+              )}
+            >
+              <span className="truncate">
+                {group.latest.trigger_type === 'FULL_STORE_AUDIT' ? 'Audit toko' : MODE_LABEL[group.latest.mode] ?? 'Analisis'}
+                <span className="font-medium text-n-muted">
+                  {' · '}
+                  {revCount > 1 ? `${revCount} revisi` : versionStatus(group.latest)}
+                </span>
+              </span>
+              <span className="shrink-0 tabular-nums">{formatClock(group.latest.started_at)}</span>
+            </Link>
+          );
+        })}
       </div>
+      {activeGroup && activeGroup.versions.length > 1 && (
+        <div className="mt-4 border-t border-n-line pt-4">
+          <p className="n-label">Revisi investigasi ini</p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            {activeGroup.versions.map((ver, idx) => (
+              <span key={ver.run_id} className="flex items-center gap-1.5">
+                {idx > 0 && <span className="text-[12px] text-n-haze">→</span>}
+                <Link
+                  to={`/agent/${ver.run_id}`}
+                  aria-current={ver.run_id === activeRunId ? 'page' : undefined}
+                  className={cn(
+                    'n-chip h-8 px-3.5 text-[12px]',
+                    ver.run_id === activeRunId ? 'bg-n-royal text-white' : 'bg-n-soft text-n-royal hover:bg-n-soft-hover'
+                  )}
+                >
+                  v{idx + 1} · {versionStatus(ver)}
+                </Link>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
     </Card>
   );
 
@@ -565,7 +633,10 @@ export default function AgentHitlPage() {
       decision: 'REJECT',
       rejection_reason: trimmed,
       trigger_replan: triggerReplan,
-      excluded_menu_codes: excludedCodes,
+      excluded_menu_codes:
+        triggerReplan && excludedCodes.length === 0
+          ? (approval?.proposed_payload.upsellActions ?? []).map((u) => u.upsellMenuCode)
+          : excludedCodes,
     });
   };
 
@@ -1313,15 +1384,21 @@ export default function AgentHitlPage() {
               setRejectReason(e.target.value);
               if (rejectError) setRejectError(null);
             }}
-            placeholder="Stok fisik tidak mencukupi"
+            placeholder="Contoh: 'kurang cocok, ganti menu lain' atau 'cokelat naik 10%'"
             className="mt-2 h-[46px] w-full rounded-field bg-[#EFF5FD] px-4 text-[14px] font-medium text-n-navy outline-none placeholder:text-n-muted focus:ring-2 focus:ring-n-royal/30"
             aria-invalid={Boolean(rejectError)}
           />
           {rejectError && <p className="mt-2 text-[12px] font-bold text-n-danger">{rejectError}</p>}
+          {decisionMutation.isPending && (
+            <p className="mt-2 text-[12px] font-bold text-n-royal">Menyusun ulang strategi dan memeriksa 6 batas keamanan...</p>
+          )}
 
           {payload.upsellActions.length > 0 && (
             <div className="mt-4">
               <p className="text-[14px] text-n-muted">Kecualikan menu saat menyusun ulang</p>
+              <p className="mt-1 text-[12px] leading-[17px] text-n-muted">
+                Bila alasanmu menolak menu, usulan saat ini otomatis dikecualikan. Bila hanya menambah info harga atau stok baru, menu yang masih valid tetap dipertahankan.
+              </p>
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {payload.upsellActions.map((u) => {
                   const active = excludedCodes.includes(u.upsellMenuCode);

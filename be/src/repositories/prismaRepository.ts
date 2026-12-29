@@ -653,8 +653,8 @@ export class PrismaStoreRepository implements StoreRepository {
         });
         const usageRows = await tx.$queryRaw<{ avg_daily_ml: number }[]>`
           SELECT COALESCE(ROUND(SUM(oi.qty * mr.qty_per_serving) / 60.0), 16000)::int AS avg_daily_ml
-          FROM labaloop.order_items oi
-          JOIN labaloop.menu_recipes mr ON mr.menu_id = oi.menu_id
+          FROM order_items oi
+          JOIN menu_recipes mr ON mr.menu_id = oi.menu_id
           WHERE mr.ingredient_id = ${milk.id}
         `;
         const targetMilkStockMl = (usageRows[0]?.avg_daily_ml ?? 16000) + 6000;
@@ -1411,13 +1411,25 @@ export class PrismaStoreRepository implements StoreRepository {
       input.physicalStockConfirmed !== undefined &&
       existing.targetIngredientId
     ) {
+      const targetIng = await this.prisma.ingredient.findUnique({
+        where: { id: existing.targetIngredientId },
+        select: { unit: true },
+      });
+      const divisor =
+        targetIng && (targetIng.unit === 'ml' || targetIng.unit === 'g') ? 1000 : 1;
       const usageRows = await this.prisma.$queryRaw<{ avg_daily: number }[]>`
-        SELECT COALESCE(SUM(oi.qty * mr.qty_per_serving) / 30.0, 0)::float AS avg_daily
-        FROM labaloop.order_items oi
-        JOIN labaloop.menu_recipes mr ON mr.menu_id = oi.menu_id
-        WHERE mr.ingredient_id = ${existing.targetIngredientId}
+        WITH span AS (
+          SELECT GREATEST(1, COALESCE(EXTRACT(DAY FROM (MAX(ordered_at) - MIN(ordered_at))) + 1, 60))::float AS days
+          FROM orders
+          WHERE store_id = ${this.storeId}
+        )
+        SELECT COALESCE(SUM(oi.qty * mr.qty_per_serving) / (SELECT days FROM span), 0)::float AS avg_daily
+        FROM order_items oi
+        JOIN orders o ON o.id = oi.order_id
+        JOIN menu_recipes mr ON mr.menu_id = oi.menu_id
+        WHERE o.store_id = ${this.storeId} AND mr.ingredient_id = ${existing.targetIngredientId}
       `;
-      const targetDailyLarge = (usageRows[0]?.avg_daily ?? 0) / 1000;
+      const targetDailyLarge = (usageRows[0]?.avg_daily ?? 0) / divisor;
       if (
         input.physicalStockConfirmed <= 0 ||
         (targetDailyLarge > 0 && input.physicalStockConfirmed <= targetDailyLarge)
@@ -1503,7 +1515,7 @@ export class PrismaStoreRepository implements StoreRepository {
         const updatedRows = await tx.$queryRaw<
           { id: string; upsell_menu_id: string; promo_price_rp: number; used_quota: number; max_quota: number }[]
         >`
-          UPDATE labaloop.upsell_rules
+          UPDATE upsell_rules
           SET used_quota = used_quota + 1
           WHERE id = ${input.acceptedUpsellRuleId}
             AND store_id = ${this.storeId}

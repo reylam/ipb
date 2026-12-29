@@ -21,11 +21,85 @@ export interface DemandForecastResult {
   forecastedDoiDays: number;
   trendDirection: 'NAIK' | 'TURUN' | 'STABIL';
   trendSlopePct: number;
+  tunedAlpha: number;
+  tunedBeta: number;
+  isAutoTuned: boolean;
+  validationMapePct: number | null;
+  validationRmse: number | null;
+  naiveBaselineMapePct: number | null;
+  validationSampleDays: number;
+  trainingDays: number;
+}
+
+const HOLT_ALPHA_GRID = [0.15, 0.25, 0.35, 0.5, 0.65] as const;
+const HOLT_BETA_GRID = [0.05, 0.15, 0.25, 0.35] as const;
+
+function computeWeekendMultiplier(series: DailySeriesPoint[]): number {
+  const totalQty = series.reduce((s, p) => s + p.qty, 0);
+  const avg = series.length > 0 ? totalQty / series.length : 0;
+  const weekdayPts = series.filter((p) => !p.isWeekend);
+  const weekendPts = series.filter((p) => p.isWeekend);
+  const weekdayAvg =
+    weekdayPts.length > 0
+      ? weekdayPts.reduce((s, p) => s + p.qty, 0) / weekdayPts.length
+      : avg;
+  const weekendAvg =
+    weekendPts.length > 0
+      ? weekendPts.reduce((s, p) => s + p.qty, 0) / weekendPts.length
+      : avg;
+  const raw = weekdayAvg > 0 ? weekendAvg / weekdayAvg : 1;
+  return Math.max(0.7, Math.min(1.6, raw));
+}
+
+function fitHoltAndEvaluate(
+  train: DailySeriesPoint[],
+  test: DailySeriesPoint[],
+  alpha: number,
+  beta: number,
+  weekendMult: number
+): { rmse: number; mapePct: number | null } {
+  let level = train[0]!.qty / (train[0]!.isWeekend ? weekendMult : 1);
+  let trend =
+    train.length > 1
+      ? train[1]!.qty / (train[1]!.isWeekend ? weekendMult : 1) - level
+      : 0;
+
+  for (let i = 1; i < train.length; i += 1) {
+    const pt = train[i]!;
+    const obs = pt.qty / (pt.isWeekend ? weekendMult : 1);
+    const prevLevel = level;
+    level = alpha * obs + (1 - alpha) * (prevLevel + trend);
+    trend = beta * (level - prevLevel) + (1 - beta) * trend;
+  }
+
+  let sqErrSum = 0;
+  let apeSum = 0;
+  let apeCount = 0;
+
+  for (const pt of test) {
+    const season = pt.isWeekend ? weekendMult : 1;
+    const pred = Math.max(0, (level + trend) * season);
+    const err = pt.qty - pred;
+    sqErrSum += err * err;
+    if (pt.qty > 0) {
+      apeSum += Math.abs(err) / pt.qty;
+      apeCount += 1;
+    }
+    const obs = pt.qty / season;
+    const prevLevel = level;
+    level = alpha * obs + (1 - alpha) * (prevLevel + trend);
+    trend = beta * (level - prevLevel) + (1 - beta) * trend;
+  }
+
+  const rmse = Math.sqrt(sqErrSum / Math.max(1, test.length));
+  const mapePct = apeCount > 0 ? (apeSum / apeCount) * 100 : null;
+  return { rmse, mapePct };
 }
 
 /**
- * Local ML Model #1: Holt's Double Exponential Smoothing + Weekday/Weekend Seasonality.
- * Runs in pure TypeScript (<1ms, Rp0 LLM cost) to predict 7-day ingredient demand.
+ * Local ML Model #1: Auto-Tuned Holt Double Exponential Smoothing + Weekday/Weekend Seasonality.
+ * Performs chronological 80/20 train/test grid search over (alpha, beta) to minimize out-of-sample
+ * RMSE/MAPE and benchmarks against a naive weekday/weekend average baseline (<5ms, Rp0 LLM cost).
  */
 export function forecastIngredientDemand(params: {
   ingredientCode: string;
@@ -36,8 +110,6 @@ export function forecastIngredientDemand(params: {
   alpha?: number;
   beta?: number;
 }): DemandForecastResult {
-  const alpha = params.alpha ?? 0.35;
-  const beta = params.beta ?? 0.15;
   const series = params.dailySeries;
 
   if (series.length === 0) {
@@ -55,26 +127,84 @@ export function forecastIngredientDemand(params: {
       forecastedDoiDays: 99,
       trendDirection: 'STABIL',
       trendSlopePct: 0,
+      tunedAlpha: params.alpha ?? 0.35,
+      tunedBeta: params.beta ?? 0.15,
+      isAutoTuned: false,
+      validationMapePct: null,
+      validationRmse: null,
+      naiveBaselineMapePct: null,
+      validationSampleDays: 0,
+      trainingDays: 0,
     };
   }
 
   const totalQty = series.reduce((s, p) => s + p.qty, 0);
   const historicalAvgDaily = totalQty / series.length;
+  const weekendMultiplier = computeWeekendMultiplier(series);
 
-  const weekdayPts = series.filter((p) => !p.isWeekend);
-  const weekendPts = series.filter((p) => p.isWeekend);
-  const weekdayAvg =
-    weekdayPts.length > 0
-      ? weekdayPts.reduce((s, p) => s + p.qty, 0) / weekdayPts.length
-      : historicalAvgDaily;
-  const weekendAvg =
-    weekendPts.length > 0
-      ? weekendPts.reduce((s, p) => s + p.qty, 0) / weekendPts.length
-      : historicalAvgDaily;
-  const rawWeekendMult = weekdayAvg > 0 ? weekendAvg / weekdayAvg : 1;
-  const weekendMultiplier = Math.max(0.7, Math.min(1.6, rawWeekendMult));
+  let alpha = params.alpha ?? 0.35;
+  let beta = params.beta ?? 0.15;
+  let isAutoTuned = false;
+  let validationMapePct: number | null = null;
+  let validationRmse: number | null = null;
+  let naiveBaselineMapePct: number | null = null;
+  let validationSampleDays = 0;
 
-  // Deseasonalized Holt Double Exponential Smoothing
+  if (
+    params.alpha === undefined &&
+    params.beta === undefined &&
+    series.length >= 10
+  ) {
+    const testSize = Math.min(14, Math.max(3, Math.floor(series.length * 0.2)));
+    const splitIdx = series.length - testSize;
+    const train = series.slice(0, splitIdx);
+    const test = series.slice(splitIdx);
+    const trainSeasonMult = computeWeekendMultiplier(train);
+
+    let bestRmse = Infinity;
+    let bestMape = Infinity;
+
+    for (const candAlpha of HOLT_ALPHA_GRID) {
+      for (const candBeta of HOLT_BETA_GRID) {
+        const res = fitHoltAndEvaluate(train, test, candAlpha, candBeta, trainSeasonMult);
+        const candMape = res.mapePct ?? Infinity;
+        if (
+          res.rmse < bestRmse - 1e-6 ||
+          (Math.abs(res.rmse - bestRmse) <= 1e-6 && candMape < bestMape)
+        ) {
+          bestRmse = res.rmse;
+          bestMape = candMape;
+          alpha = candAlpha;
+          beta = candBeta;
+          validationRmse = round2(res.rmse);
+          validationMapePct = res.mapePct !== null ? round2(res.mapePct) : null;
+        }
+      }
+    }
+
+    // Naive baseline: mean weekday / mean weekend from training split
+    const trainWd = train.filter((p) => !p.isWeekend);
+    const trainWe = train.filter((p) => p.isWeekend);
+    const trainAvg = train.reduce((s, p) => s + p.qty, 0) / Math.max(1, train.length);
+    const wdMean =
+      trainWd.length > 0 ? trainWd.reduce((s, p) => s + p.qty, 0) / trainWd.length : trainAvg;
+    const weMean =
+      trainWe.length > 0 ? trainWe.reduce((s, p) => s + p.qty, 0) / trainWe.length : trainAvg;
+
+    let naiveApeSum = 0;
+    let naiveApeCount = 0;
+    for (const pt of test) {
+      if (pt.qty <= 0) continue;
+      const pred = pt.isWeekend ? weMean : wdMean;
+      naiveApeSum += Math.abs(pt.qty - pred) / pt.qty;
+      naiveApeCount += 1;
+    }
+    naiveBaselineMapePct = naiveApeCount > 0 ? round2((naiveApeSum / naiveApeCount) * 100) : null;
+    validationSampleDays = test.length;
+    isAutoTuned = true;
+  }
+
+  // Final deseasonalized Holt fit on 100% of available series using selected (alpha, beta)
   let level = series[0]!.qty / (series[0]!.isWeekend ? weekendMultiplier : 1);
   let trend =
     series.length > 1
@@ -121,6 +251,14 @@ export function forecastIngredientDemand(params: {
     forecastedDoiDays: round2(forecastedDoiDays),
     trendDirection,
     trendSlopePct,
+    tunedAlpha: alpha,
+    tunedBeta: beta,
+    isAutoTuned,
+    validationMapePct,
+    validationRmse,
+    naiveBaselineMapePct,
+    validationSampleDays,
+    trainingDays: series.length,
   };
 }
 

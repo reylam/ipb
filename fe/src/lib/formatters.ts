@@ -58,36 +58,36 @@ export function formatQty(qty: number, unit: string): string {
 
 export function formatHourRange(start: number, end: number): string {
   const pad = (h: number) => `${String(h).padStart(2, '0')}:00`;
-  if (start <= 8 && end >= 21) return `All day (${pad(start)}\u2013${pad(end)})`;
-  return `${pad(start)}\u2013${pad(end)} WIB`;
+  if (start <= 8 && end >= 21) return `Sepanjang hari (${pad(start)}-${pad(end)})`;
+  return `${pad(start)}-${pad(end)} WIB`;
 }
 
 export function formatWibClock(now: Date = new Date()): string {
-  const day = now.toLocaleDateString('en-US', {
+  const day = now.toLocaleDateString('id-ID', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
     year: 'numeric',
     timeZone: 'Asia/Jakarta',
   });
-  const time = now.toLocaleTimeString('en-GB', {
+  const time = now.toLocaleTimeString('id-ID', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
     timeZone: 'Asia/Jakarta',
   });
-  return `${day} · ${time} WIB`;
+  return `${day} · ${time.replace('.', ':')} WIB`;
 }
 
 export const BUSINESS_TYPE_META: Record<
   BusinessType,
   { label: string; desc: string }
 > = {
-  COFFEE_SHOP: { label: 'Coffee Shop / Cafe', desc: 'Espresso, milk drinks, pastries & desserts' },
-  BAKERY_PASTRY: { label: 'Bakery & Pastry', desc: 'Croissants, bread, cakes & fresh cream' },
-  FAST_CASUAL: { label: 'Fast Casual & Bowls', desc: 'Rice bowls, mains, sauces & drinks' },
-  BEVERAGE_BAR: { label: 'Beverage Bar', desc: 'Boba, matcha, fruit teas & toppings' },
-  CUSTOM: { label: 'Custom F&B Store', desc: 'Start from zero SKUs and build your catalog' },
+  COFFEE_SHOP: { label: 'Kedai Kopi / Kafe', desc: 'Espresso, minuman susu, pastri & pencuci mulut' },
+  BAKERY_PASTRY: { label: 'Roti & Pastri', desc: 'Croissant, roti, kue & krim segar' },
+  FAST_CASUAL: { label: 'Cepat Saji & Mangkuk', desc: 'Rice bowl, menu utama, saus & minuman' },
+  BEVERAGE_BAR: { label: 'Kedai Minuman', desc: 'Boba, matcha, teh buah & topping' },
+  CUSTOM: { label: 'Toko F&B Kustom', desc: 'Mulai dari nol dan susun katalog sendiri' },
 };
 
 export const REJECTION_REASON_LABELS: Record<string, string> = {
@@ -201,7 +201,7 @@ export const RULE_STATUS_LABELS: Record<string, string> = {
 };
 
 export const SALES_CHANNEL_LABELS: Record<string, string> = {
-  DIRECT_WEB: 'Direct / Web',
+  DIRECT_WEB: 'Langsung / Web',
   GOFOOD: 'GoFood',
   GRABFOOD: 'GrabFood',
   SHOPEEFOOD: 'ShopeeFood',
