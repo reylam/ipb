@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { OrchestratorOptions } from '../agent/orchestrator.js';
+import { parsePosOrdersCsv, POS_CSV_PRESETS } from '../lib/csvOrders.js';
 import {
   escapeHtml,
   isPublicWebUrl,
@@ -17,7 +18,9 @@ import {
   type StoreRecord,
   type StoreRepository,
 } from '../repositories/types.js';
+import type { ChannelMarginStatus, SalesChannel } from '../shared/index.js';
 import { isActionableProposal, runAgentSweep } from './agentSweepService.js';
+import { invalidateWhatIfBaselineCache } from './localMlService.js';
 
 export const TELEGRAM_LINK_TTL_MS = 15 * 60 * 1000;
 
@@ -34,7 +37,26 @@ const COMMAND_HELP_HTML =
   '• /status · lihat saran yang menunggu keputusan\n' +
   '• /cek · minta agen memeriksa stok &amp; margin sekarang\n' +
   '• /help · tampilkan daftar perintah ini\n' +
-  '• /lepas · berhenti menerima saran di chat ini';
+  '• /lepas · berhenti menerima saran di chat ini\n\n' +
+  '<b>Impor transaksi POS:</b>\n' +
+  '• Kirim file <code>.csv</code> kasir (Moka, Majoo, Qasir, Olsera) ke chat ini untuk sinkronisasi otomatis.';
+
+const MAX_CSV_BYTES = 1_000_000;
+
+const CHANNEL_LABEL: Record<SalesChannel, string> = {
+  DIRECT_WEB: 'Direct / Web',
+  SHOPEEFOOD: 'ShopeeFood',
+  GOFOOD: 'GoFood',
+  GRABFOOD: 'GrabFood',
+};
+
+const CHANNEL_STATUS_LABEL: Record<ChannelMarginStatus, string> = {
+  SAFE: 'Aman',
+  CLEARANCE_ONLY: 'Cuci gudang saja',
+  LOSS_RISK: 'Rawan rugi',
+};
+
+const PRESET_LABEL = new Map(POS_CSV_PRESETS.map((p) => [p.id, p.label]));
 
 /** Alasan penolakan cepat. Dipakai juga sebagai memori umpan balik agen untuk saran berikutnya. */
 export const TELEGRAM_REJECT_REASONS = [
@@ -119,6 +141,24 @@ export function buildApprovalMessage(store: StoreRecord | null, approval: Approv
     lines.push(
       `<b>Proyeksi skenario moderat</b>: laba bersih ${rp(profit)} (${delta >= 0 ? '+' : '-'}${rp(Math.abs(delta))} dibanding tanpa aksi)`
     );
+  }
+  if (approval.projection.mode === 'MODE_2_OVERSTOCK' && approval.projection.channelSafety?.length) {
+    lines.push('');
+    lines.push('<b>Keamanan margin per kanal</b>');
+    for (const ch of approval.projection.channelSafety) {
+      const margin = `${ch.netMarginFullHppRp >= 0 ? '+' : '-'}${rp(Math.abs(ch.netMarginFullHppRp))}`;
+      lines.push(`• ${CHANNEL_LABEL[ch.channel]}: ${CHANNEL_STATUS_LABEL[ch.status]} (${margin})`);
+    }
+    if (approval.status === 'APPROVED') {
+      const safeDelivery = approval.projection.channelSafety
+        .filter((c) => c.channel !== 'DIRECT_WEB' && c.status !== 'LOSS_RISK')
+        .map((c) => CHANNEL_LABEL[c.channel]);
+      lines.push(
+        safeDelivery.length > 0
+          ? `Panduan ojol: boleh dipasang di ${safeDelivery.join(', ')}; hindari kanal berstatus Rawan rugi.`
+          : 'Panduan ojol: semua kanal ojol rawan rugi karena komisi. Terapkan promo hanya di Direct / Web.'
+      );
+    }
   }
   if (approval.projection.mode === 'MODE_2_OVERSTOCK' && approval.status === 'PENDING_APPROVAL') {
     lines.push('Pastikan stok fisik sesuai catatan sistem sebelum menyetujui.');
@@ -226,8 +266,103 @@ export class TelegramBotService {
       await this.handleCallback(update.callback_query);
       return;
     }
+    if (update.message?.document) {
+      await this.handleDocument(update.message);
+      return;
+    }
     if (update.message?.text) {
       await this.handleMessage(update.message);
+    }
+  }
+
+  private async handleDocument(message: TelegramMessage): Promise<void> {
+    const chatId = String(message.chat.id);
+    const storeId = await this.repo.findStoreIdByTelegramChat(chatId);
+    if (!storeId) {
+      await this.client.sendMessage(
+        chatId,
+        'Chat ini belum tertaut ke toko. Buka Nalaris, masuk ke <b>Strategi AI</b>, lalu tekan <b>Hubungkan Telegram</b>.'
+      );
+      return;
+    }
+
+    const doc = message.document!;
+    const fileName = doc.file_name ?? '';
+    const mime = (doc.mime_type ?? '').toLowerCase();
+    const isCsv =
+      /\.csv$/i.test(fileName) || mime === 'text/csv' || mime === 'application/csv';
+    if (!isCsv) {
+      await this.client.sendMessage(
+        chatId,
+        'Format file belum didukung. Kirim file ekspor transaksi berformat <code>.csv</code> (Moka, Majoo, Qasir, Olsera, atau standar Nalaris).'
+      );
+      return;
+    }
+    if (typeof doc.file_size === 'number' && doc.file_size > MAX_CSV_BYTES) {
+      await this.client.sendMessage(
+        chatId,
+        'Ukuran file melebihi 1 MB. Bagi ekspor CSV per periode lebih pendek lalu kirim ulang.'
+      );
+      return;
+    }
+
+    await this.client.sendMessage(chatId, 'Memproses file CSV transaksi kasir...');
+    try {
+      const csvText = await this.client.downloadFileText(doc.file_id, MAX_CSV_BYTES);
+      const storeRepo = this.repo.forStore(storeId);
+      const menus = await storeRepo.getMenus();
+      const csvResult = parsePosOrdersCsv(csvText, menus, 'AUTO');
+      if (csvResult.orders.length === 0) {
+        const unmatchedNote =
+          csvResult.unmatchedMenus.length > 0
+            ? `\nMenu tidak ditemukan di katalog: ${escapeHtml(csvResult.unmatchedMenus.slice(0, 4).join(', '))}`
+            : '';
+        await this.client.sendMessage(
+          chatId,
+          `Tidak ada transaksi yang cocok dengan katalog toko.${unmatchedNote}`
+        );
+        return;
+      }
+
+      const saved = await storeRepo.importOrders(csvResult.orders);
+      invalidateWhatIfBaselineCache(storeId);
+
+      const channelCounts = new Map<SalesChannel, number>();
+      for (const order of csvResult.orders) {
+        channelCounts.set(order.salesChannel, (channelCounts.get(order.salesChannel) ?? 0) + 1);
+      }
+      const channelSummary = Array.from(channelCounts.entries())
+        .map(([ch, count]) => `${CHANNEL_LABEL[ch]} (${count})`)
+        .join(', ');
+      const presetLabel = PRESET_LABEL.get(csvResult.detectedPreset) ?? csvResult.detectedPreset;
+      const lines = [
+        '<b>Impor transaksi POS selesai</b>',
+        `• Format kasir: ${escapeHtml(presetLabel)}`,
+        `• Masuk: ${saved.importedOrders} transaksi (${saved.importedItems} item)${
+          saved.skippedReceipts > 0 ? ` · ${saved.skippedReceipts} duplikat dilewati` : ''
+        }`,
+      ];
+      if (channelSummary) lines.push(`• Kanal: ${escapeHtml(channelSummary)}`);
+      if (csvResult.unmatchedMenus.length > 0) {
+        lines.push(
+          `• Menu belum dikenali: ${escapeHtml(csvResult.unmatchedMenus.slice(0, 4).join(', '))}`
+        );
+      }
+      await this.client.sendMessage(chatId, lines.join('\n'));
+
+      if (saved.importedOrders > 0) {
+        await runAgentSweep({
+          repo: this.repo,
+          storeIds: [storeId],
+          orchestratorOptions: this.orchestratorOptions,
+          notify: (sr, runId) => this.notifyPendingApproval(sr, runId),
+        });
+      }
+    } catch (err) {
+      await this.client.sendMessage(
+        chatId,
+        `Gagal memproses file CSV: ${escapeHtml(err instanceof Error ? err.message : 'Format tidak terbaca.')}`
+      );
     }
   }
 

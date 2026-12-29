@@ -59,7 +59,11 @@ async function main() {
     }
     for (const update of updates) {
       offset = update.update_id + 1;
-      const label = update.callback_query ? `tombol ${update.callback_query.data}` : update.message?.text ?? 'update';
+      const label = update.callback_query
+        ? `tombol ${update.callback_query.data}`
+        : update.message?.document
+          ? `file ${update.message.document.file_name ?? 'dokumen'}`
+          : update.message?.text ?? 'update';
       try {
         const res = await fetch(`${apiBase}/api/telegram/webhook`, {
           method: 'POST',

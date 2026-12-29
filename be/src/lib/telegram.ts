@@ -33,11 +33,19 @@ export interface TelegramChat {
   type: 'private' | 'group' | 'supergroup' | 'channel';
 }
 
+export interface TelegramDocument {
+  file_id: string;
+  file_name?: string;
+  mime_type?: string;
+  file_size?: number;
+}
+
 export interface TelegramMessage {
   message_id: number;
   chat: TelegramChat;
   from?: TelegramUser;
   text?: string;
+  document?: TelegramDocument;
 }
 
 export interface TelegramCallbackQuery {
@@ -143,6 +151,31 @@ export class TelegramClient {
     const me = await this.call<TelegramUser>('getMe');
     this.cachedUsername = me.username ?? '';
     return this.cachedUsername;
+  }
+
+  /** Unduh isi teks file dokumen (mis. ekspor CSV POS) dengan batas ukuran aman. */
+  async downloadFileText(fileId: string, maxBytes = 1_000_000): Promise<string> {
+    const file = await this.call<{ file_path?: string; file_size?: number }>('getFile', {
+      file_id: fileId,
+    });
+    if (!file.file_path) {
+      throw new TelegramApiError('getFile', 'Path file tidak tersedia.');
+    }
+    if (typeof file.file_size === 'number' && file.file_size > maxBytes) {
+      throw new TelegramApiError('getFile', 'Ukuran file melebihi batas 1 MB.');
+    }
+    const res = await this.fetchImpl(
+      `https://api.telegram.org/file/bot${this.config.botToken}/${file.file_path}`,
+      { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
+    );
+    if (!res.ok) {
+      throw new TelegramApiError('downloadFile', `HTTP ${res.status}`);
+    }
+    const text = await res.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+      throw new TelegramApiError('downloadFile', 'Ukuran file melebihi batas 1 MB.');
+    }
+    return text;
   }
 }
 

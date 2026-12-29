@@ -11,15 +11,28 @@ interface SentCall {
   body: Record<string, any>;
 }
 
-function fakeTelegram() {
+function fakeTelegram(files: Record<string, string> = {}) {
   const calls: SentCall[] = [];
   let messageId = 100;
   const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
-    const method = String(url).split('/').pop()!;
+    const urlStr = String(url);
+    if (urlStr.includes('/file/bot')) {
+      const filePath = urlStr.split('/file/bot')[1]!.split('/').slice(1).join('/');
+      return new Response(files[filePath] ?? '', {
+        status: filePath in files ? 200 : 404,
+        headers: { 'Content-Type': 'text/csv' },
+      });
+    }
+    const method = urlStr.split('/').pop()!;
     const body = init?.body ? JSON.parse(String(init.body)) : {};
     calls.push({ method, body });
     let result: unknown = true;
     if (method === 'getMe') result = { id: 1, username: 'nalaris_uji_bot' };
+    if (method === 'getFile') {
+      const filePath = `${body.file_id}.csv`;
+      const content = files[filePath] ?? '';
+      result = { file_id: body.file_id, file_path: filePath, file_size: Buffer.byteLength(content, 'utf8') };
+    }
     if (method === 'sendMessage') {
       messageId += 1;
       result = { message_id: messageId, chat: { id: body.chat_id, type: 'private' } };
@@ -144,6 +157,8 @@ describe('Agen proaktif + Telegram HITL', () => {
     const msg = tg.sent().at(-1)!;
     expect(msg.body.chat_id).toBe(String(OWNER_CHAT));
     expect(msg.body.text).toContain('Saran agen untuk');
+    expect(msg.body.text).toContain('Keamanan margin per kanal');
+    expect(msg.body.text).toContain('ShopeeFood');
     expect(msg.body.text).not.toContain(String.fromCharCode(0x2014)); // tanpa tanda pisah panjang
     const buttons = msg.body.reply_markup.inline_keyboard.flat();
     expect(buttons.map((b: { text: string }) => b.text)).toEqual(['Setujui', 'Tolak', 'Ubah kuota di web']);
@@ -237,6 +252,55 @@ describe('Agen proaktif + Telegram HITL', () => {
     expect(runsAfter - runsBefore).toBeLessThanOrEqual(2);
     const third = await request(app).post('/api/agent/sweep').expect(200);
     expect(third.body.status).toBe('ALREADY_CHECKED');
+  });
+
+  it('mengimpor file CSV kasir (Moka/ShopeeFood/GoFood) langsung lewat chat Telegram dan menolak file non-CSV', async () => {
+    const firstMenu = (await repo.getMenus())[0]!;
+    const mokaCsv = [
+      'Receipt Number,Items,Quantity,Date,Time,Sales Type',
+      `TG-MOKA-001,"${firstMenu.name}",2,28/12/2026,10:15,ShopeeFood`,
+      `TG-MOKA-002,"${firstMenu.name}",1,28/12/2026,11:20,GoFood`,
+    ].join('\n');
+    tg = fakeTelegram({ 'doc-moka.csv': mokaCsv });
+    app = createApp({
+      repo,
+      orchestratorOptions: { geminiClient: null },
+      telegram: CONFIG,
+      telegramFetch: tg.fetchImpl,
+      cronSecret: 'rahasia-cron',
+    });
+    await linkOwnerChat();
+
+    // File bukan CSV ditolak dengan sopan.
+    await hook(
+      update({
+        message: {
+          message_id: 2,
+          chat: { id: OWNER_CHAT, type: 'private' },
+          document: { file_id: 'doc-pdf', file_name: 'laporan.pdf', mime_type: 'application/pdf', file_size: 1200 },
+        },
+      })
+    ).expect(200);
+    expect(tg.sent().at(-1)!.body.text).toContain('Format file belum didukung');
+
+    // File CSV Moka berhasil diimpor dan melaporkan kanal ShopeeFood & GoFood.
+    const ordersBefore = (await repo.getOrders()).length;
+    await hook(
+      update({
+        message: {
+          message_id: 3,
+          chat: { id: OWNER_CHAT, type: 'private' },
+          document: { file_id: 'doc-moka', file_name: 'penjualan-moka.csv', mime_type: 'text/csv', file_size: mokaCsv.length },
+        },
+      })
+    ).expect(200);
+
+    expect((await repo.getOrders()).length).toBe(ordersBefore + 2);
+    const summaryMsg = tg.sent().find((c) => c.body.text.includes('Impor transaksi POS selesai'));
+    expect(summaryMsg).toBeDefined();
+    expect(summaryMsg!.body.text).toContain('Moka POS');
+    expect(summaryMsg!.body.text).toContain('ShopeeFood (1)');
+    expect(summaryMsg!.body.text).toContain('GoFood (1)');
   });
 
   it('data tombol yang rusak atau dimanipulasi diabaikan', () => {
