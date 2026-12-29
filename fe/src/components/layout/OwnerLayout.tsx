@@ -107,8 +107,13 @@ export default function OwnerLayout() {
                   to={to}
                   aria-current={isActive ? 'page' : undefined}
                   className={cn(
-                    'flex h-[50px] items-center gap-3 rounded-tile px-[15px] text-[14px] transition-colors',
-                    isActive ? 'bg-white font-bold text-n-royal' : 'font-medium text-white hover:bg-white/[0.08]'
+                    'relative flex h-[50px] items-center gap-3 px-[15px] text-[14px] transition-colors',
+                    isActive
+                      ? // Tab aktif: kiri membulat penuh, kanan menembus tepi sidebar dan menyatu dengan kanvas konten.
+                        'z-10 -mr-[15px] rounded-l-full bg-n-cream pl-5 pr-[30px] font-bold text-n-royal ' +
+                        "before:pointer-events-none before:absolute before:-top-5 before:right-0 before:h-5 before:w-5 before:bg-[radial-gradient(circle_at_0_0,transparent_20px,theme(colors.n.cream)_20.5px)] before:content-[''] " +
+                        "after:pointer-events-none after:absolute after:-bottom-5 after:right-0 after:h-5 after:w-5 after:bg-[radial-gradient(circle_at_0_100%,transparent_20px,theme(colors.n.cream)_20.5px)] after:content-['']"
+                      : 'rounded-full pl-5 font-medium text-white hover:bg-white/[0.08]'
                   )}
                 >
                   <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
@@ -131,7 +136,7 @@ export default function OwnerLayout() {
               href={`/toko/${store.slug}`}
               target="_blank"
               rel="noreferrer"
-              className="flex h-[50px] items-center gap-3 rounded-tile px-[15px] text-[14px] font-medium text-white transition-colors hover:bg-white/[0.08]"
+              className="flex h-[50px] items-center gap-3 rounded-full px-[15px] pl-5 text-[14px] font-medium text-white transition-colors hover:bg-white/[0.08]"
             >
               <ArrowUpRight className="h-[18px] w-[18px]" strokeWidth={1.75} />
               Halaman toko

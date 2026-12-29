@@ -105,47 +105,76 @@ export default function PublicLayout() {
       >
         <div
           className={cn(
-            'pointer-events-auto mx-auto flex items-center justify-between gap-3 bg-n-hero text-white transition-[max-width,border-radius,padding,height,box-shadow] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            'pointer-events-auto relative mx-auto flex items-center justify-between gap-3 border-b transition-[max-width,border-radius,padding,height,box-shadow,background-color,border-color,color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]',
             isScrolled
-              ? 'h-[60px] max-w-[1168px] rounded-[40px] pl-5 pr-2 shadow-[0_18px_40px_-18px_rgba(12,40,103,0.55)] sm:h-[68px] sm:pl-8 sm:pr-3'
-              : 'h-[68px] max-w-[100vw] rounded-none px-[max(20px,calc((100vw_-_1168px)/2_+_32px))] shadow-none sm:h-[80px]'
+              ? 'h-[60px] max-w-[1168px] rounded-[40px] border-transparent bg-transparent pl-5 pr-2 text-white shadow-[0_18px_40px_-18px_rgba(12,40,103,0.55)] sm:h-[68px] sm:pl-8 sm:pr-3'
+              : 'h-[68px] max-w-[100vw] rounded-none border-n-line bg-white px-[max(20px,calc((100vw_-_1168px)/2_+_32px))] text-n-navy shadow-none sm:h-[80px]'
           )}
         >
+          {/* Lapisan gradasi muncul perlahan saat bar menyusut jadi pill */}
+          <span
+            aria-hidden="true"
+            className={cn(
+              'pointer-events-none absolute inset-0 rounded-[inherit] bg-n-hero transition-opacity duration-500',
+              isScrolled ? 'opacity-100' : 'opacity-0'
+            )}
+          />
           <Link
             to="/"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="text-[26px] font-bold leading-none tracking-[-0.05em] sm:text-[32px]"
+            className={cn(
+              'relative text-[26px] font-bold leading-none tracking-[-0.05em] transition-colors duration-500 sm:text-[32px]',
+              isScrolled ? 'text-white' : 'text-n-royal'
+            )}
           >
             nalaris
           </Link>
 
-          <nav aria-label="Navigasi utama" className="hidden items-center gap-2 md:flex">
+          <nav aria-label="Navigasi utama" className="relative hidden items-center gap-2 md:flex">
             {NAV_ITEMS.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => scrollToSection(item.id)}
-                className="h-12 rounded-full px-[29px] text-[15px] font-bold transition-colors hover:bg-white/10"
+                className={cn(
+                  'h-12 rounded-full px-[29px] text-[15px] font-bold transition-colors',
+                  isScrolled ? 'hover:bg-white/10' : 'hover:bg-n-soft hover:text-n-royal'
+                )}
               >
                 {item.label}
               </button>
             ))}
           </nav>
 
-          <div className="flex items-center gap-1 sm:gap-2">
+          <div className="relative flex items-center gap-1 sm:gap-2">
             {signedIn && store ? (
-              <Link to="/dashboard" className="inline-flex h-11 max-w-[220px] items-center gap-2 rounded-full bg-white px-5 text-[14px] font-bold text-n-royal sm:h-12 sm:px-8 sm:text-[15px]">
+              <Link
+                to="/dashboard"
+                className={cn(
+                  'inline-flex h-11 max-w-[220px] items-center gap-2 rounded-full px-5 text-[14px] font-bold transition-colors sm:h-12 sm:px-8 sm:text-[15px]',
+                  isScrolled ? 'bg-white text-n-royal hover:bg-n-soft' : 'bg-n-royal text-white hover:bg-n-royal-hover'
+                )}
+              >
                 <span className="truncate">{store.name}</span>
                 <ArrowUpRight className="h-4 w-4 shrink-0" />
               </Link>
             ) : (
               <>
-                <Link to="/login" className="h-11 rounded-full px-4 text-[14px] font-bold leading-[44px] transition-colors hover:bg-white/10 sm:h-12 sm:px-7 sm:text-[15px] sm:leading-[48px]">
+                <Link
+                  to="/login"
+                  className={cn(
+                    'h-11 rounded-full px-4 text-[14px] font-bold leading-[44px] transition-colors sm:h-12 sm:px-7 sm:text-[15px] sm:leading-[48px]',
+                    isScrolled ? 'hover:bg-white/10' : 'hover:bg-n-soft hover:text-n-royal'
+                  )}
+                >
                   Sign in
                 </Link>
                 <Link
                   to="/register"
-                  className="inline-flex h-11 items-center rounded-full bg-white px-5 text-[14px] font-bold text-n-royal transition-colors hover:bg-n-soft sm:h-12 sm:px-10 sm:text-[15px]"
+                  className={cn(
+                    'inline-flex h-11 items-center rounded-full px-5 text-[14px] font-bold transition-colors sm:h-12 sm:px-10 sm:text-[15px]',
+                    isScrolled ? 'bg-white text-n-royal hover:bg-n-soft' : 'bg-n-royal text-white hover:bg-n-royal-hover'
+                  )}
                 >
                   Get started
                 </Link>
