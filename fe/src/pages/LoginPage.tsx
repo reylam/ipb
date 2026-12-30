@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Loader2 } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { AuthCard, AuthError, AuthShell } from '@/components/layout/AuthShell';
-import { usePageTitle } from '@/components/ds';
-import { cn } from '@/lib/utils';
+import { storeInitials, usePageTitle } from '@/components/ds';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/context/AuthContext';
 
@@ -12,13 +11,13 @@ const QUICK_ACCOUNTS = [
     email: 'kopi@nalaris.id',
     password: 'nalaris123',
     storeName: 'Kopi Ruang Rasa',
-    meta: 'Coffee Shop / Bogor',
+    meta: 'Coffee Shop · Bogor',
   },
   {
     email: 'bakery@nalaris.id',
     password: 'nalaris123',
     storeName: 'Roti Wangi Bakery',
-    meta: 'Bakery / Bandung',
+    meta: 'Bakery · Bandung',
   },
 ] as const;
 
@@ -119,15 +118,15 @@ export default function LoginPage() {
               {showPassword ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
             </button>
           </div>
-          <button type="submit" disabled={busy} className="p-btn-primary mt-3.5 w-full">
+          <button type="submit" disabled={busy} className="p-btn-primary mt-4 h-12 w-full text-[15px]">
             {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Sign in'}
           </button>
         </form>
       </AuthCard>
 
-      <AuthCard title="1-Click Store Access" subtitle="Pre-seeded stores">
-        <div className="mt-3 space-y-3">
-          {QUICK_ACCOUNTS.map((account, idx) => {
+      <AuthCard title="1-Click Store Access" subtitle="Pick a pre-seeded store to sign in immediately.">
+        <div className="mt-4 space-y-2.5">
+          {QUICK_ACCOUNTS.map((account) => {
             const loading = activeQuickEmail === account.email;
             return (
               <button
@@ -135,22 +134,40 @@ export default function LoginPage() {
                 type="button"
                 disabled={busy}
                 onClick={() => void handleQuickLogin(account)}
-                className={cn(idx === 0 ? 'p-btn-primary' : 'p-btn-soft', 'w-full')}
+                className="group flex w-full items-center gap-3 rounded-tile border border-n-line bg-n-cream/60 px-3.5 py-3 text-left transition-colors hover:border-n-brand hover:bg-n-soft/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-n-brand/40 disabled:cursor-not-allowed disabled:opacity-55"
               >
-                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span className="truncate">
-                  {account.storeName}
-                  <span className="mx-2">·</span>
-                  {account.meta}
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-n-soft text-[12px] font-bold text-n-brand">
+                  {storeInitials(account.storeName).slice(0, 2)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-bold leading-tight text-n-navy">
+                    {account.storeName}
+                  </span>
+                  <span className="mt-0.5 block truncate text-[12px] font-medium text-n-muted">
+                    {account.meta}
+                  </span>
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-1 text-[12.5px] font-bold text-n-brand">
+                  {loading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <>
+                      <span>Open</span>
+                      <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                    </>
+                  )}
                 </span>
               </button>
             );
           })}
         </div>
-        <p className="mt-5 text-[14px] font-medium text-n-slate">New to Nalaris?</p>
-        <Link to="/register" className="p-btn-soft mt-3.5 w-full">
-          Create a store account
-        </Link>
+
+        <div className="mt-5 border-t border-n-line pt-5">
+          <p className="text-[13.5px] font-medium text-n-slate">New to Nalaris?</p>
+          <Link to="/register" className="p-btn-soft mt-3 w-full">
+            Create a store account
+          </Link>
+        </div>
       </AuthCard>
     </AuthShell>
   );

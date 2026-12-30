@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Check, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { AuthCard, AuthError, AuthShell } from '@/components/layout/AuthShell';
 import { usePageTitle, useSlidingIndicator } from '@/components/ds';
 import { useToast } from '@/components/ui/Toast';
@@ -124,8 +124,8 @@ export default function RegisterPage() {
             </button>
           </div>
 
-          <p className="mt-5 text-[14px] font-medium text-n-slate">Store format</p>
-          <div ref={formatIndicator.containerRef} className="relative mt-3.5 grid grid-cols-6 gap-3">
+          <p className="p-label mt-4">Store format</p>
+          <div ref={formatIndicator.containerRef} className="relative mt-2 grid grid-cols-6 gap-2">
             {formatIndicator.rect && (
               <span
                 aria-hidden="true"
@@ -136,7 +136,7 @@ export default function RegisterPage() {
                   transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
                 className={cn(
-                  'pointer-events-none absolute left-0 top-0 z-10 rounded-full bg-n-brand will-change-transform motion-reduce:transition-none',
+                  'pointer-events-none absolute left-0 top-0 z-10 rounded-full bg-n-soft ring-1 ring-inset ring-n-brand will-change-transform motion-reduce:transition-none',
                   formatIndicator.animate && 'transition-[transform,width,height] duration-300'
                 )}
               />
@@ -151,26 +151,31 @@ export default function RegisterPage() {
                   aria-pressed={active}
                   onClick={() => setBusinessType(chip.value)}
                   className={cn(
-                    'p-btn-soft px-2 active:transform-none',
-                    active && 'text-white hover:bg-n-sky',
+                    'inline-flex h-10 items-center justify-center rounded-full border border-n-line bg-white px-2.5 text-[13px] transition-colors active:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-n-brand/40',
+                    active ? 'font-bold text-n-brand' : 'font-medium text-n-navy hover:bg-n-cream',
                     idx < 2 ? 'col-span-3' : 'col-span-3 sm:col-span-2',
                     idx === 4 && 'col-span-6 sm:col-span-2'
                   )}
                 >
-                  <span className="relative z-20">{chip.label}</span>
+                  <span className="relative z-20 inline-flex items-center gap-1.5 truncate">
+                    {active && <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />}
+                    <span className="truncate">{chip.label}</span>
+                  </span>
                 </button>
               );
             })}
           </div>
 
-          <button type="submit" disabled={isSubmitting} className="p-btn-primary mt-3 w-full">
+          <button type="submit" disabled={isSubmitting} className="p-btn-primary mt-6 h-12 w-full text-[15px]">
             {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Create workspace'}
           </button>
         </form>
-        <p className="mt-5 text-[14px] font-medium text-n-slate">Already have an account?</p>
-        <Link to="/login" className="p-btn-soft mt-3.5 w-full">
-          Sign in
-        </Link>
+        <div className="mt-5 border-t border-n-line pt-5">
+          <p className="text-[13.5px] font-medium text-n-slate">Already have an account?</p>
+          <Link to="/login" className="p-btn-soft mt-3 w-full">
+            Sign in
+          </Link>
+        </div>
       </AuthCard>
     </AuthShell>
   );
