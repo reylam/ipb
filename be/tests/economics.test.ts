@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { InMemoryStoreRepository } from '../src/repositories/inMemoryRepository.js';
+import { detectStoreAnomalies } from '../src/services/watchdogService.js';
 import {
   classifyMenusKasavanaSmith,
+  computeBatchOverstockFefo,
   computeFefoDeductionPlan,
   computeMenuEconomics,
   computeSafeMode2MaxQuota,
@@ -10,6 +12,7 @@ import {
 } from '../src/shared/index.js';
 import {
   runFindUpsellCandidates,
+  runScanInventoryRadar,
   type AgentContextCache,
 } from '../src/tools/deterministicTools.js';
 
@@ -380,5 +383,206 @@ describe('Unit Test Ekonomi Deterministik (docs/test-plan.md Bagian 2)', () => {
     expect(
       m03Only.traceFacts.some((f) => f.includes('dibatasi dari 40 menjadi 32 porsi'))
     ).toBe(true);
+  });
+
+  it('computeBatchOverstockFefo: kasus normal multi-batch hanya menghitung risiko pada batch yang tidak terserap', () => {
+    const now = new Date('2026-12-31T00:00:00Z');
+    const dayMs = 86_400_000;
+    const res = computeBatchOverstockFefo({
+      batches: [
+        {
+          id: 'b2',
+          batchCode: 'MILK-B2',
+          remainingQty: 20000,
+          expiresAt: new Date(now.getTime() + 7 * dayMs),
+          status: 'AVAILABLE',
+        },
+        {
+          id: 'b1',
+          batchCode: 'MILK-B1',
+          remainingQty: 16000,
+          expiresAt: new Date(now.getTime() + 1 * dayMs),
+          status: 'AVAILABLE',
+        },
+      ],
+      avgDailyUsage: 10000,
+      now,
+    });
+
+    expect(res.usableStock).toBe(36000);
+    expect(res.totalSurplusQty).toBe(6000);
+    expect(res.isOverstock).toBe(true);
+    expect(res.earliestDteDays).toBe(1);
+    expect(res.urgentDteDays).toBe(1);
+    expect(res.perBatch[0]!.batchCode).toBe('MILK-B1');
+    expect(res.perBatch[0]!.atRiskQty).toBe(6000);
+    expect(res.perBatch[0]!.isAtRisk).toBe(true);
+    expect(res.perBatch[1]!.batchCode).toBe('MILK-B2');
+    expect(res.perBatch[1]!.atRiskQty).toBe(0);
+    expect(res.perBatch[1]!.isAtRisk).toBe(false);
+  });
+
+  it('computeBatchOverstockFefo: anti-false-alarm pada Batch 1 kecil + Batch 2 jauh di unit, watchdog & radar', async () => {
+    const now = new Date();
+    const dayMs = 86_400_000;
+    const res = computeBatchOverstockFefo({
+      batches: [
+        {
+          id: 'b1',
+          batchCode: 'MILK-SMALL',
+          remainingQty: 2000,
+          expiresAt: new Date(now.getTime() + 1 * dayMs),
+          status: 'AVAILABLE',
+        },
+        {
+          id: 'b2',
+          batchCode: 'MILK-FAR',
+          remainingQty: 20000,
+          expiresAt: new Date(now.getTime() + 7 * dayMs),
+          status: 'AVAILABLE',
+        },
+      ],
+      avgDailyUsage: 10000,
+      now,
+    });
+
+    expect(res.usableStock).toBe(22000);
+    expect(res.totalSurplusQty).toBe(0);
+    expect(res.isOverstock).toBe(false);
+    expect(res.urgentDteDays).toBe(1);
+
+    // Integrasi: detectStoreAnomalies & runScanInventoryRadar tidak memicu alarm overstock palsu
+    const rootRepo = new InMemoryStoreRepository();
+    const { store } = await rootRepo.createUserWithStore({
+      email: 'fefo@test.local',
+      passwordHash: 'hash',
+      fullName: 'FEFO Tester',
+      storeName: 'FEFO Cafe',
+      storeSlug: 'fefo-cafe',
+      businessType: 'COFFEE_SHOP',
+      includeStarterCatalog: false,
+    });
+    const storeRepo = rootRepo.forStore(store.id);
+    const ing = await storeRepo.createIngredient({
+      name: 'Susu Segar',
+      unit: 'ml',
+      currentUnitCostRp: 20,
+      defaultShelfLifeDay: 7,
+      isCritical: true,
+      initialStockQty: 2000,
+      initialDteDays: 1,
+    });
+    await storeRepo.createBatch({
+      ingredientId: ing.id,
+      batchCode: 'MILK-FAR',
+      remainingQty: 20000,
+      expiresAt: new Date(now.getTime() + 7 * dayMs),
+    });
+    const menu = await storeRepo.createMenu({
+      code: 'K01',
+      name: 'Kopi Susu',
+      category: 'MAIN_DRINK',
+      basePriceRp: 20000,
+      otherCostRp: 5000,
+      packagingCostRp: 1000,
+      packagingIncludedInHpp: true,
+      productionMode: 'MADE_TO_ORDER',
+      prepTimeMinutes: 3,
+      isActive: true,
+      recipes: [{ ingredientCode: ing.code, qtyPerServing: 100 }],
+    });
+    // 60 hari x 100 cup/hari x 100 ml = 10.000 ml/hari
+    await storeRepo.importOrders(
+      Array.from({ length: 60 }, (_, idx) => ({
+        receiptId: `R-FEFO-${idx}`,
+        salesChannel: 'DIRECT_WEB' as const,
+        isNewCustomer: idx % 2 === 0,
+        orderedAt: new Date(now.getTime() - idx * dayMs),
+        items: [{ menuCode: menu.code, qty: 100 }],
+      }))
+    );
+
+    const anomalies = await detectStoreAnomalies(storeRepo);
+    expect(anomalies.find((a) => a.code === 'OVERSTOCK_DOI_GT_DTE')).toBeUndefined();
+
+    const cache: AgentContextCache = {};
+    const radar = await runScanInventoryRadar(storeRepo, { ingredient_code: ing.code }, cache);
+    expect(cache.lastRadar?.usableStockMl).toBe(22000);
+    expect(cache.lastRadar?.isOverstock).toBe(false);
+    expect(cache.lastRadar?.surplusMl).toBe(0);
+    expect(radar.compactOutput.is_overstock).toBe(false);
+  });
+
+  it('computeBatchOverstockFefo: edge case avgDailyUsage 0 & EXPIRED_BLOCKED tidak masuk usableStock / NaN', () => {
+    const now = new Date('2026-12-31T00:00:00Z');
+    const dayMs = 86_400_000;
+    const res = computeBatchOverstockFefo({
+      batches: [
+        {
+          id: 'exp1',
+          batchCode: 'EXP-BLOCKED',
+          remainingQty: 5000,
+          expiresAt: new Date(now.getTime() + 3 * dayMs),
+          status: 'EXPIRED_BLOCKED',
+        },
+        {
+          id: 'exp2',
+          batchCode: 'EXP-PAST',
+          remainingQty: 4000,
+          expiresAt: new Date(now.getTime() - 1 * dayMs),
+          status: 'AVAILABLE',
+        },
+        {
+          id: 'ok1',
+          batchCode: 'OK-1',
+          remainingQty: 3000,
+          expiresAt: new Date(now.getTime() + 2 * dayMs),
+          status: 'AVAILABLE',
+        },
+      ],
+      avgDailyUsage: 0,
+      now,
+    });
+
+    expect(res.usableStock).toBe(3000);
+    expect(res.doiDays).toBe(0);
+    expect(res.totalSurplusQty).toBe(3000);
+    expect(res.isOverstock).toBe(true);
+    expect(Number.isNaN(res.doiDays)).toBe(false);
+    expect(Number.isNaN(res.totalSurplusQty)).toBe(false);
+    expect(res.perBatch).toHaveLength(1);
+    expect(res.perBatch[0]!.batchCode).toBe('OK-1');
+  });
+
+  it('computeBatchOverstockFefo: urgentDteDays memakai DTE batch yang benar-benar berisiko (Batch 2)', () => {
+    const now = new Date('2026-12-31T00:00:00Z');
+    const dayMs = 86_400_000;
+    const res = computeBatchOverstockFefo({
+      batches: [
+        {
+          id: 'b1',
+          batchCode: 'BATCH-AMAN',
+          remainingQty: 5000,
+          expiresAt: new Date(now.getTime() + 1 * dayMs),
+          status: 'AVAILABLE',
+        },
+        {
+          id: 'b2',
+          batchCode: 'BATCH-BESAR',
+          remainingQty: 40000,
+          expiresAt: new Date(now.getTime() + 3 * dayMs),
+          status: 'AVAILABLE',
+        },
+      ],
+      avgDailyUsage: 10000,
+      now,
+    });
+
+    expect(res.earliestDteDays).toBe(1);
+    expect(res.urgentDteDays).toBe(3);
+    expect(res.totalSurplusQty).toBe(15000);
+    expect(res.isOverstock).toBe(true);
+    expect(res.perBatch[0]!.atRiskQty).toBe(0);
+    expect(res.perBatch[1]!.atRiskQty).toBe(15000);
   });
 });

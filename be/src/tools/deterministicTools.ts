@@ -1,6 +1,7 @@
 import { humanizeCodes } from '../lib/displayText.js';
 import {
   classifyMenusKasavanaSmith,
+  computeBatchOverstockFefo,
   computeMenuEconomics,
   computeSafeMode2MaxQuota,
   estimateTokens,
@@ -283,26 +284,25 @@ export async function runScanInventoryRadar(
 
   const computeIngStats = (candidate: (typeof ingredients)[number]) => {
     const ingBatches = batches.filter((b) => b.ingredientCode === candidate.code);
-    const usable = ingBatches.filter(
-      (b) => b.status === 'AVAILABLE' && b.remainingQty > 0 && b.expiresAt.getTime() > now.getTime()
-    );
     const blocked = ingBatches.filter(
       (b) => b.status === 'EXPIRED_BLOCKED' || b.expiresAt.getTime() <= now.getTime()
     );
-    const usableStock = usable.reduce((acc, b) => acc + b.remainingQty, 0);
-    const earliestExpiry = usable.sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime())[0]?.expiresAt;
-    const dteDays = earliestExpiry
-      ? Math.max(0, Math.round((earliestExpiry.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)))
-      : 0;
     let totalDailyUsage = 0;
     for (const m of menus) {
       const rec = m.recipes.find((r) => r.ingredientCode === candidate.code);
       if (rec) totalDailyUsage += ((qtyByMenu.get(m.code) ?? 0) / usageDays) * rec.qtyPerServing;
     }
     const avgDailyUsageRounded = Math.round(totalDailyUsage);
-    const doiDays = avgDailyUsageRounded > 0 ? round2(usableStock / avgDailyUsageRounded) : 0;
-    const isOverstock = dteDays > 0 && doiDays > dteDays;
-    const surplusQty = dteDays > 0 ? Math.max(0, Math.round(usableStock - avgDailyUsageRounded * dteDays)) : 0;
+    const fefo = computeBatchOverstockFefo({
+      batches: ingBatches,
+      avgDailyUsage: avgDailyUsageRounded,
+      now,
+    });
+    const usableStock = fefo.usableStock;
+    const doiDays = fefo.doiDays;
+    const isOverstock = fefo.isOverstock;
+    const surplusQty = fefo.totalSurplusQty;
+    const dteDays = fefo.isOverstock ? fefo.urgentDteDays : fefo.earliestDteDays;
     const surplusValueRp = Math.round(surplusQty * candidate.currentUnitCostRp);
     return { ing: candidate, usableStock, blocked, dteDays, avgDailyUsageRounded, doiDays, isOverstock, surplusQty, surplusValueRp };
   };

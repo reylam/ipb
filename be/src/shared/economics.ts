@@ -657,3 +657,116 @@ export function calibrateConversionRate(params: {
     forecastErrorMapePct: round2(mape * 100),
   };
 }
+
+export interface BatchOverstockInput {
+  id?: string;
+  batchCode: string;
+  remainingQty: number;
+  expiresAt: Date;
+  status: string;
+}
+
+export interface BatchOverstockBreakdown {
+  id?: string;
+  batchCode: string;
+  remainingQty: number;
+  expiresAt: Date;
+  dteDays: number;
+  cumulativeQty: number;
+  expectedUsedByExpiry: number;
+  atRiskQty: number;
+  isAtRisk: boolean;
+}
+
+export interface BatchOverstockFefoResult {
+  usableStock: number;
+  doiDays: number;
+  earliestDteDays: number;
+  urgentDteDays: number;
+  totalSurplusQty: number;
+  isOverstock: boolean;
+  perBatch: BatchOverstockBreakdown[];
+}
+
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Evaluates overstock risk cumulatively per batch in FEFO order so a small
+ * near-expiry batch never causes a false alarm against distant-expiry stock.
+ */
+export function computeBatchOverstockFefo(params: {
+  batches: BatchOverstockInput[];
+  avgDailyUsage: number;
+  now?: Date;
+}): BatchOverstockFefoResult {
+  const refNow = params.now ?? new Date();
+  const safeUsage =
+    Number.isFinite(params.avgDailyUsage) && params.avgDailyUsage > 0
+      ? params.avgDailyUsage
+      : 0;
+
+  const usable = params.batches
+    .filter(
+      (b) =>
+        b.status === 'AVAILABLE' &&
+        b.remainingQty > 0 &&
+        b.expiresAt.getTime() > refNow.getTime()
+    )
+    .sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
+
+  const usableStock = usable.reduce((acc, b) => acc + b.remainingQty, 0);
+  const doiDays = safeUsage > 0 ? round2(usableStock / safeUsage) : 0;
+  const earliestDteDays =
+    usable.length > 0
+      ? Math.max(
+          0,
+          Math.round((usable[0]!.expiresAt.getTime() - refNow.getTime()) / MS_PER_DAY)
+        )
+      : 0;
+
+  let cumulativeQty = 0;
+  let cumulativeAtRisk = 0;
+  let urgentDteDays: number | null = null;
+  const perBatch: BatchOverstockBreakdown[] = [];
+
+  for (const b of usable) {
+    cumulativeQty += b.remainingQty;
+    const dteDays = Math.max(
+      0,
+      Math.round((b.expiresAt.getTime() - refNow.getTime()) / MS_PER_DAY)
+    );
+    const expectedUsedByExpiry = safeUsage * dteDays;
+    const atRiskQty = Math.max(
+      0,
+      Math.round(cumulativeQty - expectedUsedByExpiry - cumulativeAtRisk)
+    );
+    const isAtRisk = atRiskQty > 0;
+    if (isAtRisk) {
+      cumulativeAtRisk += atRiskQty;
+      if (urgentDteDays === null) {
+        urgentDteDays = dteDays;
+      }
+    }
+    perBatch.push({
+      id: b.id,
+      batchCode: b.batchCode,
+      remainingQty: b.remainingQty,
+      expiresAt: b.expiresAt,
+      dteDays,
+      cumulativeQty,
+      expectedUsedByExpiry: Math.round(expectedUsedByExpiry),
+      atRiskQty,
+      isAtRisk,
+    });
+  }
+
+  return {
+    usableStock,
+    doiDays,
+    earliestDteDays,
+    urgentDteDays: urgentDteDays ?? earliestDteDays,
+    totalSurplusQty: cumulativeAtRisk,
+    isOverstock: cumulativeAtRisk > 0,
+    perBatch,
+  };
+}

@@ -1,8 +1,8 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
-import { ArrowUpRight, Check, Copy, Download, Loader2, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, Copy, Download, Loader2, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import {
   Card,
   ChoiceChips,
@@ -180,6 +180,9 @@ export default function CatalogPage() {
   const [editingIngId, setEditingIngId] = useState<string | null>(null);
   const [editingIngCost, setEditingIngCost] = useState('');
   const [showAllIngredients, setShowAllIngredients] = useState(false);
+  const [expandedIngIds, setExpandedIngIds] = useState<Record<string, boolean>>({});
+  const toggleIngExpand = (id: string) =>
+    setExpandedIngIds((prev) => ({ ...prev, [id]: !prev[id] }));
 
   // Add batch state
   const [batchIngId, setBatchIngId] = useState('');
@@ -1406,6 +1409,8 @@ export default function CatalogPage() {
   const visibleIngredients = showAllIngredients || q ? filteredIngredients : filteredIngredients.slice(0, INGREDIENT_PREVIEW_ROWS);
   const priorityIngCount = ingredients.filter((i) => i.is_critical).length;
   const blockedItems = wasteSummary?.items ?? [];
+  const wasteByBatchId = new Map(blockedItems.map((item) => [item.batch_id, item]));
+  const nowMs = Date.now();
 
   return (
     <div className="space-y-5">
@@ -1441,102 +1446,247 @@ export default function CatalogPage() {
                   {visibleIngredients.map((ing, idx) => {
                     const status = ingredientStatus(ing);
                     const expiry = earliestExpiry(ing);
+                    const isExpanded = Boolean(expandedIngIds[ing.id]);
+                    const sortedBatches = [...ing.batches].sort(
+                      (a, b) => new Date(a.expires_at).getTime() - new Date(b.expires_at).getTime()
+                    );
+                    const firstUsableBatchId =
+                      sortedBatches.find(
+                        (b) =>
+                          b.status === 'AVAILABLE' &&
+                          b.remaining_qty > 0 &&
+                          new Date(b.expires_at).getTime() > nowMs
+                      )?.id ?? null;
                     return (
-                      <tr key={ing.id} className="group">
-                        <td className={cn('py-[13px] pl-3 pr-2 sm:pr-3', idx > 0 && 'border-t border-n-divider')}>
-                          <span className="block text-[15px] font-bold text-n-navy">{ing.name}</span>
-                          {expiry && <span className="block text-[12px] font-medium tabular-nums text-n-muted sm:hidden">Kedaluwarsa {formatShortDate(expiry)}</span>}
-                          {editingIngId === ing.id ? (
-                            <span className="mt-1 inline-flex items-center gap-1">
-                              <label htmlFor={`cost-${ing.id}`} className="sr-only">
-                                Harga {ing.name}
-                              </label>
-                              <input
-                                id={`cost-${ing.id}`}
-                                type="number"
-                                min="1"
-                                autoFocus
-                                value={editingIngCost}
-                                onChange={(e) => setEditingIngCost(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter')
-                                    updateIngMutation.mutate({ id: ing.id, cost: Math.max(1, Math.round(Number(editingIngCost))) });
-                                  if (e.key === 'Escape') setEditingIngId(null);
-                                }}
-                                className="h-7 w-20 rounded-full border border-n-royal bg-white px-2.5 text-right text-[12px] font-bold tabular-nums outline-none"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => updateIngMutation.mutate({ id: ing.id, cost: Math.max(1, Math.round(Number(editingIngCost))) })}
-                                className="flex h-7 w-7 items-center justify-center rounded-full bg-n-royal text-white"
-                                aria-label="Simpan harga"
-                              >
-                                <Check className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingIngId(null)}
-                                className="flex h-7 w-7 items-center justify-center rounded-full bg-n-soft text-n-royal"
-                                aria-label="Batal ubah harga"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            </span>
-                          ) : (
-                            <span className="mt-0.5 flex items-center gap-2 text-[12px] font-medium text-n-faint">
+                      <Fragment key={ing.id}>
+                        <tr className="group">
+                          <td className={cn('py-[13px] pl-3 pr-2 sm:pr-3', idx > 0 && 'border-t border-n-divider')}>
+                            <button
+                              type="button"
+                              onClick={() => toggleIngExpand(ing.id)}
+                              aria-expanded={isExpanded}
+                              className="flex flex-wrap items-center gap-2 text-left transition-colors hover:text-n-royal focus:outline-none"
+                            >
+                              <span className="text-[15px] font-bold text-n-navy group-hover:text-n-royal">{ing.name}</span>
+                              <span className="inline-flex items-center gap-1 rounded-full bg-n-soft px-2 py-0.5 text-[11px] font-bold tabular-nums text-n-royal">
+                                {ing.batches.length} batch
+                                <ChevronDown
+                                  className={cn(
+                                    'h-3 w-3 transition-transform ease-out',
+                                    isExpanded && 'rotate-180'
+                                  )}
+                                  style={{ transitionDuration: '250ms' }}
+                                />
+                              </span>
+                            </button>
+                            {expiry && <span className="block text-[12px] font-medium tabular-nums text-n-muted sm:hidden">Kedaluwarsa {formatShortDate(expiry)}</span>}
+                            {editingIngId === ing.id ? (
+                              <span className="mt-1 inline-flex items-center gap-1">
+                                <label htmlFor={`cost-${ing.id}`} className="sr-only">
+                                  Harga {ing.name}
+                                </label>
+                                <input
+                                  id={`cost-${ing.id}`}
+                                  type="number"
+                                  min="1"
+                                  autoFocus
+                                  value={editingIngCost}
+                                  onChange={(e) => setEditingIngCost(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter')
+                                      updateIngMutation.mutate({ id: ing.id, cost: Math.max(1, Math.round(Number(editingIngCost))) });
+                                    if (e.key === 'Escape') setEditingIngId(null);
+                                  }}
+                                  className="h-7 w-20 rounded-full border border-n-royal bg-white px-2.5 text-right text-[12px] font-bold tabular-nums outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => updateIngMutation.mutate({ id: ing.id, cost: Math.max(1, Math.round(Number(editingIngCost))) })}
+                                  className="flex h-7 w-7 items-center justify-center rounded-full bg-n-royal text-white"
+                                  aria-label="Simpan harga"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingIngId(null)}
+                                  className="flex h-7 w-7 items-center justify-center rounded-full bg-n-soft text-n-royal"
+                                  aria-label="Batal ubah harga"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </span>
+                            ) : (
+                              <span className="mt-0.5 flex items-center gap-2 text-[12px] font-medium text-n-faint">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingIngId(ing.id);
+                                    setEditingIngCost(String(ing.current_unit_cost_rp));
+                                  }}
+                                  className="tabular-nums hover:text-n-royal hover:underline"
+                                  title="Ubah harga bahan"
+                                >
+                                  {formatRp(ing.current_unit_cost_rp)}/{ing.unit}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteIngMutation.mutate(ing.id)}
+                                  className="opacity-0 transition-opacity hover:text-n-danger focus:opacity-100 group-hover:opacity-100"
+                                  aria-label={`Hapus ${ing.name}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </span>
+                            )}
+                          </td>
+                          <td className={cn('hidden py-[13px] text-[15px] font-medium tabular-nums text-n-muted sm:table-cell', idx > 0 && 'border-t border-n-divider')}>
+                            {expiry ? formatShortDate(expiry) : '·'}
+                          </td>
+                          <td
+                            className={cn(
+                              'py-[13px] text-[15px] font-medium tabular-nums',
+                              ing.usable_qty <= 0 ? 'text-n-muted' : 'text-n-navy',
+                              idx > 0 && 'border-t border-n-divider'
+                            )}
+                          >
+                            {ing.batches.length > 0 ? formatQty(ing.usable_qty, ing.unit) : '·'}
+                          </td>
+                          <td className={cn('py-[13px] pr-1 text-center', idx > 0 && 'border-t border-n-divider')}>
+                            {status.action ? (
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setEditingIngId(ing.id);
-                                  setEditingIngCost(String(ing.current_unit_cost_rp));
+                                  setBatchIngId(ing.id);
+                                  scrollToId('tambah-batch');
                                 }}
-                                className="tabular-nums hover:text-n-royal hover:underline"
-                                title="Ubah harga bahan"
+                                className={cn('inline-flex h-[30px] items-center whitespace-nowrap sm:min-w-[96px] justify-center rounded-full px-4 text-[13px] font-bold', status.cls)}
                               >
-                                {formatRp(ing.current_unit_cost_rp)}/{ing.unit}
+                                {status.label}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => deleteIngMutation.mutate(ing.id)}
-                                className="opacity-0 transition-opacity hover:text-n-danger focus:opacity-100 group-hover:opacity-100"
-                                aria-label={`Hapus ${ing.name}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </span>
-                          )}
-                        </td>
-                        <td className={cn('hidden py-[13px] text-[15px] font-medium tabular-nums text-n-muted sm:table-cell', idx > 0 && 'border-t border-n-divider')}>
-                          {expiry ? formatShortDate(expiry) : '·'}
-                        </td>
-                        <td
-                          className={cn(
-                            'py-[13px] text-[15px] font-medium tabular-nums',
-                            ing.usable_qty <= 0 ? 'text-n-muted' : 'text-n-navy',
-                            idx > 0 && 'border-t border-n-divider'
-                          )}
-                        >
-                          {ing.batches.length > 0 ? formatQty(ing.usable_qty, ing.unit) : '·'}
-                        </td>
-                        <td className={cn('py-[13px] pr-1 text-center', idx > 0 && 'border-t border-n-divider')}>
-                          {status.action ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setBatchIngId(ing.id);
-                                scrollToId('tambah-batch');
-                              }}
-                              className={cn('inline-flex h-[30px] items-center whitespace-nowrap sm:min-w-[96px] justify-center rounded-full px-4 text-[13px] font-bold', status.cls)}
+                            ) : (
+                              <span className={cn('inline-flex h-[30px] items-center whitespace-nowrap sm:min-w-[96px] justify-center rounded-full px-4 text-[13px] font-bold', status.cls)}>
+                                {status.label}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td colSpan={4} className="p-0">
+                            <div
+                              className={cn(
+                                'grid transition-all ease-out',
+                                isExpanded ? 'grid-rows-[1fr] opacity-100' : 'pointer-events-none grid-rows-[0fr] opacity-0'
+                              )}
+                              style={{ transitionDuration: '250ms' }}
+                              aria-hidden={!isExpanded}
                             >
-                              {status.label}
-                            </button>
-                          ) : (
-                            <span className={cn('inline-flex h-[30px] items-center whitespace-nowrap sm:min-w-[96px] justify-center rounded-full px-4 text-[13px] font-bold', status.cls)}>
-                              {status.label}
-                            </span>
-                          )}
-                        </td>
-                      </tr>
+                              <div className="overflow-hidden">
+                                <div className="px-3 pb-4 pt-1">
+                                  <div className="rounded-tile border border-n-line bg-n-cream p-4">
+                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-[13px] font-bold text-n-navy">
+                                          Rincian batch {ing.name}
+                                        </span>
+                                        <span className="rounded-full border border-n-line bg-white px-2.5 py-0.5 text-[11px] font-semibold text-n-muted">
+                                          Urutan FEFO
+                                        </span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        tabIndex={isExpanded ? 0 : -1}
+                                        onClick={() => {
+                                          setBatchIngId(ing.id);
+                                          scrollToId('tambah-batch');
+                                        }}
+                                        className="inline-flex h-7 items-center rounded-full border border-n-line bg-white px-3 text-[12px] font-bold text-n-royal transition-colors hover:bg-n-soft"
+                                      >
+                                        + Tambah batch
+                                      </button>
+                                    </div>
+                                    {sortedBatches.length === 0 ? (
+                                      <p className="rounded-field border border-n-line bg-white px-4 py-3 text-[13px] font-medium text-n-muted">
+                                        Belum ada batch tercatat untuk bahan ini.
+                                      </p>
+                                    ) : (
+                                      <div className="space-y-2.5">
+                                        {sortedBatches.map((b, bIdx) => {
+                                          const expMs = new Date(b.expires_at).getTime();
+                                          const rawDte = Math.round((expMs - nowMs) / 86_400_000);
+                                          const isExpiredOrBlocked =
+                                            b.status === 'EXPIRED_BLOCKED' || expMs <= nowMs;
+                                          const isFefoFirst = !isExpiredOrBlocked && b.id === firstUsableBatchId;
+                                          const dteText =
+                                            rawDte < 0
+                                              ? `Lewat ${Math.abs(rawDte)} hari`
+                                              : rawDte === 0
+                                                ? 'Hari ini'
+                                                : `Sisa ${rawDte} hari`;
+                                          const batchWaste = wasteByBatchId.get(b.id);
+                                          let batchStatusLabel = 'Aman';
+                                          let batchStatusCls = 'bg-n-success-bg text-n-success';
+                                          if (isExpiredOrBlocked) {
+                                            batchStatusLabel = 'Kedaluwarsa / Diblokir';
+                                            batchStatusCls = 'bg-n-danger-bg text-n-danger';
+                                          } else if (b.remaining_qty <= 0) {
+                                            batchStatusLabel = 'Habis';
+                                            batchStatusCls = 'border border-n-line bg-white text-n-muted';
+                                          } else if (isFefoFirst) {
+                                            batchStatusLabel = 'Dipakai lebih dulu (FEFO)';
+                                            batchStatusCls = 'bg-n-soft text-n-royal';
+                                          }
+                                          return (
+                                            <div
+                                              key={b.id}
+                                              className="flex flex-col gap-2.5 rounded-field border border-n-line bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                                            >
+                                              <div className="min-w-0">
+                                                <p className="text-[13px] font-bold text-n-navy">
+                                                  Batch #{bIdx + 1} · {b.batch_code}
+                                                </p>
+                                                <p className="mt-0.5 text-[12px] font-medium tabular-nums text-n-muted">
+                                                  Sisa {formatQty(b.remaining_qty, ing.unit)} · {formatShortDate(b.expires_at)} · {dteText}
+                                                </p>
+                                              </div>
+                                              <div className="flex flex-wrap items-center gap-2">
+                                                <span className={cn('inline-flex h-7 items-center whitespace-nowrap rounded-full px-3 text-[12px] font-bold', batchStatusCls)}>
+                                                  {batchStatusLabel}
+                                                </span>
+                                                {isExpiredOrBlocked && (
+                                                  <select
+                                                    aria-label={`Catat penyebab waste ${b.batch_code}`}
+                                                    tabIndex={isExpanded ? 0 : -1}
+                                                    value={batchWaste?.reason ?? ''}
+                                                    disabled={logWasteMutation.isPending}
+                                                    onChange={(e) => {
+                                                      const val = e.target.value as WasteReasonCode;
+                                                      if (!val) return;
+                                                      logWasteMutation.mutate({ batchId: b.id, reason: val });
+                                                    }}
+                                                    className="h-7 rounded-full border-0 bg-n-soft px-3 text-[12px] font-bold text-n-royal outline-none focus:ring-2 focus:ring-n-royal/30"
+                                                  >
+                                                    <option value="">Catat waste</option>
+                                                    {WASTE_REASON_OPTIONS.map((opt) => (
+                                                      <option key={opt.value} value={opt.value}>
+                                                        {opt.label}
+                                                      </option>
+                                                    ))}
+                                                  </select>
+                                                )}
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      </Fragment>
                     );
                   })}
                 </tbody>

@@ -1,5 +1,6 @@
 import {
   classifyMenusKasavanaSmith,
+  computeBatchOverstockFefo,
   computeMenuEconomics,
   round2,
   type AnomalyItem,
@@ -96,14 +97,6 @@ export async function detectStoreAnomalies(
 
   for (const ing of ingredients.filter((i) => i.isCritical)) {
     const ingBatches = batches.filter((b) => b.ingredientCode === ing.code);
-    const usable = ingBatches.filter(
-      (b) => b.status === 'AVAILABLE' && b.remainingQty > 0 && b.expiresAt.getTime() > now.getTime()
-    );
-    const usableQty = usable.reduce((acc, b) => acc + b.remainingQty, 0);
-    const earliest = usable.sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime())[0];
-    const dteDays = earliest
-      ? Math.max(0, Math.round((earliest.expiresAt.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)))
-      : 0;
 
     let dailyUsage = 0;
     for (const m of menus) {
@@ -112,9 +105,16 @@ export async function detectStoreAnomalies(
         dailyUsage += ((qtyByMenu.get(m.code) ?? 0) / daySpan) * rec.qtyPerServing;
       }
     }
-    const doiDays = dailyUsage > 0 ? round2(usableQty / dailyUsage) : 0;
-    if (dteDays > 0 && doiDays > dteDays) {
-      const surplusQty = Math.max(0, Math.round(usableQty - dailyUsage * dteDays));
+    const fefo = computeBatchOverstockFefo({
+      batches: ingBatches,
+      avgDailyUsage: dailyUsage,
+      now,
+    });
+    const usableQty = fefo.usableStock;
+    const doiDays = fefo.doiDays;
+    const dteDays = fefo.isOverstock ? fefo.urgentDteDays : fefo.earliestDteDays;
+    if (fefo.isOverstock && dteDays > 0 && dailyUsage > 0) {
+      const surplusQty = fefo.totalSurplusQty;
       const surplusVal = ing.unit === 'ml' ? round2(surplusQty / 1000) : surplusQty;
       const unitLabel = ing.unit === 'ml' ? 'L' : ing.unit;
       const usableLabel = ing.unit === 'ml' ? `${round2(usableQty / 1000)} L` : `${Math.round(usableQty)} ${ing.unit}`;
