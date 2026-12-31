@@ -1,23 +1,26 @@
 # NALARIS
 
-**Autonomous Merchandising, Inventory & Profit Strategist Agent untuk UMKM F&B**
+**Agentic Profit Optimization System untuk UMKM F&B**
 
 > **Tech League 2026 | GDG on Campus IPB University** (Cabang *Software Development*)  
 > Tema: *"Agentic Era: Human-AI Collaboration in the Digital Economy"*
 
-**NALARIS** membantu pemilik kedai kopi, bakery, resto kasual, maupun usaha F&B kustom menjaga margin dan menekan *food waste* bahan baku cepat basi secara otonom, bukan sekadar chatbot, melainkan agen analitik terverifikasi yang menjalankan investigasi deterministik, menyajikan proyeksi skenario laba, meminta persetujuan pemilik (*Human-in-the-Loop*), dan langsung menerapkan promo serta *smart upsell* ke halaman toko publik (`/toko/:slug`) dengan pemotongan stok **FEFO** (*First Expired, First Out*) secara atomik.
+**NALARIS** membantu pemilik usaha F&B independen (kedai kopi, bakery, resto kasual, beverage bar, maupun usaha kustom) mencegah *silent profit leakage* akibat kenaikan biaya bahan, salah promo pada menu penarik pelanggan, dan bahan cepat basi. Seluruh alur berjalan dalam 4 kapabilitas utama (**Investigasi -> Strategi -> Eksekusi -> Evaluasi**) dengan pemisahan tegas: LLM mengorkestrasi investigasi secara adaptif, mesin deterministik TypeScript menghitung seluruh angka, dan pemilik memegang persetujuan akhir (*Human-in-the-Loop*) melalui web maupun Telegram sebelum aturan aktif di `/toko/:slug`.
 
 ---
 
-## Key Features
+## Key Features (4 Main Features)
 
-- **Multi-Tenant UMKM F&B & Onboarding dari Nol**: Pemilik mendaftar usaha (*Coffee Shop*, *Bakery & Pastry*, *Fast Casual*, *Beverage Bar*, *Custom*) mulai dari 0 menu/bahan dengan isolasi data per toko di Supabase, plus **Masuk Cepat 1-Klik** di `/login` untuk 2 akun siap pakai.
-- **Hybrid Local Quantitative ML Engine (`Rp0` Biaya LLM)** : 4 model kuantitatif lokal di `be/src/shared` (`< 5 ms`): **Holt-Winters Demand Forecasting 7 Hari**, **Z-Score + MAD Anomaly Detector**, **Market Basket Association Mining (Lift)**, dan **Log-Linear Price Elasticity What-If Simulator** (*Direct / GoFood / GrabFood / ShopeeFood*). Kalkulasi What-If juga berjalan instan (`< 1 ms`) di client-side (`fe/src/lib/whatIfEngine.ts`).
-- **Multi-Agent Profit & Inventory Strategist + 6 Guardrail Critic Self-Correction** : Agen utama memanggil **7 deterministic tools** (termasuk `draft_restock_order` PO restok) via Gemini `ai.models.generateContent` (`resolveGeminiModel()` default `gemini-4-hydrogen`), mendukung **Audit Otomatis Toko (`FULL_STORE_AUDIT`)**, lalu diaudit oleh **Finance & Risk Critic Agent** lokal terhadap **6 guardrail keras** (termasuk **Perlindungan Stok Bahan Menu Prioritas** `SHARED_INGREDIENT_PROTECTION`) sebelum masuk ke **Gerbang HITL**.
-- **Expired Stock & Waste Root-Cause Analysis + Multi-Channel Margin Safety** : Batch kedaluwarsa otomatis dikunci dari stok layak pakai, dihitung kerugiannya, dan dapat dicatat penyebabnya (`PATCH /api/catalog/batches/:id/waste`) dengan saran pencegahan. Di gerbang HITL, indikator **Channel Margin Safety** memverifikasi keamanan margin promo lintas 4 kanal (`Direct / Web`, `ShopeeFood`, `GoFood`, `GrabFood`).
-- **Agen R&D Produk & Tren Pasar (`/rnd`)**: Menampilkan tren F&B terkini, merancang 3 konsep produk baru lengkap resep (BOM) & kalkulasi HPP/margin deterministik berbasis stok toko (atau dari 0 untuk toko baru), dan menerapkannya 1-klik ke katalog.
-- **Impor Bahan Baku Excel (`.xlsx`) & Google Sheets + Impor CSV POS**: Unggah `.xlsx`/`.csv` atau tempel tautan Google Sheets publik, edit dulu di tabel pratinjau, lalu simpan massal ke katalog; dukung pula unggah ekspor CSV transaksi POS.
-- **Operasional Live, Halaman Toko `/toko/:slug` (FEFO + QR Code), Webhook & Laporan PDF**: Kontrol *Pause/Aktifkan* promo & upsell aktif, riwayat struk real-time, pemotongan stok **FEFO** atomik saat checkout, **QR Code toko siap unduh**, pengiriman **Webhook HTTPS eksternal** (Discord/Slack/n8n) pasca-Approve, serta **Ekspor Laporan Eksekutif PDF**.
+1. **Investigasi Proaktif & Adaptif**: Watchdog anomali, radar stok **FEFO kumulatif multi-batch** (`computeBatchOverstockFefo`, mencegah *false alarm* dari batch kecil dekat kedaluwarsa), pengecekan terjadwal (`POST /api/agent/sweep` & Vercel Cron `/api/cron/agent-sweep`), serta **Audit Toko Terbatas (`FULL_STORE_AUDIT`)** yang memprioritaskan kebocoran margin sebelum surplus stok dan mengembalikan status baca-saja (`NO_ACTION`) saat toko sehat.
+2. **Perencanaan & Optimasi Strategi**: 7 deterministic tools via Gemini `ai.models.generateContent` (`resolveGeminiModel()` default `gemini-4-hydrogen`, rotasi fallback + cooldown 429), ranking kandidat upsell berdasarkan **estimasi laba bersih tertinggi**, pembatasan kuota otomatis menu `PRE_BATCHED` terhadap permintaan harian, **Local Finance & Risk Critic Agent** (6 guardrail keras termasuk `SHARED_INGREDIENT_PROTECTION`), draf PO restok berbasis **Auto-Tuned Holt 7 Hari**, **What-If Simulator** multikanal, serta modul **R&D Menu Baru (`/rnd`)**.
+3. **Eksekusi Terkendali Manusia (HITL Web & Telegram)**: Persetujuan, perubahan kuota (`MODIFY_APPROVE` sekaligus menghitung ulang proyeksi), atau penolakan dengan *re-plan* di web maupun bot Telegram. Dilengkapi guard server-side fail-closed (`NO_ACTIONABLE_PLAN`, `STALE_PLAN_STOCK_EXPIRED`, `STALE_PLAN_NO_SURPLUS`, `QUOTA_EXCEEDS_SAFE_SURPLUS`), klaim atomik anti-keputusan ganda, checkout FEFO atomik di `/toko/:slug`, QR Code toko, serta webhook HTTPS dengan proteksi SSRF.
+4. **Evaluasi Transaksi Nyata & Umpan Balik**: Evaluasi pasca-persetujuan hingga Hari+3 dibanding baseline 7 hari sebelumnya langsung dari struk nyata (status jujur `NO_DATA` bila belum ada transaksi), memori penolakan pemilik lintas siklus, **kalibrasi konversi bertahap** (`calibrateConversionRate`, aktif saat sampel historis mencapai `>= 5` pesanan menu jangkar dengan bobot `min(0.6, n/20)`), serta ekspor laporan PDF eksekutif.
+
+### Infrastruktur Operasional Pendukung
+
+- **Multi-Tenant UMKM F&B & Onboarding dari Nol**: Pendaftaran usaha baru mulai dari 0 menu/bahan dengan isolasi data per `storeId`, serta 2 akun toko contoh siap pakai di `/login` (data sintetis).
+- **Impor Bahan & Transaksi POS Indonesia**: Unggah `.xlsx`/`.csv` bahan baku atau tautan Google Sheets publik, serta preset auto-mapping CSV kasir (**Moka, Majoo, Qasir, Olsera, Standar Nalaris**) lewat web maupun chat Telegram.
+- **Expired Stock & Waste Root-Cause**: Rincian per batch expandable terurut FEFO di `/catalog` dengan pencatatan penyebab waste (`OVER_ORDERING`, `LOW_TRAFFIC`, `STORAGE_ISSUE`, `SUPPLIER_DEFECT`, `OVER_PREP`).
 
 ---
 
@@ -150,7 +153,15 @@ Masing-masing folder sudah mandiri dan dilengkapi `vercel.json`:
 4. Buka **Strategi AI** (`/agent`) lewat tombol **Investigasi** atau kalimat natural (mis. *"Harga susu naik jadi Rp24.000/L"*), periksa ringkasan rekomendasi, keamanan margin per kanal, dan proyeksi 3 skenario. Panel **Jejak Analisis**, **Kandidat Ditolak**, dan **Draf PO Restok** bisa dibuka bila perlu.
 5. Lakukan **Cek Stok Fisik 1 Menit**, sesuaikan kuota harian jika perlu, lalu klik **Setujui & Terapkan** (atau **Tolak** dengan alasan untuk memicu *re-plan* otomatis).
 6. Klik **Buka Halaman Toko** (`/toko/<slug>`) dari sidebar, tambahkan menu utama ke keranjang, terima penawaran **Smart Upsell**, lalu selesaikan checkout, kuota langsung berkurang secara atomik dan stok bahan baku terpotong mengikuti urutan FEFO.
-7. Tinjau dampak ilustratifnya di **Operasional & Evaluasi**, sub-tab **Evaluasi Promo** (`/evaluations`).
+7. Tinjau evaluasi berbasis transaksi nyata (dibanding baseline 7 hari sebelumnya, dengan status jujur `NO_DATA` bila belum ada transaksi) di **Operasional & Evaluasi**, sub-tab **Evaluasi Promo** (`/evaluations`).
+
+### Known Limits & Scope Boundaries
+
+- **Draf PO Restok bersifat *draft-only*:** Sistem menyusun estimasi jumlah dan modal belanja di bawah umur simpan, tidak mengirim pesanan otomatis ke supplier.
+- **Revisi harga & promo aplikasi ojol bersifat *manual*:** Sistem menyediakan analisis keamanan margin 4 kanal (`Direct`, `ShopeeFood`, `GoFood`, `GrabFood`), namun perubahan harga di POS eksternal/ojol tetap dilakukan pemilik.
+- **Penjadwal proaktif:** Konfigurasi `be/vercel.json` menjadwalkan `/api/cron/agent-sweep` 1 kali per hari (`0 0 * * *`).
+- **Operasi multi-outlet:** Skema database bersifat multi-tenant (isolasi per `storeId`), tetapi satu sesi login saat ini mengikat satu toko aktif (belum dasbor konsolidasi lintas cabang).
+- **Optimasi strategi:** Rekomendasi memakai *constrained filtering*, perankingan laba bersih, dan 3 skenario konversi (bukan formal *multi-objective mathematical solver*).
 
 ### Contoh Panggilan API Publik
 

@@ -433,6 +433,9 @@ function DetailAccordion({
               <h3 className="text-[16px] font-bold text-n-navy">
                 Jejak Analisis ({run.trace.length} langkah)
               </h3>
+              <p className="mt-1 text-[12px] font-medium text-n-muted">
+                Sumber orkestrasi: {run.used_fallback ? 'Mesin deterministik lokal' : 'Orkestrasi Gemini'} · {run.tokens.tool_output_tokens.toLocaleString('id-ID')} token tool
+              </p>
               <TraceList trace={run.trace} numbered="padded" />
             </div>
 
@@ -1573,6 +1576,11 @@ export default function AgentHitlPage() {
                 ? `Asumsi tingkat konversi pembeli ${anchorMenuName.toLowerCase()} (laba bersih dibanding tanpa promo).`
                 : 'Perbandingan estimasi laba bersih per tingkat konversi.'}
             </p>
+            {projection.mode === 'MODE_2_OVERSTOCK' && projection.calibration?.applied && (
+              <p className="mt-2 rounded-field bg-n-soft px-3 py-2 text-[12px] font-medium text-n-royal">
+                {projection.calibration.note}
+              </p>
+            )}
             <div className="mt-5 space-y-4">
               {(() => {
                 const maxPct = Math.max(1, ...projection.scenarios.map((s) => s.conversionRatePct));

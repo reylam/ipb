@@ -5,35 +5,35 @@ import { useAuth } from '@/context/AuthContext';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
-  { id: 'platform', label: 'Platform' },
-  { id: 'simulator', label: 'Profit simulator' },
-  { id: 'how-it-works', label: 'How it works' },
+  { id: 'platform', label: 'Kapabilitas' },
+  { id: 'simulator', label: 'Simulasi dampak' },
+  { id: 'how-it-works', label: 'Cara kerja' },
 ] as const;
 
 type FooterLink = { label: string; section: string } | { label: string; to: string };
 
 const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
   {
-    title: 'Platform',
+    title: 'Kapabilitas',
     links: [
-      { label: 'Track every batch', section: 'platform' },
-      { label: 'Find the right pairing', section: 'platform' },
-      { label: 'Protect your margin', section: 'platform' },
+      { label: 'Investigasi proaktif', section: 'platform' },
+      { label: 'Perencanaan strategi', section: 'platform' },
+      { label: 'Eksekusi terkendali', section: 'platform' },
+      { label: 'Evaluasi & umpan balik', section: 'platform' },
     ],
   },
   {
-    title: 'Workflows',
+    title: 'Siklus Agen',
     links: [
-      { label: 'Profit simulator', section: 'simulator' },
-      { label: 'How it works', section: 'how-it-works' },
-      { label: 'Publish on your terms', section: 'platform' },
+      { label: 'Simulasi dampak', section: 'simulator' },
+      { label: 'Cara kerja', section: 'how-it-works' },
     ],
   },
   {
-    title: 'Workspace',
+    title: 'Ruang Kerja',
     links: [
-      { label: 'Sign in', to: '/login' },
-      { label: 'Create store account', to: '/register' },
+      { label: 'Masuk', to: '/login' },
+      { label: 'Buat akun toko', to: '/register' },
       { label: 'Kopi Ruang Rasa', to: '/toko/kopi-ruang-rasa' },
       { label: 'Roti Wangi Bakery', to: '/toko/roti-wangi-bakery' },
     ],
@@ -42,9 +42,9 @@ const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
 
 /** Lencana yang mengambang di atas wordmark footer dan menghindar saat didekati kursor. */
 const NUDGE_PIECES = [
-  { id: 'fefo', label: 'FEFO Sync', icon: ShieldCheck, left: '18%', top: '24%', rotate: -7, accent: 'bg-white text-n-royal' },
-  { id: 'margin', label: 'Margin +18%', icon: TrendingUp, left: '50%', top: '54%', rotate: -3, accent: 'bg-n-mint text-n-navy' },
-  { id: 'qr', label: 'QR Storefront', icon: QrCode, left: '82%', top: '26%', rotate: 6, accent: 'bg-n-soft text-n-royal' },
+  { id: 'fefo', label: 'Sinkronisasi FEFO', icon: ShieldCheck, left: '18%', top: '24%', rotate: -7, accent: 'bg-white text-n-royal' },
+  { id: 'margin', label: '6 Pagar Keamanan', icon: TrendingUp, left: '50%', top: '54%', rotate: -3, accent: 'bg-n-mint text-n-navy' },
+  { id: 'qr', label: 'Toko QR', icon: QrCode, left: '82%', top: '26%', rotate: 6, accent: 'bg-n-soft text-n-royal' },
 ] as const;
 
 function scrollToSection(id: string) {
@@ -167,16 +167,16 @@ export default function PublicLayout() {
                     isScrolled ? 'hover:bg-white/10' : 'hover:bg-n-soft hover:text-n-royal'
                   )}
                 >
-                  Sign in
+                  Masuk
                 </Link>
                 <Link
-                  to="/register"
+                  to="/login"
                   className={cn(
                     'inline-flex h-11 items-center rounded-full px-5 text-[14px] font-bold transition-colors sm:h-12 sm:px-10 sm:text-[15px]',
                     isScrolled ? 'bg-white text-n-royal hover:bg-n-soft' : 'bg-n-royal text-white hover:bg-n-royal-hover'
                   )}
                 >
-                  Get started
+                  Coba AI Agent
                 </Link>
               </>
             )}
@@ -220,19 +220,19 @@ export default function PublicLayout() {
             </div>
 
             <div className="lg:col-span-5 lg:pl-6">
-              <p className="text-[20px] font-medium leading-tight tracking-[-0.02em] sm:text-[22px]">Ready for your next batch?</p>
+              <p className="text-[20px] font-medium leading-tight tracking-[-0.02em] sm:text-[22px]">Siap menjaga laba bisnis Anda?</p>
               {signedIn ? (
                 <Link
                   to="/dashboard"
                   className="mt-3.5 inline-flex h-11 items-center gap-2 rounded-full bg-white px-7 text-[14px] font-bold text-n-royal transition-colors hover:bg-n-soft"
                 >
-                  Open workspace
+                  Buka ruang kerja
                   <ArrowUpRight className="h-4 w-4" />
                 </Link>
               ) : (
                 <form onSubmit={handleFooterSubmit} className="mt-3.5 flex flex-col gap-2.5 sm:flex-row">
                   <label htmlFor="footer-email" className="sr-only">
-                    Work email
+                    Email usaha
                   </label>
                   <input
                     id="footer-email"
@@ -240,19 +240,19 @@ export default function PublicLayout() {
                     type="email"
                     value={footerEmail}
                     onChange={(e) => setFooterEmail(e.target.value)}
-                    placeholder="you@yourstore.com"
+                    placeholder="anda@usahaanda.com"
                     className="h-11 w-full min-w-0 shrink-0 rounded-full border border-white/30 bg-white/10 px-4 text-[14px] text-white outline-none transition-colors placeholder:text-n-mist focus:border-white sm:w-auto sm:flex-1"
                   />
                   <button
                     type="submit"
                     className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-white px-6 text-[14px] font-bold text-n-royal transition-colors hover:bg-n-soft"
                   >
-                    Get started
+                    Mulai gratis
                     <ArrowUpRight className="h-4 w-4" />
                   </button>
                 </form>
               )}
-              <p className="mt-2.5 text-[12.5px] text-n-mist">Start from zero SKUs or import your stock sheet in minutes.</p>
+              <p className="mt-2.5 text-[12.5px] text-n-mist">Mulai dari 0 menu atau impor data stok dalam beberapa menit.</p>
             </div>
           </div>
 
@@ -296,15 +296,15 @@ export default function PublicLayout() {
           <div className="flex flex-col items-center justify-between gap-3 border-t border-white/15 pt-4 text-[12.5px] text-n-cloud sm:flex-row">
             <p className="text-center sm:text-left">© 2026 Nalaris · Tech League 2026 · GDG on Campus IPB University</p>
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
-              <span>FEFO stock sync</span>
+              <span>Sinkronisasi stok FEFO</span>
               <span aria-hidden="true">·</span>
-              <span>Owner approved</span>
+              <span>Persetujuan pemilik</span>
               <button
                 type="button"
                 onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
                 className="inline-flex items-center gap-1.5 font-bold text-white hover:underline sm:ml-2"
               >
-                Back to top
+                Ke atas
                 <ArrowUp className="h-4 w-4" />
               </button>
             </div>

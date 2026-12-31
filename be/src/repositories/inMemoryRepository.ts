@@ -1,7 +1,9 @@
 import {
   computeFefoDeductionPlan,
   computeMenuHppRp,
+  recalculateMode2ProjectionForQuota,
   SALES_CHANNEL_COMMISSIONS,
+  validateHitlApprovalExecution,
   type AgentMode,
   type AgentRunStatus,
   type AgentTraceStep,
@@ -1014,14 +1016,12 @@ export class InMemoryStoreRepository implements StoreRepository {
       return { ...stored };
     }
 
-    if (
-      run.mode === 'MODE_2_OVERSTOCK' &&
-      input.physicalStockConfirmed !== undefined
-    ) {
-      const targetCode = stored.targetIngredientCode ?? 'ING-01';
-      const targetIng = b.ingredients.find((i) => i.code === targetCode);
-      const divisor =
-        targetIng && (targetIng.unit === 'ml' || targetIng.unit === 'g') ? 1000 : 1;
+    const targetCode = stored.targetIngredientCode ?? 'ING-01';
+    const targetIng = b.ingredients.find((i) => i.code === targetCode);
+    const divisor =
+      targetIng && (targetIng.unit === 'ml' || targetIng.unit === 'g') ? 1000 : 1;
+    let avgDailyUsageBase = 0;
+    if (run.mode === 'MODE_2_OVERSTOCK') {
       let dailyQty = 0;
       const recipeMap = new Map<string, number>();
       for (const m of b.menus) {
@@ -1043,16 +1043,43 @@ export class InMemoryStoreRepository implements StoreRepository {
         b.orders.length > 0 && Number.isFinite(minTs) && Number.isFinite(maxTs)
           ? Math.max(1, Math.round((maxTs - minTs) / 86_400_000) + 1)
           : 60;
-      const targetDailyLarge = dailyQty / daySpan / divisor;
+      avgDailyUsageBase = dailyQty / daySpan;
+      const targetDailyLarge = avgDailyUsageBase / divisor;
       if (
-        input.physicalStockConfirmed <= 0 ||
-        (targetDailyLarge > 0 && input.physicalStockConfirmed <= targetDailyLarge)
+        input.physicalStockConfirmed !== undefined &&
+        (input.physicalStockConfirmed <= 0 ||
+          (targetDailyLarge > 0 && input.physicalStockConfirmed <= targetDailyLarge))
       ) {
         throw new StoreConflictError(
           'INSUFFICIENT_PHYSICAL_STOCK',
           'Stok fisik yang dikonfirmasi tidak mencukupi untuk promo overstock (DOI <= DTE). Batalkan atau jalankan ulang agen dengan stok aktual.'
         );
       }
+    }
+
+    const firstUpsellCode = stored.proposedPayload.upsellActions?.[0]?.upsellMenuCode;
+    const upsellMenu = firstUpsellCode
+      ? b.menus.find((m) => m.code === firstUpsellCode)
+      : undefined;
+    const upsellQtyPerServing = upsellMenu?.recipes.find(
+      (r) => r.ingredientCode === targetCode
+    )?.qtyPerServing;
+
+    const validation = validateHitlApprovalExecution({
+      mode: run.mode,
+      decision: input.decision,
+      hasPromoAction: Boolean(stored.proposedPayload.promoAction),
+      hasUpsellActions: (stored.proposedPayload.upsellActions?.length ?? 0) > 0,
+      modifiedMaxQuota: input.modifiedMaxQuota,
+      targetBatches:
+        run.mode === 'MODE_2_OVERSTOCK' && targetIng
+          ? b.batches.filter((bat) => bat.ingredientCode === targetCode)
+          : undefined,
+      avgDailyUsage: avgDailyUsageBase,
+      upsellQtyPerServing,
+    });
+    if (!validation.ok) {
+      throw new StoreConflictError(validation.code, validation.message);
     }
 
     const stagedPromos = b.promoRules.filter(
@@ -1082,6 +1109,18 @@ export class InMemoryStoreRepository implements StoreRepository {
         su.maxQuota = input.modifiedMaxQuota;
       }
       su.status = 'ACTIVE';
+    }
+
+    if (
+      input.decision === 'MODIFY_APPROVE' &&
+      input.modifiedMaxQuota !== undefined &&
+      stored.projection.mode === 'MODE_2_OVERSTOCK'
+    ) {
+      stored.projection = recalculateMode2ProjectionForQuota(
+        stored.projection,
+        input.modifiedMaxQuota,
+        upsellQtyPerServing
+      );
     }
 
     stored.status =

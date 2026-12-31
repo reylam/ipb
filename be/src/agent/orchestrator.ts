@@ -1076,16 +1076,55 @@ export async function runAgentInvestigation(
 
   let mode = detectModeFromTrigger(params.triggerType, params.triggerText);
   let effectiveTriggerText = params.triggerText;
+  let prioritizedAuditAnomalies: Awaited<ReturnType<typeof detectStoreAnomalies>> = [];
 
   if (params.triggerType === 'FULL_STORE_AUDIT') {
-    const anomalies = await detectStoreAnomalies(repo);
-    const topAnomaly = anomalies[0];
-    if (topAnomaly) {
-      mode = topAnomaly.suggestedMode;
-      effectiveTriggerText = `${params.triggerText}, Fokus prioritas: ${topAnomaly.suggestedTriggerText}`;
-    } else {
-      mode = 'MODE_2_OVERSTOCK';
+    const rawAnomalies = await detectStoreAnomalies(repo);
+    const rank = (a: (typeof rawAnomalies)[number]) =>
+      a.code === 'COST_SPIKE_TRAFFIC_DRIVER' ? 0 : 1;
+    const dte = (a: (typeof rawAnomalies)[number]) => {
+      const v = Number(a.metrics.dteDays);
+      return Number.isFinite(v) ? v : Number.POSITIVE_INFINITY;
+    };
+    prioritizedAuditAnomalies = rawAnomalies
+      .filter((a) => a.severity === 'CRITICAL')
+      .map((a, i) => ({ a, i }))
+      .sort((x, y) => rank(x.a) - rank(y.a) || dte(x.a) - dte(y.a) || x.i - y.i)
+      .map((x) => x.a);
+
+    if (prioritizedAuditAnomalies.length === 0) {
+      const healthyRun = await repo.createAgentRun({
+        parentRunId: params.parentRunId ?? null,
+        mode: 'MODE_3_READONLY_QUERY',
+        triggerType: params.triggerType,
+        triggerText: effectiveTriggerText,
+      });
+      await repo.appendToolLog(healthyRun.id, {
+        toolName: 'audit_store_findings',
+        traceTitle: 'Memindai Seluruh Anomali Stok & Margin Toko',
+        traceFacts: [
+          '0 anomali kritis ditemukan pada stok FEFO maupun margin menu penarik pelanggan.',
+          'Tidak ada aksi promo yang perlu diaktifkan saat ini.',
+        ],
+        traceRationale:
+          'Kondisi toko sehat; agen tidak memaksakan promo baru agar margin tetap terjaga.',
+        rawInput: { trigger_type: params.triggerType },
+        compactOutput: { critical_count: 0, deferred_count: 0, action: 'NO_ACTION' },
+        outputTokens: 32,
+        durationMs: 1,
+      });
+      return repo.updateAgentRun(healthyRun.id, {
+        status: 'COMPLETED_READONLY',
+        usedFallback: false,
+        summaryText:
+          'Audit menyeluruh selesai: tidak ditemukan anomali kritis pada stok FEFO maupun margin menu penarik pelanggan. Tidak ada promo yang perlu diaktifkan saat ini.',
+        finishedAt: new Date(),
+      });
     }
+
+    const topAnomaly = prioritizedAuditAnomalies[0]!;
+    mode = topAnomaly.suggestedMode;
+    effectiveTriggerText = `${params.triggerText}, Fokus prioritas: ${topAnomaly.suggestedTriggerText}`;
   }
 
   const run = await repo.createAgentRun({
@@ -1094,6 +1133,37 @@ export async function runAgentInvestigation(
     triggerType: params.triggerType,
     triggerText: effectiveTriggerText,
   });
+
+  if (params.triggerType === 'FULL_STORE_AUDIT' && prioritizedAuditAnomalies.length > 0) {
+    const primary = prioritizedAuditAnomalies[0]!;
+    const deferred = prioritizedAuditAnomalies.slice(1, 4);
+    await repo.appendToolLog(run.id, {
+      toolName: 'audit_store_findings',
+      traceTitle: 'Memprioritaskan Temuan Audit Toko',
+      traceFacts: [
+        `Ditemukan ${prioritizedAuditAnomalies.length} temuan kritis pada stok dan margin toko.`,
+        `Prioritas utama sekarang: ${primary.title}.`,
+        ...(deferred.length > 0
+          ? [
+              `Ditunda ke siklus berikutnya agar promo tidak bertabrakan: ${deferred.map((d) => d.title).join('; ')}.`,
+            ]
+          : ['Tidak ada temuan kritis lain yang perlu ditunda.']),
+      ],
+      traceRationale:
+        'Kebocoran margin menu penarik pelanggan ditangani lebih dulu dibanding surplus stok paling dekat kedaluwarsa, lalu satu strategi terfokus diajukan per siklus.',
+      rawInput: { total_critical: prioritizedAuditAnomalies.length },
+      compactOutput: {
+        critical_count: prioritizedAuditAnomalies.length,
+        primary_title: primary.title,
+        deferred_titles: deferred.map((d) => d.title),
+      },
+      outputTokens: estimateTokens({
+        primary: primary.title,
+        deferred: deferred.map((d) => d.title),
+      }),
+      durationMs: 1,
+    });
+  }
 
   const memoryExclusions = extractMenuExclusionsFromReasons(rejectionReasons, storeMenus);
   const feedbackMemoryNote = buildCompactFeedbackMemory(rejectionReasons);

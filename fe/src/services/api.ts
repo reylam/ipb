@@ -172,6 +172,30 @@ export interface OverviewResponse {
     weightedAvgCmRp: number;
     items: MenuMatrixItemDto[];
   };
+  active_promo_rules?: {
+    id: string;
+    ruleType: string;
+    targetMenuCode: string | null;
+    title: string;
+    discountAmountRp: number;
+    activeStartHour: number;
+    activeEndHour: number;
+    status: string;
+  }[];
+  active_upsell_rules?: {
+    id: string;
+    anchorMenuCode: string;
+    upsellMenuCode: string;
+    upsellMenuName: string;
+    title: string;
+    promoPriceRp: number;
+    maxQuota: number;
+    usedQuota: number;
+    remainingQuota: number;
+    activeStartHour: number;
+    activeEndHour: number;
+    status: string;
+  }[];
   feedback_memory_count: number;
   feedback_memory: string[];
   latest_run_id: string | null;
@@ -397,6 +421,15 @@ export interface Mode2ProjectionDto {
     netMarginIncrementalRp: number;
     status: 'SAFE' | 'CLEARANCE_ONLY' | 'LOSS_RISK';
   }[];
+  calibration?: {
+    applied: boolean;
+    sampleEvaluations: number;
+    sampleAnchorOrders: number;
+    priorModeratePct: number;
+    calibratedModeratePct: number;
+    weightUsed: number;
+    note: string;
+  };
 }
 
 export interface Mode1ProjectionDto {

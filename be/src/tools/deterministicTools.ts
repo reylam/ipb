@@ -22,6 +22,7 @@ import {
   type SalesChannel,
 } from '../shared/index.js';
 import { runCriticAuditAndRevise } from '../agent/criticAgent.js';
+import { computeOutcomeCalibrationForMode2 } from '../services/evaluationService.js';
 import type {
   PurchaseOrderDraft,
   StagedProposedPayload,
@@ -918,6 +919,16 @@ export async function runSimulateProfitScenarios(
     }, 0);
 
     const anchorQtyPerDay = Math.round((qtyByMenu.get(args.anchor_menu_code) ?? 4800) / 60);
+    const [approvedApprovals, historicalUpsells] = await Promise.all([
+      repo.getApprovedApprovals(10),
+      repo.getUpsellRules(['ACTIVE', 'PAUSED', 'EXHAUSTED']),
+    ]);
+    const outcomeCal = computeOutcomeCalibrationForMode2(approvedApprovals, {
+      menus,
+      ingredients,
+      orders,
+      upsellRules: historicalUpsells,
+    });
     const matchedUpsell = cache.lastUpsell?.approved.find(
       (a) => a.code === upsellCode
     );
@@ -943,7 +954,9 @@ export async function runSimulateProfitScenarios(
       dteDays,
       productionMode: upsellMenu.productionMode,
       maxQuotaOverride: effectiveMaxQuota,
+      conversionRates: outcomeCal.conversionRates,
     });
+    proj.calibration = outcomeCal.calibration;
 
     const totalUsableQty = Math.round(cache.lastRadar?.usableStockMl ?? surplusMl);
     const safeClearanceSurplusQty = Math.max(0, Math.round(surplusMl));
@@ -1000,6 +1013,7 @@ export async function runSimulateProfitScenarios(
           (s) =>
             `${s.label}: ${s.soldPortions} porsi → net ${fmtRp(s.totalNetProfitRp)} (${fmtSignedRp(s.deltaVsBeforeRp)}, waste turun ${s.wasteReductionPct}%)`
         ),
+        ...(outcomeCal.calibration.applied ? [outcomeCal.calibration.note] : []),
       ],
       traceRationale:
         'Konversi 10%, 20%, dan 40% adalah asumsi simulasi (bukan jaminan realisasi). Semua angka berasal langsung dari rumus deterministik backend.',

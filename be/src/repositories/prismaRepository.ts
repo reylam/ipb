@@ -2,7 +2,9 @@ import { PrismaClient } from '@prisma/client';
 import {
   computeFefoDeductionPlan,
   computeMenuHppRp,
+  recalculateMode2ProjectionForQuota,
   SALES_CHANNEL_COMMISSIONS,
+  validateHitlApprovalExecution,
   type AgentMode,
   type AgentRunStatus,
   type AgentTraceStep,
@@ -1628,40 +1630,95 @@ export class PrismaStoreRepository implements StoreRepository {
       return this.mapApproval(updated);
     }
 
-    if (
-      run.mode === 'MODE_2_OVERSTOCK' &&
-      input.physicalStockConfirmed !== undefined &&
-      existing.targetIngredientId
-    ) {
-      const targetIng = await this.prisma.ingredient.findUnique({
-        where: { id: existing.targetIngredientId },
-        select: { unit: true },
-      });
+    const existingPayload = existing.proposedPayloadJson as unknown as StagedProposedPayload;
+    const existingProjection = existing.projectionJson as unknown as ProjectionResult;
+    let avgDailyUsageBase = 0;
+    let targetBatches: {
+      id: string;
+      batchCode: string;
+      remainingQty: number;
+      expiresAt: Date;
+      status: BatchStatus;
+    }[] | undefined;
+    let upsellQtyPerServing: number | undefined;
+
+    if (run.mode === 'MODE_2_OVERSTOCK' && existing.targetIngredientId) {
+      const [targetIng, dbBatches, usageRows] = await Promise.all([
+        this.prisma.ingredient.findUnique({
+          where: { id: existing.targetIngredientId },
+          select: { unit: true },
+        }),
+        this.prisma.ingredientBatch.findMany({
+          where: { ingredientId: existing.targetIngredientId },
+          orderBy: { expiresAt: 'asc' },
+        }),
+        this.prisma.$queryRaw<{ avg_daily: number }[]>`
+          WITH span AS (
+            SELECT GREATEST(1, COALESCE(EXTRACT(DAY FROM (MAX(ordered_at) - MIN(ordered_at))) + 1, 60))::float AS days
+            FROM orders
+            WHERE store_id = ${this.storeId}
+          )
+          SELECT COALESCE(SUM(oi.qty * mr.qty_per_serving) / (SELECT days FROM span), 0)::float AS avg_daily
+          FROM order_items oi
+          JOIN orders o ON o.id = oi.order_id
+          JOIN menu_recipes mr ON mr.menu_id = oi.menu_id
+          WHERE o.store_id = ${this.storeId} AND mr.ingredient_id = ${existing.targetIngredientId}
+        `,
+      ]);
       const divisor =
         targetIng && (targetIng.unit === 'ml' || targetIng.unit === 'g') ? 1000 : 1;
-      const usageRows = await this.prisma.$queryRaw<{ avg_daily: number }[]>`
-        WITH span AS (
-          SELECT GREATEST(1, COALESCE(EXTRACT(DAY FROM (MAX(ordered_at) - MIN(ordered_at))) + 1, 60))::float AS days
-          FROM orders
-          WHERE store_id = ${this.storeId}
-        )
-        SELECT COALESCE(SUM(oi.qty * mr.qty_per_serving) / (SELECT days FROM span), 0)::float AS avg_daily
-        FROM order_items oi
-        JOIN orders o ON o.id = oi.order_id
-        JOIN menu_recipes mr ON mr.menu_id = oi.menu_id
-        WHERE o.store_id = ${this.storeId} AND mr.ingredient_id = ${existing.targetIngredientId}
-      `;
-      const targetDailyLarge = (usageRows[0]?.avg_daily ?? 0) / divisor;
+      avgDailyUsageBase = usageRows[0]?.avg_daily ?? 0;
+      targetBatches = dbBatches;
+      const targetDailyLarge = avgDailyUsageBase / divisor;
+
       if (
-        input.physicalStockConfirmed <= 0 ||
-        (targetDailyLarge > 0 && input.physicalStockConfirmed <= targetDailyLarge)
+        input.physicalStockConfirmed !== undefined &&
+        (input.physicalStockConfirmed <= 0 ||
+          (targetDailyLarge > 0 && input.physicalStockConfirmed <= targetDailyLarge))
       ) {
         throw new StoreConflictError(
           'INSUFFICIENT_PHYSICAL_STOCK',
           'Stok fisik tidak mencukupi untuk promo overstock (DOI <= DTE).'
         );
       }
+
+      const firstUpsellCode = existingPayload.upsellActions?.[0]?.upsellMenuCode;
+      if (firstUpsellCode) {
+        const recipeRow = await this.prisma.menuRecipe.findFirst({
+          where: {
+            ingredientId: existing.targetIngredientId,
+            menu: { storeId: this.storeId, code: firstUpsellCode },
+          },
+          select: { qtyPerServing: true },
+        });
+        upsellQtyPerServing = recipeRow?.qtyPerServing;
+      }
     }
+
+    const validation = validateHitlApprovalExecution({
+      mode: run.mode,
+      decision: input.decision,
+      hasPromoAction: Boolean(existingPayload.promoAction),
+      hasUpsellActions: (existingPayload.upsellActions?.length ?? 0) > 0,
+      modifiedMaxQuota: input.modifiedMaxQuota,
+      targetBatches,
+      avgDailyUsage: avgDailyUsageBase,
+      upsellQtyPerServing,
+    });
+    if (!validation.ok) {
+      throw new StoreConflictError(validation.code, validation.message);
+    }
+
+    const updatedProjection =
+      input.decision === 'MODIFY_APPROVE' &&
+      input.modifiedMaxQuota !== undefined &&
+      existingProjection.mode === 'MODE_2_OVERSTOCK'
+        ? recalculateMode2ProjectionForQuota(
+            existingProjection,
+            input.modifiedMaxQuota,
+            upsellQtyPerServing
+          )
+        : null;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       // Klaim atomik: keputusan ganda (klik dua kali / dua tab) hanya diproses sekali.
@@ -1719,6 +1776,9 @@ export class PrismaStoreRepository implements StoreRepository {
             input.decision === 'MODIFY_APPROVE'
               ? input.modifiedMaxQuota ?? null
               : null,
+          ...(updatedProjection
+            ? { projectionJson: updatedProjection as unknown as object }
+            : {}),
           decidedAt: new Date(),
         },
         include: { targetIngredient: { select: { code: true } } },

@@ -212,6 +212,16 @@ export interface ConversionCalibrationResult {
   forecastErrorMapePct: number | null;
 }
 
+export interface OutcomeCalibrationMetadata {
+  applied: boolean;
+  sampleEvaluations: number;
+  sampleAnchorOrders: number;
+  priorModeratePct: number;
+  calibratedModeratePct: number;
+  weightUsed: number;
+  note: string;
+}
+
 export interface ChannelPromoSafetyItem {
   channel: SalesChannel;
   commissionRatePct: number;
@@ -238,6 +248,7 @@ export interface Mode2ProjectionResult {
   scenarios: ScenarioRow[];
   stockProtection?: IngredientProtectionSummary;
   channelSafety?: ChannelPromoSafetyItem[];
+  calibration?: OutcomeCalibrationMetadata;
 }
 
 export interface Mode1ScenarioRow {

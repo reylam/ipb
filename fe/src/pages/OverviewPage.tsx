@@ -21,8 +21,9 @@ const FULL_AUDIT_TEXT =
   'Audit menyeluruh toko: periksa semua stok kritis, kebocoran margin menu, dan kebutuhan PO restok.';
 
 const QUICK_PROMPTS = [
-  { label: 'Harga susu naik 20%', prompt: 'Harga susu segar naik 20%, lindungi margin menu' },
-  { label: 'Bundel stok berlebih', prompt: 'Rekomendasikan bundel hemat untuk stok yang hampir kedaluwarsa' },
+  { label: 'Audit menyeluruh', prompt: FULL_AUDIT_TEXT, triggerType: 'FULL_STORE_AUDIT' as const },
+  { label: 'Harga susu naik 20%', prompt: 'Harga susu segar naik 20%, lindungi margin menu', triggerType: 'FREE_TEXT' as const },
+  { label: 'Bundel stok berlebih', prompt: 'Rekomendasikan bundel hemat untuk stok yang hampir kedaluwarsa', triggerType: 'FREE_TEXT' as const },
 ];
 
 function expiryLabel(days: number): string {
@@ -277,31 +278,45 @@ export default function OverviewPage() {
         {header}
         <HeroCard
           eyebrow="Selamat datang"
-          value={<span className="text-[30px] leading-[1.15] sm:text-[40px] sm:leading-[50px]">Mulai dari katalog kosong</span>}
-          caption="Lengkapi bahan dan resep untuk menghitung margin."
+          value={<span className="text-[30px] leading-[1.15] sm:text-[40px] sm:leading-[50px]">Siapkan data bisnis Anda</span>}
+          caption="Tambahkan bahan, menu, dan riwayat transaksi agar agen dapat menginvestigasi margin serta meramalkan kebutuhan 7 hari ke depan."
           photo="barista"
         />
         <div className={TWO_COL}>
-          <Card
-            title={
-              <>
-                <span className="mr-4 tabular-nums">01</span>Impor bahan
-              </>
-            }
-            subtitle="Gunakan file Excel atau Google Sheets."
-          >
-            <Link to="/catalog" className="n-btn-primary mt-6 w-full">
-              Impor bahan
-            </Link>
-          </Card>
           <div className="space-y-5">
             <Card
               title={
                 <>
-                  <span className="mr-4 tabular-nums">02</span>Buat menu pertama
+                  <span className="mr-4 tabular-nums">01</span>Impor bahan &amp; batch
                 </>
               }
-              subtitle="Susun resep dari bahan yang tersedia."
+              subtitle="Gunakan Excel, CSV, atau tautan Google Sheets."
+            >
+              <Link to="/catalog" className="n-btn-primary mt-6 w-full">
+                Impor bahan
+              </Link>
+            </Card>
+            <Card
+              title={
+                <>
+                  <span className="mr-4 tabular-nums">03</span>Impor transaksi POS
+                </>
+              }
+              subtitle="Unggah CSV Moka, Majoo, Qasir, atau Olsera agar peramalan 7 hari dan matriks 4 kuadran aktif."
+            >
+              <Link to="/catalog?tab=profile" className="n-btn-soft mt-6 w-full">
+                Impor transaksi POS
+              </Link>
+            </Card>
+          </div>
+          <div className="space-y-5">
+            <Card
+              title={
+                <>
+                  <span className="mr-4 tabular-nums">02</span>Buat menu &amp; resep
+                </>
+              }
+              subtitle="Susun resep dari bahan yang tersedia untuk menghitung HPP dan margin otomatis."
             >
               <Link to="/catalog?tab=menus" className="n-btn-primary mt-6 w-full">
                 Tambah menu
@@ -400,18 +415,38 @@ export default function OverviewPage() {
     });
   };
 
+  const activePromos = data.active_promo_rules ?? [];
+  const activeUpsells = data.active_upsell_rules ?? [];
+  const totalActiveStrategies = activePromos.length + activeUpsells.length;
+
   return (
     <div className="space-y-5">
       {header}
 
       <HeroCard
         className="mt-1"
-        eyebrow="Nilai stok berisiko"
-        value={<span className="tabular-nums">{formatRp(wasteRp)}</span>}
+        eyebrow={pendingRunId ? 'Keputusan menunggu Anda' : 'Pusat Keputusan AI Agent'}
+        value={
+          pendingRunId ? (
+            <span className="text-[30px] leading-[1.15] sm:text-[40px] sm:leading-[50px]">
+              1 strategi siap ditinjau
+            </span>
+          ) : data.kpis.anomaly_count > 0 ? (
+            <span className="text-[30px] leading-[1.15] sm:text-[40px] sm:leading-[50px]">
+              {data.kpis.anomaly_count} temuan prioritas
+            </span>
+          ) : (
+            <span className="text-[30px] leading-[1.15] sm:text-[40px] sm:leading-[50px]">
+              Operasional terpantau aman
+            </span>
+          )
+        }
         caption={
           criticalCount > 0
-            ? `${criticalCount} bahan berisiko terbuang.${criticalRows[0] ? ` Dahulukan ${formatQty(criticalRows[0].atRiskQty ?? criticalRows[0].usableQty, criticalRows[0].unit)} ${criticalRows[0].name.toLowerCase()} ${expiryLabel(criticalRows[0].dteDays)}.` : ''}`
-            : 'Belum ada bahan yang berisiko terbuang sebelum terpakai.'
+            ? `Nilai stok berisiko ${formatRp(wasteRp)} (${criticalCount} bahan).${criticalRows[0] ? ` Dahulukan ${formatQty(criticalRows[0].atRiskQty ?? criticalRows[0].usableQty, criticalRows[0].unit)} ${criticalRows[0].name.toLowerCase()} ${expiryLabel(criticalRows[0].dteDays)}.` : ''}`
+            : data.kpis.anomaly_count > 0
+              ? 'Ada indikasi kebocoran margin atau anomali operasional yang perlu Anda tinjau.'
+              : 'Belum ada bahan berisiko terbuang pada pemindaian saat ini.'
         }
         photo="croissant"
         action={
@@ -424,15 +459,28 @@ export default function OverviewPage() {
               }}
               className="n-btn-lime h-12 whitespace-nowrap px-8"
             >
-              Tinjau promo
+              Tinjau &amp; putuskan
               <ArrowUpRight className="h-4 w-4" />
             </button>
-          ) : undefined
+          ) : (
+            <button
+              type="button"
+              disabled={runMutation.isPending}
+              onClick={() => runMutation.mutate({ trigger_type: 'FULL_STORE_AUDIT', trigger_text: FULL_AUDIT_TEXT })}
+              className="n-btn-lime h-12 whitespace-nowrap px-8"
+            >
+              {runMutation.isPending && runMutation.variables?.trigger_type === 'FULL_STORE_AUDIT' && (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              )}
+              Audit bisnis saya
+              <ArrowUpRight className="h-4 w-4" />
+            </button>
+          )
         }
       />
 
       <div className={TWO_COL}>
-        {/* Perlu keputusan */}
+        {/* Baris 1 Kiri: Perlu keputusan */}
         <Card
           title="Perlu keputusan"
           actions={<span className="pt-1 text-[13px] font-medium text-n-muted">Nilai berisiko</span>}
@@ -495,7 +543,127 @@ export default function OverviewPage() {
           )}
         </Card>
 
-        {/* Kinerja toko */}
+        {/* Baris 1 Kanan: Tanya Strategi AI */}
+        <Card
+          title="Tanya Strategi AI"
+          actions={
+            data.feedback_memory_count > 0 ? (
+              <span className="pt-1 text-[13px] font-medium text-n-muted">{data.feedback_memory_count} catatan</span>
+            ) : undefined
+          }
+          subtitle="Apa yang perlu diperbaiki dari bisnis Anda hari ini?"
+        >
+          <div className="mt-6 flex flex-wrap gap-2">
+            {QUICK_PROMPTS.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                disabled={runMutation.isPending}
+                onClick={() => runMutation.mutate({ trigger_type: item.triggerType, trigger_text: item.prompt })}
+                className="n-chip-off"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <form onSubmit={handleSubmit} className="mt-8">
+            <label htmlFor="dashboard-agent-prompt" className="sr-only">
+              Tulis pertanyaan
+            </label>
+            <div className="flex h-[71px] items-center gap-3 rounded-tile bg-n-cream pl-[18px] pr-3 focus-within:ring-2 focus-within:ring-n-royal/30">
+              <input
+                id="dashboard-agent-prompt"
+                name="agentPrompt"
+                type="text"
+                value={promptText}
+                onChange={(e) => {
+                  setPromptText(e.target.value);
+                  if (inputError) setInputError(null);
+                }}
+                placeholder="Contoh: Harga susu naik 20%, apa solusinya?"
+                className="min-w-0 flex-1 bg-transparent text-[15px] font-medium text-n-navy outline-none placeholder:text-n-muted"
+                aria-invalid={Boolean(inputError)}
+              />
+              <button
+                type="submit"
+                disabled={runMutation.isPending}
+                className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full bg-n-royal text-white transition-colors hover:bg-n-royal-hover disabled:opacity-60"
+                aria-label="Jalankan Strategi AI"
+              >
+                {runMutation.isPending && runMutation.variables?.trigger_type === 'FREE_TEXT' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ArrowUpRight className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+            {inputError && <p className="mt-2 text-[13px] font-bold text-n-danger">{inputError}</p>}
+          </form>
+        </Card>
+
+        {/* Baris 2 Kiri: Strategi aktif di toko */}
+        <Card
+          title="Strategi aktif di toko"
+          actions={
+            <Link to="/operations" className="n-link pt-1">
+              Kelola
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
+          }
+          subtitle={
+            totalActiveStrategies > 0
+              ? `${totalActiveStrategies} aturan sudah disetujui dan berjalan di halaman toko.`
+              : 'Belum ada promo atau upsell yang aktif saat ini.'
+          }
+        >
+          {totalActiveStrategies === 0 ? (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <p className="text-[13px] font-medium text-n-muted">
+                Setujui strategi di halaman Strategi AI agar otomatis tampil di toko QR.
+              </p>
+              <Link to="/agent" className="n-btn-soft h-9 px-4 text-[13px]">
+                Buka Strategi AI
+              </Link>
+            </div>
+          ) : (
+            <div className="mt-4 divide-y divide-n-divider">
+              {activeUpsells.slice(0, 3).map((u) => (
+                <div key={u.id} className="flex items-center justify-between gap-3 py-3 text-[14px]">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-n-navy">{u.upsellMenuName}</p>
+                    <p className="mt-0.5 text-[12px] font-medium tabular-nums text-n-muted">
+                      +{formatRp(u.promoPriceRp)} · {String(u.activeStartHour).padStart(2, '0')}.00-{String(u.activeEndHour).padStart(2, '0')}.00 WIB
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-n-success-bg px-3 py-1 text-[12px] font-bold tabular-nums text-n-success">
+                    Sisa {u.remainingQuota}/{u.maxQuota}
+                  </span>
+                </div>
+              ))}
+              {activePromos.slice(0, 2).map((p) => (
+                <div key={p.id} className="flex items-center justify-between gap-3 py-3 text-[14px]">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-n-navy">{p.title}</p>
+                    <p className="mt-0.5 text-[12px] font-medium tabular-nums text-n-muted">
+                      Potongan {formatRp(p.discountAmountRp)} · {String(p.activeStartHour).padStart(2, '0')}.00-{String(p.activeEndHour).padStart(2, '0')}.00 WIB
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-n-soft px-3 py-1 text-[12px] font-bold text-n-royal">
+                    Aktif
+                  </span>
+                </div>
+              ))}
+              <div className="pt-3">
+                <Link to="/evaluations" className="n-link">
+                  Lihat evaluasi transaksi nyata
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+          )}
+        </Card>
+
+        {/* Baris 2 Kanan: Kinerja toko */}
         <Card dark title="Kinerja toko">
           <dl className="mt-8 grid grid-cols-2 gap-x-6">
             {[
@@ -518,109 +686,51 @@ export default function OverviewPage() {
             ))}
           </dl>
         </Card>
-
-        {/* Radar stok */}
-        <Card
-          title="Radar stok"
-          actions={
-            sortedRadar.length > RADAR_PREVIEW_COUNT ? (
-              <button type="button" onClick={() => setShowAllRadar((v) => !v)} className="n-link pt-1">
-                {showAllRadar ? 'Ringkas' : 'Lihat semua'}
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </button>
-            ) : undefined
-          }
-        >
-          <div className="mt-5 space-y-[18px]">
-            {radarList.map((ing) => {
-              const kind = radarKind(ing);
-              const ratio = kind === 'blocked' ? 100 : kind === 'safe' ? Math.max(4, runwayRatio(ing)) : Math.max(6, runwayRatio(ing));
-              return (
-                <div key={ing.code}>
-                  <div className="flex items-baseline justify-between gap-3">
-                    <p className={cn('min-w-0 truncate text-[14px] font-bold', kind === 'blocked' ? 'text-n-danger' : 'text-n-navy')}>
-                      {ing.name}
-                    </p>
-                    <span className="shrink-0 text-[13px] font-medium tabular-nums text-n-muted">
-                      {kind === 'blocked'
-                        ? `${ing.expiredBlockedCount} batch diblokir`
-                        : ing.avgDailyUsage > 0
-                          ? `${formatQty(ing.usableQty, ing.unit)} · ${formatDays(ing.doiDays)} / ${formatDays(ing.dteDays)}`
-                          : `${formatQty(ing.usableQty, ing.unit)} · belum dipakai`}
-                    </span>
-                  </div>
-                  <ProgressBar
-                    value={ratio}
-                    tone={kind === 'critical' || kind === 'blocked' ? 'risk' : kind === 'watch' ? 'warn' : 'royal'}
-                    className="mt-2"
-                  />
-                </div>
-              );
-            })}
-          </div>
-          <p className="mt-5 text-[13px] font-medium text-n-muted">
-            {sortedRadar.length} bahan · {criticalCount} kritis · bar = hari stok dibanding umur simpan
-          </p>
-        </Card>
-
-        {/* Tanya Strategi AI */}
-        <Card
-          title="Tanya Strategi AI"
-          actions={
-            data.feedback_memory_count > 0 ? (
-              <span className="pt-1 text-[13px] font-medium text-n-muted">{data.feedback_memory_count} catatan</span>
-            ) : undefined
-          }
-          subtitle="Uji dampak harga atau cari pasangan menu."
-        >
-          <div className="mt-6 flex flex-wrap gap-2">
-            {QUICK_PROMPTS.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                disabled={runMutation.isPending}
-                onClick={() => runMutation.mutate({ trigger_type: 'FREE_TEXT', trigger_text: item.prompt })}
-                className="n-chip-off"
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-          <form onSubmit={handleSubmit} className="mt-8">
-            <label htmlFor="dashboard-agent-prompt" className="sr-only">
-              Tulis pertanyaan
-            </label>
-            <div className="flex h-[71px] items-center gap-3 rounded-tile bg-n-cream pl-[18px] pr-3 focus-within:ring-2 focus-within:ring-n-royal/30">
-              <input
-                id="dashboard-agent-prompt"
-                name="agentPrompt"
-                type="text"
-                value={promptText}
-                onChange={(e) => {
-                  setPromptText(e.target.value);
-                  if (inputError) setInputError(null);
-                }}
-                placeholder="Tulis pertanyaan…"
-                className="min-w-0 flex-1 bg-transparent text-[15px] font-medium text-n-navy outline-none placeholder:text-n-muted"
-                aria-invalid={Boolean(inputError)}
-              />
-              <button
-                type="submit"
-                disabled={runMutation.isPending}
-                className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full bg-n-royal text-white transition-colors hover:bg-n-royal-hover disabled:opacity-60"
-                aria-label="Jalankan Strategi AI"
-              >
-                {runMutation.isPending && runMutation.variables?.trigger_type === 'FREE_TEXT' ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <ArrowUpRight className="h-4 w-4" />
-                )}
-              </button>
-            </div>
-            {inputError && <p className="mt-2 text-[13px] font-bold text-n-danger">{inputError}</p>}
-          </form>
-        </Card>
       </div>
+
+      {/* Analitik pendukung: Radar stok FEFO */}
+      <Card
+        title="Radar stok"
+        actions={
+          sortedRadar.length > RADAR_PREVIEW_COUNT ? (
+            <button type="button" onClick={() => setShowAllRadar((v) => !v)} className="n-link pt-1">
+              {showAllRadar ? 'Ringkas' : 'Lihat semua'}
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          ) : undefined
+        }
+      >
+        <div className="mt-5 grid grid-cols-1 gap-x-8 gap-y-[18px] md:grid-cols-2">
+          {radarList.map((ing) => {
+            const kind = radarKind(ing);
+            const ratio = kind === 'blocked' ? 100 : kind === 'safe' ? Math.max(4, runwayRatio(ing)) : Math.max(6, runwayRatio(ing));
+            return (
+              <div key={ing.code}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className={cn('min-w-0 truncate text-[14px] font-bold', kind === 'blocked' ? 'text-n-danger' : 'text-n-navy')}>
+                    {ing.name}
+                  </p>
+                  <span className="shrink-0 text-[13px] font-medium tabular-nums text-n-muted">
+                    {kind === 'blocked'
+                      ? `${ing.expiredBlockedCount} batch diblokir`
+                      : ing.avgDailyUsage > 0
+                        ? `${formatQty(ing.usableQty, ing.unit)} · ${formatDays(ing.doiDays)} / ${formatDays(ing.dteDays)}`
+                        : `${formatQty(ing.usableQty, ing.unit)} · belum dipakai`}
+                  </span>
+                </div>
+                <ProgressBar
+                  value={ratio}
+                  tone={kind === 'critical' || kind === 'blocked' ? 'risk' : kind === 'watch' ? 'warn' : 'royal'}
+                  className="mt-2"
+                />
+              </div>
+            );
+          })}
+        </div>
+        <p className="mt-5 text-[13px] font-medium text-n-muted">
+          {sortedRadar.length} bahan · {criticalCount} kritis · bar = hari stok dibanding umur simpan
+        </p>
+      </Card>
 
       {/* Matriks 4 kuadran */}
       {matrix && (

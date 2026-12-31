@@ -11,13 +11,13 @@ const QUICK_ACCOUNTS = [
     email: 'kopi@nalaris.id',
     password: 'nalaris123',
     storeName: 'Kopi Ruang Rasa',
-    meta: 'Coffee Shop · Bogor',
+    meta: 'Kedai Kopi · Bogor',
   },
   {
     email: 'bakery@nalaris.id',
     password: 'nalaris123',
     storeName: 'Roti Wangi Bakery',
-    meta: 'Bakery · Bandung',
+    meta: 'Bakery & Pastry · Bandung',
   },
 ] as const;
 
@@ -38,17 +38,17 @@ export default function LoginPage() {
     e.preventDefault();
     setErrorMsg(null);
     if (!email.trim() || !password) {
-      setErrorMsg('Please enter both your email and password.');
+      setErrorMsg('Mohon isi email dan kata sandi Anda.');
       return;
     }
     setIsSubmitting(true);
     try {
       await login(email.trim(), password);
-      pushToast({ variant: 'success', title: 'Signed in successfully' });
+      pushToast({ variant: 'success', title: 'Berhasil masuk' });
       navigate('/dashboard', { replace: true });
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Invalid email or password.'
+        err instanceof Error ? err.message : 'Email atau kata sandi tidak valid.'
       );
     } finally {
       setIsSubmitting(false);
@@ -62,13 +62,13 @@ export default function LoginPage() {
       await login(account.email, account.password);
       pushToast({
         variant: 'success',
-        title: 'Signed in',
-        description: `Welcome back to ${account.storeName}.`,
+        title: 'Berhasil masuk',
+        description: `Selamat datang kembali di ${account.storeName}.`,
       });
       navigate('/dashboard', { replace: true });
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to sign in to store account.'
+        err instanceof Error ? err.message : 'Gagal masuk ke akun toko.'
       );
     } finally {
       setActiveQuickEmail(null);
@@ -79,11 +79,11 @@ export default function LoginPage() {
 
   return (
     <AuthShell>
-      <AuthCard title="Sign in to Nalaris" subtitle="Manage recipes, FEFO stock batches, and owner-approved promos.">
+      <AuthCard title="Masuk ke Nalaris" subtitle="Kelola resep, stok FEFO, dan strategi AI dengan persetujuan pemilik.">
         <AuthError message={errorMsg} />
         <form onSubmit={handleSubmit} className="mt-6" noValidate>
           <label htmlFor="login-email" className="p-label block">
-            Work email
+            Email usaha
           </label>
           <input
             id="login-email"
@@ -92,11 +92,11 @@ export default function LoginPage() {
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@yourstore.com"
+            placeholder="anda@usahaanda.com"
             className="p-input mt-1.5"
           />
           <label htmlFor="login-password" className="p-label mt-4 block">
-            Password
+            Kata sandi
           </label>
           <div className="relative mt-1.5">
             <input
@@ -106,25 +106,25 @@ export default function LoginPage() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
+              placeholder="Masukkan kata sandi"
               className="p-input pr-11"
             />
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
               className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-n-slate/70 hover:text-n-ink"
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
             >
               {showPassword ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
             </button>
           </div>
           <button type="submit" disabled={busy} className="p-btn-primary mt-4 h-12 w-full text-[15px]">
-            {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Sign in'}
+            {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Masuk'}
           </button>
         </form>
       </AuthCard>
 
-      <AuthCard title="1-Click Store Access" subtitle="Pick a pre-seeded store to sign in immediately.">
+      <AuthCard title="Akses Cepat 1-Klik" subtitle="Pilih toko contoh siap pakai (data sintetis) untuk langsung mencoba AI Agent tanpa daftar.">
         <div className="mt-4 space-y-2.5">
           {QUICK_ACCOUNTS.map((account) => {
             const loading = activeQuickEmail === account.email;
@@ -152,7 +152,7 @@ export default function LoginPage() {
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <>
-                      <span>Open</span>
+                      <span>Buka</span>
                       <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                     </>
                   )}
@@ -163,9 +163,9 @@ export default function LoginPage() {
         </div>
 
         <div className="mt-5 border-t border-n-line pt-5">
-          <p className="text-[13.5px] font-medium text-n-slate">New to Nalaris?</p>
+          <p className="text-[13.5px] font-medium text-n-slate">Baru di Nalaris?</p>
           <Link to="/register" className="p-btn-soft mt-3 w-full">
-            Create a store account
+            Buat akun toko baru
           </Link>
         </div>
       </AuthCard>

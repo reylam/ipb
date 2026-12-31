@@ -1,4 +1,5 @@
 import type {
+  AgentMode,
   ChannelMarginStatus,
   ChannelPromoSafetyItem,
   ConversionCalibrationResult,
@@ -17,6 +18,7 @@ import type {
   Mode2ProjectionResult,
   PricingFloorResult,
   ProductionMode,
+  ProjectionResult,
   SalesChannel,
   ScenarioRow,
 } from './types.js';
@@ -264,12 +266,12 @@ export function simulateMode2Overstock(params: {
 
   const marginAboveFullHppPerServing = params.upsellPromoPriceRp - fullHppRp;
   const rates = params.conversionRates ?? [0.1, 0.2, 0.4];
+  const isDefaultRates = !params.conversionRates;
   const labels: ScenarioRow['key'][] = ['CONSERVATIVE', 'MODERATE', 'OPTIMISTIC'];
-  const displayLabels = [
-    'Konservatif (10%)',
-    'Moderat (20%)',
-    'Optimis / Benchmark (40%)',
-  ];
+  const stageNames = ['Konservatif', 'Moderat', 'Optimis'];
+  const displayLabels = isDefaultRates
+    ? ['Konservatif (10%)', 'Moderat (20%)', 'Optimis / Benchmark (40%)']
+    : rates.map((r, i) => `${stageNames[i] ?? 'Skenario'} (${round2(r * 100)}%)`);
 
   const scenarios: ScenarioRow[] = rates.map((rate, idx) => {
     const rawPortions = Math.round(params.anchorQtyPerDay * rate);
@@ -768,5 +770,154 @@ export function computeBatchOverstockFefo(params: {
     totalSurplusQty: cumulativeAtRisk,
     isOverstock: cumulativeAtRisk > 0,
     perBatch,
+  };
+}
+
+export interface HitlValidationInput {
+  mode: AgentMode;
+  decision: 'APPROVE' | 'MODIFY_APPROVE';
+  hasPromoAction: boolean;
+  hasUpsellActions: boolean;
+  modifiedMaxQuota?: number;
+  targetBatches?: BatchOverstockInput[];
+  avgDailyUsage?: number;
+  upsellQtyPerServing?: number;
+  now?: Date;
+}
+
+export type HitlValidationResult =
+  | { ok: true; fefo?: BatchOverstockFefoResult; safeMaxQuota?: number }
+  | {
+      ok: false;
+      code:
+        | 'NO_ACTIONABLE_PLAN'
+        | 'STALE_PLAN_STOCK_EXPIRED'
+        | 'STALE_PLAN_NO_SURPLUS'
+        | 'QUOTA_EXCEEDS_SAFE_SURPLUS';
+      message: string;
+    };
+
+/**
+ * Server-side fail-closed guard run before activating any staged promo or upsell.
+ * Blocks empty plans, expired/depleted target stock, disappeared surplus, and quota edits above safe surplus.
+ */
+export function validateHitlApprovalExecution(
+  params: HitlValidationInput
+): HitlValidationResult {
+  if (
+    (params.mode === 'MODE_2_OVERSTOCK' && !params.hasUpsellActions) ||
+    (!params.hasPromoAction && !params.hasUpsellActions)
+  ) {
+    return {
+      ok: false,
+      code: 'NO_ACTIONABLE_PLAN',
+      message:
+        'Rekomendasi ini tidak memiliki aksi promo atau upsell yang dapat diaktifkan.',
+    };
+  }
+
+  if (params.mode === 'MODE_2_OVERSTOCK' && params.targetBatches) {
+    const fefo = computeBatchOverstockFefo({
+      batches: params.targetBatches,
+      avgDailyUsage: params.avgDailyUsage ?? 0,
+      now: params.now,
+    });
+    if (fefo.usableStock <= 0) {
+      return {
+        ok: false,
+        code: 'STALE_PLAN_STOCK_EXPIRED',
+        message:
+          'Seluruh stok bahan target sudah habis atau kedaluwarsa sejak rencana disusun. Jalankan investigasi ulang.',
+      };
+    }
+    if ((params.avgDailyUsage ?? 0) > 0 && !fefo.isOverstock) {
+      return {
+        ok: false,
+        code: 'STALE_PLAN_NO_SURPLUS',
+        message:
+          'Stok bahan target sudah berubah dan tidak lagi berlebih. Susun ulang rencana sebelum mengaktifkan promo.',
+      };
+    }
+
+    const safeMaxQuota =
+      params.upsellQtyPerServing && params.upsellQtyPerServing > 0
+        ? Math.floor(fefo.totalSurplusQty / params.upsellQtyPerServing)
+        : undefined;
+
+    if (
+      params.decision === 'MODIFY_APPROVE' &&
+      params.modifiedMaxQuota !== undefined &&
+      safeMaxQuota !== undefined &&
+      safeMaxQuota > 0 &&
+      params.modifiedMaxQuota > safeMaxQuota
+    ) {
+      return {
+        ok: false,
+        code: 'QUOTA_EXCEEDS_SAFE_SURPLUS',
+        message: `Kuota ${params.modifiedMaxQuota} porsi melebihi batas surplus aman saat ini (${safeMaxQuota} porsi). Turunkan kuota agar cadangan bahan menu prioritas tetap terlindungi.`,
+      };
+    }
+
+    return { ok: true, fefo, safeMaxQuota };
+  }
+
+  return { ok: true };
+}
+
+/**
+ * Recomputes a Mode 2 projection when the owner modifies maxQuota during HITL approval
+ * so stored scenarios never drift out of sync with the activated rule quota.
+ */
+export function recalculateMode2ProjectionForQuota(
+  projection: ProjectionResult,
+  newMaxQuota: number,
+  upsellQtyPerServing?: number
+): ProjectionResult {
+  if (projection.mode !== 'MODE_2_OVERSTOCK') return projection;
+
+  const unitCostRpPerMl =
+    projection.surplusMl > 0
+      ? projection.wasteBeforeRp / projection.surplusMl
+      : 0;
+  const qtyPerServing =
+    upsellQtyPerServing && upsellQtyPerServing > 0
+      ? upsellQtyPerServing
+      : unitCostRpPerMl > 0
+        ? Math.max(
+            1,
+            Math.round(
+              (projection.fullHppRp - projection.incrementalNewCostRp) /
+                unitCostRpPerMl
+            )
+          )
+        : 150;
+
+  const dteDays = Math.max(
+    1,
+    parseInt(projection.horizonLabel.match(/\d+/)?.[0] ?? '1', 10) || 1
+  );
+  const conversionRates = projection.scenarios.map(
+    (s) => s.conversionRatePct / 100
+  );
+
+  const recalculated = simulateMode2Overstock({
+    anchorQtyPerDay: projection.anchorQtyPerDay,
+    baselineCmTotalRp: projection.baselineCmTotalRp,
+    surplusMl: projection.surplusMl,
+    unitCostRpPerMl,
+    upsellMlPerServing: qtyPerServing,
+    upsellIncrementalNewCostRp: projection.incrementalNewCostRp,
+    upsellPromoPriceRp: projection.promoPriceRp,
+    dteDays,
+    productionMode: projection.productionMode,
+    maxQuotaOverride: newMaxQuota,
+    conversionRates: conversionRates.length > 0 ? conversionRates : undefined,
+  });
+
+  return {
+    ...recalculated,
+    horizonLabel: projection.horizonLabel,
+    stockProtection: projection.stockProtection,
+    channelSafety: projection.channelSafety,
   };
 }

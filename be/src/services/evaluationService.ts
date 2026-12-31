@@ -1,4 +1,10 @@
-import type { EvaluationMetricComparison, EvaluationReport } from '../shared/index.js';
+import {
+  calibrateConversionRate,
+  round2,
+  type EvaluationMetricComparison,
+  type EvaluationReport,
+  type OutcomeCalibrationMetadata,
+} from '../shared/index.js';
 import type {
   ApprovalRecord,
   IngredientRecord,
@@ -269,5 +275,87 @@ export function buildPostApprovalEvaluation(
     antiCannibalizationStatus,
     antiCannibalizationNote,
     metrics,
+  };
+}
+
+/** Ambang minimum pesanan menu jangkar sebelum kalibrasi konversi aktif. */
+export const MIN_CALIBRATION_ANCHOR_ORDERS = 5;
+
+/**
+ * Mengkalibrasi asumsi konversi Mode 2 dari hasil evaluasi transaksi nyata sebelumnya.
+ * Bobot bertahap w = min(0.6, totalAnchorOrders / 20) agar sampel kecil tidak memicu lonjakan ekstrem.
+ */
+export function computeOutcomeCalibrationForMode2(
+  approvals: ApprovalRecord[],
+  ctx: EvaluationContext
+): { conversionRates?: number[]; calibration: OutcomeCalibrationMetadata } {
+  const now = ctx.now ?? new Date();
+  const mode2Approved = approvals.filter(
+    (a) =>
+      a.projection.mode === 'MODE_2_OVERSTOCK' &&
+      (a.status === 'APPROVED' || a.status === 'MODIFIED_APPROVED') &&
+      (a.proposedPayload.upsellActions?.length ?? 0) > 0
+  );
+
+  const actualRates: number[] = [];
+  let totalAnchorOrders = 0;
+
+  for (const apr of mode2Approved) {
+    const start = apr.decidedAt ?? now;
+    const horizonEnd = new Date(start.getTime() + EVALUATION_HORIZON_DAYS * DAY_MS);
+    const end = now.getTime() < horizonEnd.getTime() ? now : horizonEnd;
+    const anchorCodes = new Set(
+      apr.proposedPayload.upsellActions.map((u) => u.anchorMenuCode)
+    );
+    const anchorOrdersCount = ctx.orders.filter(
+      (o) =>
+        o.orderedAt.getTime() >= start.getTime() &&
+        o.orderedAt.getTime() <= end.getTime() &&
+        o.items.some((it) => anchorCodes.has(it.menuCode))
+    ).length;
+
+    if (anchorOrdersCount <= 0) continue;
+    const report = buildPostApprovalEvaluation(apr, { ...ctx, now });
+    if (report.upsellConversionActualPct === null) continue;
+    actualRates.push(report.upsellConversionActualPct);
+    totalAnchorOrders += anchorOrdersCount;
+  }
+
+  if (totalAnchorOrders < MIN_CALIBRATION_ANCHOR_ORDERS || actualRates.length === 0) {
+    return {
+      conversionRates: undefined,
+      calibration: {
+        applied: false,
+        sampleEvaluations: actualRates.length,
+        sampleAnchorOrders: totalAnchorOrders,
+        priorModeratePct: 20,
+        calibratedModeratePct: 20,
+        weightUsed: 0,
+        note: 'Sampel historis belum mencapai minimum 5 pesanan; memakai asumsi awal 10%/20%/40%.',
+      },
+    };
+  }
+
+  const weightUsed = round2(Math.min(0.6, totalAnchorOrders / 20));
+  const cal = calibrateConversionRate({
+    priorRatePct: 20,
+    historicalActualRatesPct: actualRates,
+    weight: weightUsed,
+  });
+  const moderatePct = cal.calibratedRatePct;
+  const conservativePct = round2(Math.max(5, moderatePct * 0.5));
+  const optimisticPct = round2(Math.min(80, moderatePct * 2));
+
+  return {
+    conversionRates: [conservativePct / 100, moderatePct / 100, optimisticPct / 100],
+    calibration: {
+      applied: true,
+      sampleEvaluations: actualRates.length,
+      sampleAnchorOrders: totalAnchorOrders,
+      priorModeratePct: 20,
+      calibratedModeratePct: moderatePct,
+      weightUsed,
+      note: `Dikalibrasi dari ${actualRates.length} promo sebelumnya (${totalAnchorOrders} pesanan menu utama, bobot ${Math.round(weightUsed * 100)}%).`,
+    },
   };
 }

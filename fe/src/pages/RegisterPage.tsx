@@ -9,11 +9,11 @@ import type { BusinessType } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 
 const BUSINESS_CHIPS: { value: BusinessType; label: string }[] = [
-  { value: 'COFFEE_SHOP', label: 'Coffee Shop' },
+  { value: 'COFFEE_SHOP', label: 'Kedai Kopi' },
   { value: 'BAKERY_PASTRY', label: 'Bakery & Pastry' },
-  { value: 'FAST_CASUAL', label: 'Fast Casual' },
-  { value: 'BEVERAGE_BAR', label: 'Beverage Bar' },
-  { value: 'CUSTOM', label: 'Custom F&B' },
+  { value: 'FAST_CASUAL', label: 'Makanan Cepat Saji' },
+  { value: 'BEVERAGE_BAR', label: 'Kedai Minuman' },
+  { value: 'CUSTOM', label: 'Usaha F&B Lain' },
 ];
 
 function parseBusinessType(raw: string | null): BusinessType {
@@ -45,7 +45,7 @@ export default function RegisterPage() {
     e.preventDefault();
     setErrorMsg(null);
     if (!storeName.trim() || !email.trim() || password.length < 6) {
-      setErrorMsg('Please enter a store name, valid email, and password (min. 6 characters).');
+      setErrorMsg('Isi nama usaha, email valid, dan kata sandi minimal 6 karakter.');
       return;
     }
     setIsSubmitting(true);
@@ -59,12 +59,12 @@ export default function RegisterPage() {
       });
       pushToast({
         variant: 'success',
-        title: `${storeName.trim()} created`,
-        description: 'Start by importing your ingredients and recipes.',
+        title: `${storeName.trim()} berhasil dibuat`,
+        description: 'Ikuti panduan persiapan data di Pusat Keputusan.',
       });
-      navigate('/catalog', { replace: true });
+      navigate('/dashboard', { replace: true });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to register store.');
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mendaftarkan toko.');
     } finally {
       setIsSubmitting(false);
     }
@@ -72,11 +72,11 @@ export default function RegisterPage() {
 
   return (
     <AuthShell>
-      <AuthCard title="Create your store workspace" subtitle="Start from zero SKUs or import your Excel/Google Sheet in minutes.">
+      <AuthCard title="Buat ruang kerja toko" subtitle="Mulai dari 0 menu atau impor Excel/Google Sheets Anda dalam beberapa menit.">
         <AuthError message={errorMsg} />
         <form onSubmit={handleSubmit} className="mt-6" noValidate>
           <label htmlFor="reg-store-name" className="p-label block">
-            Store name
+            Nama usaha
           </label>
           <input
             id="reg-store-name"
@@ -84,11 +84,11 @@ export default function RegisterPage() {
             type="text"
             value={storeName}
             onChange={(e) => setStoreName(e.target.value)}
-            placeholder="e.g. Kopi Ruang Rasa"
+            placeholder="Contoh: Kopi Ruang Rasa"
             className="p-input mt-1.5"
           />
           <label htmlFor="reg-email" className="p-label mt-4 block">
-            Work email
+            Email usaha
           </label>
           <input
             id="reg-email"
@@ -97,11 +97,11 @@ export default function RegisterPage() {
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@yourstore.com"
+            placeholder="anda@usahaanda.com"
             className="p-input mt-1.5"
           />
           <label htmlFor="reg-password" className="p-label mt-4 block">
-            Password
+            Kata sandi
           </label>
           <div className="relative mt-1.5">
             <input
@@ -111,20 +111,20 @@ export default function RegisterPage() {
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Min. 6 characters"
+              placeholder="Minimal 6 karakter"
               className="p-input pr-11"
             />
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
               className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-n-slate/70 hover:text-n-ink"
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
             >
               {showPassword ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
             </button>
           </div>
 
-          <p className="p-label mt-4">Store format</p>
+          <p className="p-label mt-4">Jenis usaha</p>
           <div ref={formatIndicator.containerRef} className="relative mt-2 grid grid-cols-6 gap-2">
             {formatIndicator.rect && (
               <span
@@ -167,13 +167,13 @@ export default function RegisterPage() {
           </div>
 
           <button type="submit" disabled={isSubmitting} className="p-btn-primary mt-6 h-12 w-full text-[15px]">
-            {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Create workspace'}
+            {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Buat ruang kerja'}
           </button>
         </form>
         <div className="mt-5 border-t border-n-line pt-5">
-          <p className="text-[13.5px] font-medium text-n-slate">Already have an account?</p>
+          <p className="text-[13.5px] font-medium text-n-slate">Sudah punya akun?</p>
           <Link to="/login" className="p-btn-soft mt-3 w-full">
-            Sign in
+            Masuk
           </Link>
         </div>
       </AuthCard>

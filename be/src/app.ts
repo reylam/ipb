@@ -5,6 +5,7 @@ import {
   batchImportIngredientsSchema,
   checkoutSchema,
   classifyMenusKasavanaSmith,
+  computeBatchOverstockFefo,
   computeMenuEconomics,
   createAgentRunSchema,
   createBatchSchema,
@@ -1280,29 +1281,10 @@ export function createApp({
 
     const inventoryRadar = ingredients.map((ing) => {
       const ingBatches = batches.filter((b) => b.ingredientCode === ing.code);
-      const usable = ingBatches.filter(
-        (b) =>
-          b.status === 'AVAILABLE' &&
-          b.remainingQty > 0 &&
-          b.expiresAt.getTime() > now.getTime()
-      );
       const expired = ingBatches.filter(
         (b) =>
           b.status === 'EXPIRED_BLOCKED' || b.expiresAt.getTime() <= now.getTime()
       );
-      const usableQty = usable.reduce((acc, b) => acc + b.remainingQty, 0);
-      const earliest = usable.sort(
-        (a, b) => a.expiresAt.getTime() - b.expiresAt.getTime()
-      )[0];
-      const dteDays = earliest
-        ? Math.max(
-            0,
-            Math.round(
-              (earliest.expiresAt.getTime() - now.getTime()) /
-                (24 * 60 * 60 * 1000)
-            )
-          )
-        : 0;
       let dailyUsage = 0;
       for (const m of menus) {
         const rec = m.recipes.find((r) => r.ingredientCode === ing.code);
@@ -1310,12 +1292,16 @@ export function createApp({
           dailyUsage += ((qtyByMenu.get(m.code) ?? 0) / daySpan) * rec.qtyPerServing;
         }
       }
-      const doiDays = dailyUsage > 0 ? round2(usableQty / dailyUsage) : 0;
-      const isOverstock = dteDays > 0 && doiDays > dteDays;
-      // Same formula as the watchdog: stock that will not be used before the earliest batch expires
-      const atRiskQty = isOverstock
-        ? Math.max(0, Math.round(usableQty - dailyUsage * dteDays))
-        : 0;
+      const fefo = computeBatchOverstockFefo({
+        batches: ingBatches,
+        avgDailyUsage: dailyUsage,
+        now,
+      });
+      const usableQty = fefo.usableStock;
+      const doiDays = fefo.doiDays;
+      const dteDays = fefo.isOverstock ? fefo.urgentDteDays : fefo.earliestDteDays;
+      const isOverstock = fefo.isOverstock && dteDays > 0 && dailyUsage > 0;
+      const atRiskQty = isOverstock ? fefo.totalSurplusQty : 0;
       return {
         code: ing.code,
         name: ing.name,
